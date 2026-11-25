@@ -237,6 +237,14 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   return c;
 }
 
+// Gaussian weight of a named Jupiter belt or zone: centre c (radians of
+// planetographic latitude) and half-width w. Named bands keep NEB, SEB, NTB
+// and STB at the latitudes the spacecraft measured instead of the sine grid.
+fn bandW(lat: f32, c: f32, w: f32) -> f32 {
+  let d = (lat - c) / w;
+  return exp(-d * d);
+}
+
 fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
@@ -272,49 +280,138 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
   let zone = smoothstep(0.16, 0.84, b0);
   var c: vec3f;
   if (kind == 6u) {
-    let belt = mix(vec3f(0.46, 0.25, 0.14), vec3f(0.66, 0.40, 0.22), turb2);
-    let zon = mix(vec3f(0.75, 0.69, 0.58), vec3f(0.89, 0.84, 0.74), b1);
-    c = mix(belt, zon, zone);
-    // warm equatorial belt accent (NEB / SEB)
-    let neb = exp(-pow((lat - 0.18) / 0.11, 2.0)) + exp(-pow((lat + 0.25) / 0.12, 2.0));
-    c = mix(c, mix(vec3f(0.54, 0.26, 0.13), vec3f(0.72, 0.42, 0.22), turb), clamp01(neb) * (1.0 - zone) * 0.55);
-    // turbulent detrainment breaks the belt/zone edges into curling plumes and festoons
-    let fringe = smoothstep(0.36, 0.68, 0.5 - abs(zone - 0.5) + (turb - 0.5) * 0.58);
-    c = mix(c, c * 0.91 + vec3f(0.045, 0.030, 0.018), fringe * 0.28 * calm);
-    // blue-grey festoons and hot spots along the equatorial belts
-    let eqBelt = exp(-pow((abs(lat) - 0.18) / 0.09, 2.0));
-    let fest = smoothstep(0.48, 0.72, fbmL(sph * vec3f(10.0, 10.0, 28.0) + 7.0, 3, fpe * 28.0));
-    c = mix(c, vec3f(0.27, 0.34, 0.43), eqBelt * fest * 0.62);
-    c = mix(c, vec3f(0.28, 0.33, 0.40), smoothstep(0.88, 1.34, abs(lat)) * 0.65);
+    // Jupiter is built from named zonal bands pinned by the zonal wind jets:
+    // dark ochre belts (NEB, SEB, NTB, STB, NNTB, SSTB) separated by bright
+    // cream zones (EZ, NTrZ, STrZ). Each band is a Gaussian in planetographic
+    // latitude, so the morphology stays recognisable at any phase.
     let lonF = lon - 0.00086 * t; // the GRS drifts westward relative to System III
-    // brown barges in the north equatorial belt
+    let neb = bandW(latW, 0.210, 0.088);   // North Equatorial Belt, 12 N
+    let seb = bandW(latW, -0.230, 0.092);  // South Equatorial Belt, 13 S
+    let ntb = bandW(latW, 0.405, 0.055);   // North Temperate Belt, 23 N
+    let stb = bandW(latW, -0.415, 0.052);  // South Temperate Belt, 24 S
+    let nntb = bandW(latW, 0.650, 0.028);  // North North Temperate Belt, 37 N
+    let sstb = bandW(latW, -0.655, 0.028); // South South Temperate Belt, 37 S
+    let eb = bandW(latW, 0.0, 0.019);      // equatorial band on the equator itself
+    let ntrz = bandW(latW, 0.320, 0.060);  // bright North Tropical Zone
+    let strz = bandW(latW, -0.330, 0.058); // bright South Tropical Zone (GRS home)
+    let ez = bandW(latW, 0.055, 0.080);    // Equatorial Zone cream
+    // Contrast fades with the pixel footprint and near the limb, where a pixel
+    // spans many bands: the deck then reads as its zonal mean, not as moire.
+    let jb = clamp(1.0 - fpe * 11.0, 0.0, 1.0);
+    let jaa = clamp(1.0 - fpe * 24.0, 0.0, 1.0);
+    let belt = clamp01(neb + seb * 0.94 + ntb * 0.74 + stb * 0.72
+      + nntb * 0.50 + sstb * 0.50 + eb * 0.26);
+    // Subsidence tears the belt edges into filaments, so the belt opacity is
+    // itself turbulent: that is what keeps the boundaries from looking airbrushed.
+    let belts = clamp01(belt * (0.80 + 0.46 * turb) + (turbLow - 0.5) * 0.26);
+    // Zonal shear pulls the belt edges into thin filaments that run along the
+    // jets: the detail field is stretched in longitude so it streaks, never mottles.
+    let fil = fbmL(sph * vec3f(4.5, 4.5, 26.0) + seed * 1.4, min(oct, 3), fpe * 26.0);
+    let beltsF = clamp01(belts + (fil - 0.5) * 0.42 + (turb2 - 0.5) * 0.20);
+    // Strands: the belts are not solid, they are bundles of filaments that
+    // separate and rejoin, which is what gives the deck its hand-painted look.
+    let strand = smoothstep(0.30, 0.78, fil * 0.62 + turb * 0.38);
+    let beltN = mix(0.5, beltsF * (0.80 + 0.40 * strand), jb);
+    // Zone cream brightens toward the middle of each zone; belt ochre is warm in
+    // the NEB and ruddier, greyer in the SEB (the ammonia-free deck shows through).
+    let zonC = mix(vec3f(0.600, 0.562, 0.478), vec3f(0.805, 0.768, 0.690), smoothstep(0.30, 0.74, turb2));
+    let beltC = mix(vec3f(0.372, 0.202, 0.098), vec3f(0.572, 0.352, 0.188), turb2);
+    let sebW = clamp01(seb - neb) * (1.0 - clamp01(strz * 0.6));
+    c = mix(zonC, mix(beltC, vec3f(0.360, 0.190, 0.115), sebW * 0.75), beltN);
+    // The NEB is the most opaque belt: rust-red core, and the EZ keeps its own
+    // bright cream that flattens the belts right on the equator.
+    c = mix(c, vec3f(0.385, 0.190, 0.095), pow(clamp01(neb), 1.5) * (0.62 + 0.50 * turb2));
+    c = mix(c, mix(vec3f(0.780, 0.750, 0.675), vec3f(0.870, 0.845, 0.780), turb2), clamp01(ez) * 0.50);
+    // The tropical zones either side of the NEB/SEB are the brightest cream on
+    // the disc, which is what makes the belts read as belts.
+    c = mix(c, vec3f(0.870, 0.845, 0.780), clamp01(ntrz + strz * 0.8) * 0.28);
+    // Belt/zone shoulders: each jet boundary has a bright plume on the zone side
+    // and a dark filament on the belt side (the classic "curly" edge).
+    let fringe = smoothstep(0.34, 0.70, 0.5 - abs(beltN - 0.5) + (turb - 0.5) * 0.55);
+    c = mix(c, c * 0.90 + vec3f(0.050, 0.033, 0.019), fringe * 0.34);
+    c = mix(c, c * 1.06 + vec3f(0.020, 0.016, 0.010), smoothstep(0.52, 0.80, turb2) * 0.20);
+    // One high-frequency field carries the small eddies, festoons and the GRS
+    // wake, so the extra noise cost stays at a single evaluation.
+    let fine = fbmL(sph * vec3f(11.0, 11.0, 34.0) + seed * 3.1, min(oct, 3), fpe * 34.0);
+    // Equatorial festoons: blue-grey plumes dipping south out of the EZ into the
+    // NEB, and the dark hot spots that sit between them.
+    let festPh = sin(lonF * 8.0 + turbLow * 5.0) * 0.5 + 0.5;
+    let fest = smoothstep(0.52, 0.90, festPh * (0.40 + 0.85 * fine)) * bandW(latW, 0.075, 0.052);
+    c = mix(c, vec3f(0.300, 0.350, 0.415), fest * 0.60 * jaa);
+    let hot = smoothstep(0.62, 0.90, fine) * bandW(latW, 0.140, 0.030);
+    c = mix(c, vec3f(0.255, 0.235, 0.220), hot * 0.45 * jaa);
+    // Brown barges (NEB, 15 N): dark elongated cyclones with a pale rim.
     for (var i = 0; i < 4; i++) {
       let h = hash33(vec3f(f32(i) * 5.3, 1.0, 8.0));
-      let bl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), lat - (0.20 + (h.y - 0.5) * 0.06));
-      let bd = length(bl / vec2f(0.055, 0.022));
-      c = mix(c, vec3f(0.30, 0.17, 0.10), clamp01(exp(-bd * bd)) * 0.58 * aa);
+      let bl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), latW - (0.195 + (h.y - 0.5) * 0.055));
+      let bd = length(bl / vec2f(0.050, 0.020));
+      let shore = exp(-pow((bd - 1.15) / 0.30, 2.0));
+      c = mix(c, vec3f(0.800, 0.700, 0.560), shore * 0.30 * jaa);
+      c = mix(c, vec3f(0.265, 0.150, 0.090), clamp01(exp(-bd * bd)) * 0.62 * jaa);
     }
-    // Great Red Spot with pale hollow collar, internal crimson spiral and turbulent wake
-    let gdx = dlon(lonF, 1.02);
-    let gdy = lat + 0.34;
-    let ge = length(vec2f(gdx / 0.265, gdy / 0.115));
-    let grs = exp(-ge * ge * 1.35);
-    let collar = exp(-pow((ge - 1.12) / 0.20, 2.0));
-    let wake = exp(-pow(gdy / 0.14, 2.0)) * smoothstep(0.14, 0.46, -gdx) * (1.0 - smoothstep(0.46, 1.45, -gdx));
-    let ang = atan2(gdy * 2.2, gdx) + 3.2 * exp(-ge * 1.05);
-    let spiral = fbmL(vec3f(cos(ang) * ge * 3.6, sin(ang) * ge * 3.6, ge * 5.5) + 3.0, oct, fpe * 5.5);
-    c = mix(c, vec3f(0.88, 0.83, 0.75), clamp01(collar * 0.55));
-    c = mix(c, vec3f(0.42, 0.20, 0.11), clamp01(wake * 0.42 * turb2));
-    c = mix(c, mix(vec3f(0.62, 0.16, 0.06), vec3f(0.90, 0.38, 0.16), spiral), clamp01(grs * 1.28));
-    // Oval BA and the white ovals
-    let ba = exp(-pow(length(vec2f(dlon(lonF, -1.7) / 0.135, (lat + 0.52) / 0.062)), 2.0));
-    c = mix(c, vec3f(0.82, 0.52, 0.36), ba * 0.78 * aa);
-    for (var i = 0; i < 10; i++) {
+    // Great Red Spot: an anticyclone at 22 S with a sharp edge, a pale high-cloud
+    // collar, a crimson spiral of aerosol inside it and a turbulent wake that
+    // trails west. The longitude still carries the measured westward drift.
+    let gdx = dlon(lonF, -0.68);
+    let gdy = latW + 0.385;
+    let ge = length(vec2f(gdx / 0.162, gdy / 0.092));
+    let grs = smoothstep(1.02, 0.86, ge);
+    let collar = exp(-pow((ge - 1.16) / 0.20, 2.0)) * (1.0 - grs);
+    let ang = atan2(gdy * 2.1, gdx) + 3.4 * exp(-ge * 1.05);
+    let spiral = fbmL(vec3f(cos(ang) * ge * 3.4, sin(ang) * ge * 3.4, ge * 5.0) + 3.0, oct, fpe * 5.0);
+    let hollow = exp(-ge * ge * 4.0) * smoothstep(0.55, 0.90, spiral);
+    let wakeT = smoothstep(0.06, 0.30, -gdx) * (1.0 - smoothstep(0.55, 1.55, -gdx));
+    let wake = wakeT * exp(-pow(gdy / 0.095, 2.0));
+    c = mix(c, vec3f(0.930, 0.900, 0.840), clamp01(collar) * 0.62);
+    c = mix(c, vec3f(0.440, 0.255, 0.150), clamp01(wake) * (0.30 + 0.45 * fine) * jaa);
+    c = mix(c, vec3f(0.905, 0.865, 0.790), clamp01(wake * smoothstep(0.58, 0.92, fine)) * 0.42 * jaa);
+    c = mix(c, mix(vec3f(0.660, 0.190, 0.075), vec3f(0.870, 0.420, 0.210), spiral), clamp01(grs));
+    c = mix(c, vec3f(0.560, 0.190, 0.110), hollow * grs * 0.55);
+    // Oval BA (the "red spot junior" at 33 S) and the white ovals of the STB.
+    let baE = length(vec2f(dlon(lonF, -1.90) / 0.085, (latW + 0.575) / 0.048));
+    let ba = smoothstep(1.05, 0.80, baE) + exp(-pow((baE - 1.18) / 0.26, 2.0)) * 0.45;
+    c = mix(c, vec3f(0.795, 0.585, 0.470), clamp01(ba) * 0.80 * jaa);
+    c = mix(c, vec3f(0.910, 0.800, 0.660), smoothstep(0.85, 0.35, baE) * 0.55 * jaa);
+    for (var i = 0; i < 8; i++) {
       let h = hash33(vec3f(f32(i) + 2.0, 7.0, 3.0));
-      let sl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), lat + 0.36 + (h.y - 0.5) * 0.22);
-      let dd = length(sl / vec2f(0.13, 0.030));
-      c = mix(c, vec3f(0.95, 0.92, 0.86), clamp01(exp(-dd * dd)) * 0.66 * (0.4 + 0.6 * h.z) * aa);
+      let sl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), latW + 0.415 + (h.y - 0.5) * 0.16);
+      let dd = length(sl / vec2f(0.105, 0.026));
+      let core = exp(-dd * dd);
+      let rim = exp(-pow((dd - 1.25) / 0.35, 2.0));
+      c = mix(c, vec3f(0.700, 0.640, 0.560), rim * 0.28 * jaa);
+      c = mix(c, vec3f(0.965, 0.945, 0.895), clamp01(core) * (0.55 + 0.40 * h.z) * jaa);
     }
+    // White ovals also dot the NTB, and small anticyclones brighten the NTrZ.
+    for (var i = 0; i < 5; i++) {
+      let h = hash33(vec3f(f32(i) * 3.7 + 11.0, 4.0, 6.0));
+      let sl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), latW - 0.395 - (h.y - 0.5) * 0.10);
+      let dd = length(sl / vec2f(0.075, 0.024));
+      c = mix(c, vec3f(0.955, 0.935, 0.885), clamp01(exp(-dd * dd)) * (0.35 + 0.45 * h.z) * jaa);
+    }
+    // Polar hoods: the deck is bluer, darker and hazed near both poles, and the
+    // circumpolar cyclones imaged by Juno sit around a central polar vortex.
+    let cap = smoothstep(0.92, 1.32, abs(latW));
+    c = mix(c, mix(vec3f(0.400, 0.430, 0.440), vec3f(0.500, 0.520, 0.500), turb2), cap * 0.72);
+    if (abs(lat) > 1.02) {
+      let rp = length(p.xy);
+      let eye = exp(-pow(rp / 0.050, 2.0));
+      let wall = exp(-pow((rp - 0.105) / 0.026, 2.0));
+      let nC = select(5.0, 8.0, lat > 0.0);
+      let az = atan2(p.y, p.x) / TAU * nC + 0.25;
+      let tang = abs(fract(az) - 0.5) * TAU / nC * max(rp, 0.05);
+      let cyc = exp(-pow(length(vec2f(tang, rp - 0.150)) / 0.055, 2.0));
+      c = mix(c, vec3f(0.330, 0.370, 0.385), wall * 0.45);
+      c = mix(c, vec3f(0.245, 0.278, 0.300), clamp01(eye * 0.60 + cyc * 0.55));
+    }
+    // Fine deck grain: the last octave of cloud texture, faded by the pixel
+    // footprint so a distant or limb-on Jupiter stays smooth instead of moire.
+    let grain = fbmL(sph * vec3f(7.5, 7.5, 58.0) + seed * 4.4, min(oct, 3), fpe * 58.0);
+    c *= 0.955 + (grain - 0.5) * 0.19 * jaa;
+    // Display grade: the jovian deck sits well below the saturation knee of the
+    // tone curve. Pulling it down and re-saturating keeps the belts rust rather
+    // than washing them to cream once the highlights are compressed.
+    c *= 0.80;
+    c = mix(vec3f(dot(c, vec3f(0.30, 0.55, 0.15))), c, 1.26);
   } else if (kind == 7u) {
     let belt = mix(vec3f(0.505, 0.420, 0.275), vec3f(0.575, 0.485, 0.330), turb2);
     let zon = mix(vec3f(0.720, 0.655, 0.510), vec3f(0.800, 0.745, 0.600), b1);
@@ -810,6 +907,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     || kind == 23u || kind == 24u || kind == 25u || kind == 26u || kind == 28u || kind == 29u || kind == 31u;
   let giant = kind == 6u || kind == 7u || kind == 8u || kind == 9u;
   var brdf = mu0;
+  var limbMul = vec3f(1.0);
   if (airless) {
     let ls = 2.0 * mu0 / max(mu0 + mu, 1e-3);
     let sinP = sqrt(max(1.0 - cosPhase * cosPhase, 0.0));
@@ -820,19 +918,31 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // Lambert with a class-appropriate limb darkening. Gas-giant cloud decks are
     // strongly limb-darkened (the Minnaert k~1 used to leave the disc flat);
     // Saturn's haze deck is the most strongly darkened of the four.
-    var limb = 0.30;
-    if (kind == 6u) { limb = 0.34; }
-    else if (kind == 7u) { limb = 0.52; }
-    else if (kind == 9u) { limb = 0.40; }
-    brdf = mu0 * (1.0 - limb * (1.0 - mu));
+    var limbC = vec3f(0.30);
+    if (kind == 6u) {
+      // Jupiter's limb darkening is chromatic: methane and ammonia absorption
+      // on the long slant path kill the blue first, so the limb reddens while it
+      // darkens (u ~ 0.55 R, 0.65 G, 0.80 B for a clear jovian deck).
+      limbC = vec3f(0.54, 0.66, 0.82);
+    }
+    else if (kind == 7u) { limbC = vec3f(0.52); }
+    else if (kind == 9u) { limbC = vec3f(0.40); }
+    brdf = mu0;
+    limbMul = vec3f(1.0) - limbC * (1.0 - mu);
   }
-  var col = s.alb * b.s.x * brdf * shade;
+  var col = s.alb * b.s.x * brdf * shade * limbMul;
   if (giant) {
     // Atmospheric twilight: sunlight grazing the limb crosses a much longer
     // slant path, so a thin warm haze lingers for a few degrees past the
     // geometric terminator instead of clipping to black.
     let twi = smoothstep(-0.20, 0.01, ndl) * (1.0 - smoothstep(0.02, 0.32, ndl)) * shade;
     col += mix(s.alb, vec3f(1.0, 0.74, 0.48), 0.35) * b.s.x * twi * 0.10;
+    if (kind == 6u) {
+      // The sunlit limb also carries a warm haze rim: at grazing emergence the
+      // path is long enough that the deck reads as a pale ochre fringe.
+      let rim = smoothstep(0.34, 0.02, mu0) * smoothstep(-0.05, 0.10, ndl);
+      col += mix(s.alb, vec3f(1.0, 0.80, 0.58), 0.45) * b.s.x * rim * 0.12 * shade;
+    }
   }
   if (s.spec > 0.0) {
     let V = -rd;
