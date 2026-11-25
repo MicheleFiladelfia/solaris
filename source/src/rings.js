@@ -67,6 +67,21 @@ function isInsideSaturnGap(radius) {
 }
 
 /**
+ * Normal reflectance of a Saturnian ring particle at this radius. The C ring is
+ * dark, brown, carbon-contaminated regolith; the B ring is nearly pure water
+ * ice and the A ring only slightly dirtier; the Cassini division is fine dust.
+ */
+function saturnRingAlbedo(radius) {
+  if (radius < 1.240) return 0.24;
+  if (radius < 1.310) return 0.30;
+  if (radius < 1.527) return 0.34 + 0.22 * clamp((radius - 1.310) / 0.19, 0, 1);
+  if (radius < 1.951) return 0.66 + 0.30 * clamp((radius - 1.660) / 0.27, 0, 1);
+  if (radius < 2.027) return 0.32;
+  if (radius < 2.270) return 0.70 + 0.14 * clamp((radius - 2.035) / 0.20, 0, 1);
+  return 0.62;
+}
+
+/**
  * Build packed ring particles: radius (planet radii), angle, vertical offset,
  * physical radius, albedo, seed, reserved, style.
  * style: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter.
@@ -83,18 +98,23 @@ function buildRingParticles(count, style, seed) {
     if (style === 0 && isInsideSaturnGap(radius)) continue;
 
     // Steep power law: many pebbles, a handful of boulders. 5% are large
-    // "shepherd" chunks that make the ring glints read at close range.
+    // "shepherd" chunks that make the ring glints read at close range. The
+    // optically thick B ring hosts the biggest clumps (it is self-gravitating),
+    // the tenuous C ring only fines.
     const sizeBias = random();
     let sizeKm = 0.20 + 20 * Math.pow(sizeBias, 5.0) + 70 * Math.pow(sizeBias, 28.0);
     if (random() < 0.05) sizeKm = 2.0 + 38 * random();
 
-    const albedo = style === 0 ? 0.48 + 0.52 * random() : 0.30 + 0.45 * random();
+    const albedoBase = style === 0 ? saturnRingAlbedo(radius) : 0.30 + 0.30 * random();
+    // Per-particle spread around the regional value, so no two neighbours read
+    // as copies of the same pebble.
+    const albedo = clamp(albedoBase * (0.82 + 0.36 * random()), 0, 1);
+    sizeKm *= 0.72 + 0.62 * albedoBase;
     const offset = written++ * 8;
 
     data[offset] = radius;
     data[offset + 1] = random() * TAU;
-    data[offset + 2] = (random() - 0.5) * 0.0038;
-    data[offset + 3] = sizeKm * KM_TO_EARTH_RADII;
+    data[offset + 2] = (random() - 0.5) * 0.0038;    data[offset + 3] = sizeKm * KM_TO_EARTH_RADII;
     data[offset + 4] = albedo;
     data[offset + 5] = random();
     data[offset + 6] = 1;
