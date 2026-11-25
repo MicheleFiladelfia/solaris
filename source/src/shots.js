@@ -24,6 +24,7 @@ const SHOT_POSES = {
   moonclose: ['moon', 0.9, 0.14, 0.28], jupiterclose: ['jupiter', 0.85, 0.20, 0.26], jupiterwide: ['jupiter', 0.85, 0.20, 0.72], marsclose: ['mars', 0.8, 0.18, 0.26],
   // Jupiter's polar caps: the circumpolar cyclones only read from high elevation.
   jupiterpolar: ['jupiter', 0.85, 1.15, 0.42],
+  jupitergrs: ['jupiter', 0.55, 0.16, 0.34],
 };
 
 /** Apply a named camera pose, render twice, and wait for the GPU to settle. */

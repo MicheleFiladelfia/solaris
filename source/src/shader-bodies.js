@@ -285,10 +285,10 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     // cream zones (EZ, NTrZ, STrZ). Each band is a Gaussian in planetographic
     // latitude, so the morphology stays recognisable at any phase.
     let lonF = lon - 0.00086 * t; // the GRS drifts westward relative to System III
-    let neb = bandW(latW, 0.205, 0.072);   // North Equatorial Belt, 12 N
-    let seb = bandW(latW, -0.225, 0.078);  // South Equatorial Belt, 13 S
-    let ntb = bandW(latW, 0.405, 0.046);   // North Temperate Belt, 23 N
-    let stb = bandW(latW, -0.415, 0.044);  // South Temperate Belt, 24 S
+    let neb = bandW(latW, 0.210, 0.088);   // North Equatorial Belt, 12 N
+    let seb = bandW(latW, -0.230, 0.092);  // South Equatorial Belt, 13 S
+    let ntb = bandW(latW, 0.405, 0.055);   // North Temperate Belt, 23 N
+    let stb = bandW(latW, -0.415, 0.052);  // South Temperate Belt, 24 S
     let nntb = bandW(latW, 0.650, 0.028);  // North North Temperate Belt, 37 N
     let sstb = bandW(latW, -0.655, 0.028); // South South Temperate Belt, 37 S
     let eb = bandW(latW, 0.0, 0.019);      // equatorial band on the equator itself
@@ -308,11 +308,14 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     // jets: the detail field is stretched in longitude so it streaks, never mottles.
     let fil = fbmL(sph * vec3f(4.5, 4.5, 26.0) + seed * 1.4, min(oct, 3), fpe * 26.0);
     let beltsF = clamp01(belts + (fil - 0.5) * 0.42 + (turb2 - 0.5) * 0.20);
-    let beltN = mix(0.5, beltsF, jb);
+    // Strands: the belts are not solid, they are bundles of filaments that
+    // separate and rejoin, which is what gives the deck its hand-painted look.
+    let strand = smoothstep(0.30, 0.78, fil * 0.62 + turb * 0.38);
+    let beltN = mix(0.5, beltsF * (0.80 + 0.40 * strand), jb);
     // Zone cream brightens toward the middle of each zone; belt ochre is warm in
     // the NEB and ruddier, greyer in the SEB (the ammonia-free deck shows through).
-    let zonC = mix(vec3f(0.655, 0.615, 0.530), vec3f(0.845, 0.810, 0.735), smoothstep(0.30, 0.74, turb2));
-    let beltC = mix(vec3f(0.405, 0.225, 0.115), vec3f(0.610, 0.385, 0.215), turb2);
+    let zonC = mix(vec3f(0.600, 0.562, 0.478), vec3f(0.805, 0.768, 0.690), smoothstep(0.30, 0.74, turb2));
+    let beltC = mix(vec3f(0.372, 0.202, 0.098), vec3f(0.572, 0.352, 0.188), turb2);
     let sebW = clamp01(seb - neb) * (1.0 - clamp01(strz * 0.6));
     c = mix(zonC, mix(beltC, vec3f(0.360, 0.190, 0.115), sebW * 0.75), beltN);
     // The NEB is the most opaque belt: rust-red core, and the EZ keeps its own
@@ -349,7 +352,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     // Great Red Spot: an anticyclone at 22 S with a sharp edge, a pale high-cloud
     // collar, a crimson spiral of aerosol inside it and a turbulent wake that
     // trails west. The longitude still carries the measured westward drift.
-    let gdx = dlon(lonF, 1.02);
+    let gdx = dlon(lonF, -0.68);
     let gdy = latW + 0.385;
     let ge = length(vec2f(gdx / 0.162, gdy / 0.092));
     let grs = smoothstep(1.02, 0.86, ge);
@@ -400,11 +403,15 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
       c = mix(c, vec3f(0.330, 0.370, 0.385), wall * 0.45);
       c = mix(c, vec3f(0.245, 0.278, 0.300), clamp01(eye * 0.60 + cyc * 0.55));
     }
+    // Fine deck grain: the last octave of cloud texture, faded by the pixel
+    // footprint so a distant or limb-on Jupiter stays smooth instead of moire.
+    let grain = fbmL(sph * vec3f(7.5, 7.5, 58.0) + seed * 4.4, min(oct, 3), fpe * 58.0);
+    c *= 0.955 + (grain - 0.5) * 0.19 * jaa;
     // Display grade: the jovian deck sits well below the saturation knee of the
     // tone curve. Pulling it down and re-saturating keeps the belts rust rather
     // than washing them to cream once the highlights are compressed.
-    c *= 0.74;
-    c = mix(vec3f(dot(c, vec3f(0.30, 0.55, 0.15))), c, 1.22);
+    c *= 0.80;
+    c = mix(vec3f(dot(c, vec3f(0.30, 0.55, 0.15))), c, 1.26);
   } else if (kind == 7u) {
     let belt = mix(vec3f(0.505, 0.420, 0.275), vec3f(0.575, 0.485, 0.330), turb2);
     let zon = mix(vec3f(0.720, 0.655, 0.510), vec3f(0.800, 0.745, 0.600), b1);
