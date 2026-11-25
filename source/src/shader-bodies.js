@@ -143,14 +143,25 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
 // which shears the boundaries into filaments. Colours are true-colour Cassini
 // ISS: pale gold zones, warmer tan belts, a cooler grey polar hood.
 fn saturnTint(a: f32) -> vec3f {
-  var c = mix(vec3f(0.800, 0.748, 0.604), vec3f(0.658, 0.582, 0.432), clamp((a - 0.175) / 0.028, 0.0, 1.0));
-  c = mix(c, vec3f(0.786, 0.740, 0.610), clamp((a - 0.349) / 0.030, 0.0, 1.0));
-  c = mix(c, vec3f(0.662, 0.588, 0.446), clamp((a - 0.524) / 0.030, 0.0, 1.0));
-  c = mix(c, vec3f(0.752, 0.716, 0.612), clamp((a - 0.663) / 0.030, 0.0, 1.0));
-  c = mix(c, vec3f(0.638, 0.572, 0.442), clamp((a - 0.820) / 0.030, 0.0, 1.0));
-  c = mix(c, vec3f(0.598, 0.550, 0.460), clamp((a - 0.960) / 0.034, 0.0, 1.0));
-  c = mix(c, vec3f(0.676, 0.652, 0.572), clamp((a - 1.134) / 0.040, 0.0, 1.0));
-  c = mix(c, vec3f(0.505, 0.535, 0.565), clamp((a - 1.309) / 0.075, 0.0, 1.0));
+  // Zone/belt sequence in |latitude| following the Cassini nomenclature: EB,
+  // TropB, TZ, STropB, STZ, NTB (STrB), NTZ and the polar hood. Values are
+  // true-colour Cassini ISS I/F: pale butter zones, warmer ochre belts and a
+  // cooler grey-blue polar hood.
+  var c = mix(vec3f(0.845, 0.795, 0.655), vec3f(0.700, 0.620, 0.455), clamp((a - 0.130) / 0.030, 0.0, 1.0));
+  c = mix(c, vec3f(0.632, 0.552, 0.404), clamp((a - 0.235) / 0.030, 0.0, 1.0));
+  c = mix(c, vec3f(0.802, 0.752, 0.607), clamp((a - 0.332) / 0.036, 0.0, 1.0));
+  c = mix(c, vec3f(0.676, 0.596, 0.447), clamp((a - 0.500) / 0.032, 0.0, 1.0));
+  c = mix(c, vec3f(0.772, 0.727, 0.602), clamp((a - 0.642) / 0.034, 0.0, 1.0));
+  c = mix(c, vec3f(0.624, 0.556, 0.422), clamp((a - 0.800) / 0.030, 0.0, 1.0));
+  c = mix(c, vec3f(0.722, 0.692, 0.586), clamp((a - 0.958) / 0.036, 0.0, 1.0));
+  c = mix(c, vec3f(0.582, 0.538, 0.452), clamp((a - 1.128) / 0.045, 0.0, 1.0));
+  c = mix(c, vec3f(0.468, 0.504, 0.548), clamp((a - 1.298) / 0.080, 0.0, 1.0));
+  // Thin darker collars at the strongest belt/zone boundaries (20, 30, 45 and
+  // 65 N). Real belts are bounded by a dark rim, which is what makes their
+  // edges read at true colour where the brightness step alone is subtle.
+  let collars = exp(-pow((a - 0.235) / 0.016, 2.0)) + exp(-pow((a - 0.332) / 0.016, 2.0))
+    + exp(-pow((a - 0.500) / 0.014, 2.0)) + exp(-pow((a - 0.800) / 0.014, 2.0));
+  c *= 1.0 - 0.055 * min(collars, 1.0);
   // True-colour Saturn sits near I/F 0.5; pushing the disc to the top of the
   // tone curve is what used to flatten every band into white.
   return c * 0.80;
@@ -184,15 +195,17 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
     + fil * 0.026 + fil2 * 0.016 + fil3 * 0.009;
   var c = saturnTint(abs(latW));
   // Bright/dark shoulders on either side of each jet boundary.
-  c *= 1.0 + (smoothstep(0.34, 0.66, meso) - 0.5) * 0.07;
+  c *= 1.0 + (smoothstep(0.34, 0.66, meso) - 0.5) * 0.09;
   // Filamentary streaks and the "straw" texture that fills the belts. Each
   // layer covers a different zoom range, so the deck keeps the same contrast
-  // from the wide shot down to a few thousand kilometres.
-  let tex = 1.0 + 0.20 * fil + 0.17 * fil2 + 0.13 * fil3 + 0.10 * (turb - 0.5);
-  c *= clamp(tex, 0.60, 1.40);
+  // from the wide shot down to a few thousand kilometres. Belts carry more of
+  // it than zones: that is what gives Saturn its washed-ochre band look.
+  let beltLike = smoothstep(0.42, 0.72, abs(sin(abs(latW) * 9.0)));
+  let tex = 1.0 + (0.22 * fil + 0.19 * fil2 + 0.15 * fil3 + 0.11 * (turb - 0.5)) * (0.6 + 0.6 * beltLike);
+  c *= clamp(tex, 0.58, 1.42);
   let aa = clamp(1.0 - fpe * 60.0, 0.0, 1.0);
   let straw = smoothstep(0.30, 0.72, fbmL(sph * vec3f(9.0, 9.0, 44.0) + seed * 1.7, 4, fpe * 44.0));
-  c = mix(c, c * 0.92, straw * 0.30 * aa);
+  c = mix(c, c * 0.90, straw * 0.34 * beltLike * aa);
   // Northern ribbon wave: a dark, wavy jet near 46 N.
   let north = select(0.0, 1.0, lat > 0.0);
   let rib = exp(-pow((abs(latW) - (0.800 + 0.026 * sin(lonA * 3.0 + turb * 6.0))) / 0.018, 2.0));
@@ -210,6 +223,14 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
     let dv = length(vec2f(dl / 0.080, (latW + 0.390 + (h.y - 0.5) * 0.12) / 0.030));
     c = mix(c, vec3f(0.885, 0.868, 0.830), clamp01(exp(-dv * dv)) * 0.34 * smoothstep(0.45, 0.85, h.z) * aa);
   }
+  // The 2010 Great White Spot: a huge convective plume in the northern
+  // temperate belt (35 N) with a bright head and a westward turbulent wake.
+  let gwsD = length(vec2f(dlon(lonA, 1.55) / 0.085, (latW - 0.615) / 0.038));
+  let gwsHead = clamp01(exp(-gwsD * gwsD));
+  let gwsWake = exp(-pow((latW - 0.600) / 0.048, 2.0))
+    * smoothstep(0.10, 0.42, dlon(lonA, 1.62)) * (1.0 - smoothstep(0.45, 1.20, dlon(lonA, 1.62)));
+  c = mix(c, vec3f(0.930, 0.915, 0.870), gwsHead * 0.52 * aa);
+  c = mix(c, vec3f(0.870, 0.855, 0.810), clamp01(gwsWake * (0.35 + 0.65 * turb)) * 0.30 * aa);
   // North polar hexagon (76 N): in true colour it is a faint change of hue and
   // a thin brighter jet, not a decal. The centre holds the polar hurricane.
   if (lat > 1.10) {
@@ -1139,32 +1160,37 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
   var alb = 0.60;
   var hue = vec3f(0.55, 0.51, 0.46);
   if (b.k.w < 0.5) {
-    // Saturn, true colour: neutral grey D and C rings, warm cream B ring,
-    // grey-brown Cassini division, pale A ring, icy white F ring.
-    if (r < 1.24) {
-      hue = vec3f(0.50, 0.46, 0.40); alb = 0.30;
-    } else if (r < 1.36) {
-      hue = vec3f(0.46, 0.42, 0.38); alb = 0.40;
+    // Saturn, true colour (Cassini ISS): the D and inner C rings are dark
+    // brown-grey regolith, the C ring warms and brightens outward, the B ring
+    // is the brightest cream-white ice in the system, the Cassini division is
+    // neutral grey dust, the A ring a slightly cooler white, and the F ring
+    // fresh blue-white ice.
+    if (r < 1.240) {
+      hue = vec3f(0.46, 0.41, 0.36); alb = 0.26;
+    } else if (r < 1.310) {
+      let t1 = smoothstep(1.240, 1.310, r);
+      hue = mix(vec3f(0.42, 0.37, 0.33), vec3f(0.52, 0.47, 0.41), t1);
+      alb = mix(0.24, 0.34, t1);
     } else if (r < 1.527) {
-      let t1 = smoothstep(1.36, 1.52, r);
-      hue = mix(vec3f(0.55, 0.51, 0.46), vec3f(0.70, 0.65, 0.56), t1);
-      alb = mix(0.44, 0.58, t1);
-    } else if (r < 1.64) {
-      let t1 = smoothstep(1.528, 1.64, r);
-      hue = mix(vec3f(0.88, 0.83, 0.72), vec3f(0.94, 0.90, 0.81), t1);
-      alb = mix(0.70, 0.80, t1);
+      let t1 = smoothstep(1.310, 1.500, r);
+      hue = mix(vec3f(0.50, 0.44, 0.37), vec3f(0.78, 0.70, 0.56), t1);
+      alb = mix(0.32, 0.56, t1);
+    } else if (r < 1.640) {
+      let t1 = smoothstep(1.527, 1.640, r);
+      hue = mix(vec3f(0.92, 0.85, 0.69), vec3f(1.00, 0.945, 0.815), t1);
+      alb = mix(0.66, 0.82, t1);
     } else if (r < 1.951) {
-      let t1 = smoothstep(1.64, 1.93, r);
-      hue = mix(vec3f(0.96, 0.93, 0.86), vec3f(0.99, 0.97, 0.93), t1);
-      alb = mix(0.88, 0.96, t1);
+      let t1 = smoothstep(1.660, 1.930, r);
+      hue = mix(vec3f(1.00, 0.945, 0.815), vec3f(1.00, 0.975, 0.915), t1);
+      alb = mix(0.86, 0.97, t1);
     } else if (r < 2.027) {
-      hue = vec3f(0.60, 0.56, 0.50); alb = 0.42;
+      hue = vec3f(0.57, 0.555, 0.53); alb = 0.34;
     } else if (r < 2.270) {
-      let t1 = smoothstep(2.03, 2.25, r);
-      hue = mix(vec3f(0.93, 0.90, 0.84), vec3f(0.96, 0.95, 0.92), t1);
-      alb = mix(0.76, 0.86, t1);
+      let t1 = smoothstep(2.035, 2.230, r);
+      hue = mix(vec3f(0.89, 0.88, 0.84), vec3f(0.96, 0.965, 0.97), t1);
+      alb = mix(0.70, 0.84, t1);
     } else {
-      hue = vec3f(0.86, 0.91, 1.0); alb = 0.56;
+      hue = vec3f(0.84, 0.91, 1.0); alb = 0.62;
     }
   } else if (b.k.w < 1.5) {
     // Uranus, Neptune, Jupiter are dark low-albedo systems, not scaled Saturns.
@@ -1174,15 +1200,19 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
   } else {
     hue = vec3f(0.76, 0.62, 0.48); alb = 0.10;
   }
-  let ph = 0.55 + 0.45 * cosT + 1.30 * pow(clamp01(cosT), 6.0);
-  let opp = 1.0 + 1.15 * pow(clamp01(-cosT), 5.0);
+  // Phase function: a broad forward lobe plus the narrow opposition surge
+  // that is the signature of the Saturnian regolith (the rings brighten by
+  // ~1.4x within a few degrees of zero phase, which is when the ansae read
+  // brightest in the telescope).
+  let ph = 0.48 + 0.40 * cosT + 1.55 * pow(clamp01(cosT), 8.0);
+  let opp = 1.0 + 0.60 * pow(clamp01(-cosT), 2.0) + 1.40 * pow(clamp01(-cosT), 22.0);
   // Single scattering alone underestimates an optically thick ring seen at
   // grazing solar elevation: light that enters the slab at a shallow angle is
   // scattered many times before it escapes, so the reflected radiance stops
   // scaling with mu0. This gain is the multiple-scattering term, applied only
   // where the slab is thick and the Sun is low.
   let msGain = mix(1.0, 2.1, clamp01(tau * 0.8) * (1.0 - smoothstep(0.04, 0.42, mu0)));
-  let refl = msGain * alb * (mu0 / (mu0 + muV)) * (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV))) * (0.52 + 0.62 * ph) * opp * 1.15;
+  let refl = msGain * alb * (mu0 / (mu0 + muV)) * (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV))) * (0.52 + 0.62 * ph) * opp * 1.38;
   // Albedo structure: radial ringlets at several scales, faded before they can
   // alias. The optically thick B ring shows its internal structure here rather
   // than in the optical depth.
@@ -1196,18 +1226,18 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
     // the classical banded look at every zoom; each finer octave is antialiased
     // by its own footprint weight.
     let coarse = ringNoise(r, 22.0, fp, b.s.w);
-    lane = 0.86 + 0.64 * coarse
-      + 0.54 * ringNoise(r, 66.0, fp, b.s.w + 3.0)
-      + 0.42 * ringNoise(r, 200.0, fp, b.s.w + 7.0)
-      + 0.30 * ringNoise(r, 620.0, fp, b.s.w + 11.0)
+    lane = 0.92 + 0.50 * coarse
+      + 0.44 * ringNoise(r, 66.0, fp, b.s.w + 3.0)
+      + 0.34 * ringNoise(r, 200.0, fp, b.s.w + 7.0)
+      + 0.26 * ringNoise(r, 620.0, fp, b.s.w + 11.0)
       + 0.20 * ringNoise(r, 1900.0, fp, b.s.w + 17.0);
     // radial colour drift: the C ring is browner, the outer A ring bluer
-    hue *= 1.0 + coarse * vec3f(-0.10, -0.02, 0.12);
+    hue *= 1.0 + coarse * vec3f(-0.12, -0.03, 0.14);
     // Transient radial spokes, strongest near a ring-plane crossing.
     let orbitAng = ang - (TAU / (0.166 * pow(r, 1.5))) * U.misc.x * 0.18;
     let spokeN = fbm(vec3f(cos(orbitAng) * r * 26.0, sin(orbitAng) * r * 26.0, r * 26.0), 3);
     let spokes = smoothstep(0.62, 0.88, spokeN) * smoothstep(1.56, 1.64, r) * (1.0 - smoothstep(1.84, 1.90, r));
-    lane += 0.18 * spokes * max(1.0 - abs(sd.z) * 5.0, 0.0) * lod(fp, 40.0);
+    lane += 0.22 * spokes * max(1.0 - abs(sd.z) * 4.5, 0.0) * lod(fp, 40.0);
   }
   let slabOpacity = 1.0 - exp(-tau / muV);
   // The slab model has no vertical thickness, so a sheet seen nearly edge-on
@@ -1220,7 +1250,10 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
   // and Cassini division glow while the thick B ring stays dark.
   var trans = 0.0;
   if (rdo.z * sd.z > 0.0) {
-    trans = alb * exp(-tau / mu0) * (0.30 + 0.70 * pow(clamp01(cosT), 2.0)) * 0.55;
+    // Backlit: the thin C ring and the Cassini division transmit and glow, the
+    // thick B ring stays dark. The forward lobe is sharp, so the ring lights up
+    // as the phase angle approaches 180 degrees.
+    trans = alb * exp(-tau / mu0) * (0.20 + 1.10 * pow(clamp01(cosT), 5.0)) * 0.62;
   }
   // icy particles are translucent: the shadowed part still blocks starlight.
   // The radiance is the slab's own emergent intensity, so it is NOT
@@ -1294,10 +1327,22 @@ struct O {
   o.tiny = 1.0 - smoothstep(0.65, 1.7, px);
   let style = b.k.w;
   var hue = vec3f(0.88, 0.84, 0.74);
-  if (style > 0.5 && style < 1.5) { hue = vec3f(0.62, 0.72, 0.83); }
-  else if (style >= 1.5 && style < 2.5) { hue = vec3f(0.52, 0.62, 0.78); }
-  else if (style >= 2.5) { hue = vec3f(0.70, 0.58, 0.44); }
-  hue = mix(hue, vec3f(1.0, 0.95, 0.86), q1.y * 0.55);
+  if (style < 0.5) {
+    // Same regional palette as the analytic ring surface, so the boulders do
+    // not read as uniform confetti sprinkled over a coloured sheet.
+    if (r < 1.240) { hue = vec3f(0.46, 0.41, 0.36); }
+    else if (r < 1.310) { hue = vec3f(0.42, 0.37, 0.33); }
+    else if (r < 1.527) { hue = mix(vec3f(0.50, 0.45, 0.39), vec3f(0.74, 0.68, 0.57), smoothstep(1.310, 1.500, r)); }
+    else if (r < 1.640) { hue = mix(vec3f(0.88, 0.82, 0.68), vec3f(0.96, 0.91, 0.79), smoothstep(1.527, 1.640, r)); }
+    else if (r < 1.951) { hue = mix(vec3f(0.97, 0.92, 0.80), vec3f(1.00, 0.98, 0.92), smoothstep(1.660, 1.930, r)); }
+    else if (r < 2.027) { hue = vec3f(0.57, 0.555, 0.53); }
+    else if (r < 2.270) { hue = mix(vec3f(0.89, 0.88, 0.84), vec3f(0.96, 0.965, 0.97), smoothstep(2.035, 2.230, r)); }
+    else { hue = vec3f(0.84, 0.91, 1.0); }
+  }
+  else if (style < 1.5) { hue = vec3f(0.62, 0.72, 0.83); }
+  else if (style < 2.5) { hue = vec3f(0.52, 0.62, 0.78); }
+  else { hue = vec3f(0.70, 0.58, 0.44); }
+  hue = mix(hue, vec3f(1.0, 0.95, 0.86), q1.y * 0.35);
   let L = normalize(U.sun.xyz - wp);
   let toCam = normalize(U.cam.xyz - wp);
   let phase = 0.55 + 0.45 * clamp(dot(L, toCam), 0.0, 1.0);

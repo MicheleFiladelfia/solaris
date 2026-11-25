@@ -201,21 +201,27 @@ fn ringNoise(x: f32, freq: f32, s: f32, seed: f32) -> f32 {
 // Saturn normal optical depth. detail = 0 returns only the broad regions and
 // named gaps (shadow rays sample this many times per pixel); 1 adds the full
 // ringlet, density-wave and filament structure.
-fn saturnRingTau(r: f32, seed: f32, s: f32, detail: i32) -> f32 {
+fn saturnRingTau(r: f32, seed: f32, s: f32, detail: i32, ang: f32) -> f32 {
   // Region boundaries and optical depths follow the Cassini UVIS / RSS radial
   // profiles: D 0.006-0.04, C 0.09-0.23, B 1.2-3.2, Cassini division 0.05-0.08,
   // A 0.4-0.8, F ~0.1. Returning a real optical depth lets the slab
   // reflectance below saturate in the B ring and stay translucent in the C.
-  let dRing = rwin(r, 1.112, 1.236, s) * (0.006 + 0.030 * smoothstep(1.16, 1.235, r));
-  let cRing = rwin(r, 1.240, 1.527, s) * (0.085 + 0.085 * smoothstep(1.29, 1.34, r)
-    - 0.030 * smoothstep(1.35, 1.39, r) + 0.060 * smoothstep(1.44, 1.50, r));
+  let dRing = rwin(r, 1.110, 1.238, s) * (0.004 + 0.032 * smoothstep(1.17, 1.237, r));
+  // C ring: the dense C1 plateau (1.24-1.29), the faint C2 trough, then the C3
+  // plateau that brightens into the B ring edge.
+  let cRing = rwin(r, 1.239, 1.527, s) * (0.050
+    + 0.135 * smoothstep(1.240, 1.258, r) * (1.0 - smoothstep(1.283, 1.312, r))
+    + 0.050 * smoothstep(1.395, 1.425, r)
+    + 0.095 * smoothstep(1.470, 1.500, r));
   // The B ring steps up at its inner "plateau" near 1.64 Rp and again toward
   // the outer edge, where it becomes the optically thickest part of the system.
-  let bRing = rwin(r, 1.528, 1.951, s) * (1.15 + 1.45 * smoothstep(1.640, 1.700, r)
-    + 0.55 * smoothstep(1.860, 1.940, r) - 0.60 * smoothstep(1.930, 1.951, r));
-  let cass = rwin(r, 1.951, 2.027, s) * (0.045 + 0.035 * smoothstep(1.985, 2.020, r));
-  let aRing = rwin(r, 2.027, 2.270, s) * (0.42 + 0.14 * smoothstep(2.05, 2.13, r)
-    + 0.22 * smoothstep(2.200, 2.222, r) - 0.12 * smoothstep(2.250, 2.265, r));
+  let bRing = rwin(r, 1.527, 1.951, s) * (1.20 + 1.35 * smoothstep(1.630, 1.690, r)
+    + 0.65 * smoothstep(1.850, 1.930, r) - 0.55 * smoothstep(1.936, 1.951, r));
+  let cass = rwin(r, 1.951, 2.027, s) * (0.050 + 0.030 * smoothstep(1.975, 2.020, r));
+  // A ring: a dark inner band, the mid-A brightening, and the wave-grooved
+  // outer third that ends at the sharp outer edge.
+  let aRing = rwin(r, 2.027, 2.269, s) * (0.38 + 0.16 * smoothstep(2.035, 2.075, r)
+    + 0.20 * smoothstep(2.190, 2.215, r) - 0.10 * smoothstep(2.250, 2.266, r));
   var tau = dRing + cRing + bRing + cass + aRing;
   // Radial structure as explicit single octaves, each faded out before it can
   // alias. The ~1300 km octave is what gives the rings their banded look at
@@ -231,8 +237,16 @@ fn saturnRingTau(r: f32, seed: f32, s: f32, detail: i32) -> f32 {
     grain += 0.50 * ringNoise(r, 520.0, s, seed + 11.0)
       + 0.44 * ringNoise(r, 1800.0, s, seed + 17.0)
       + 0.38 * ringNoise(r, 6200.0, s, seed + 23.0);
-    // Spiral density waves crowd the outer A ring.
-    tau += 0.55 * lod(s, 1100.0) * sin((r - 2.03) * 2400.0) * smoothstep(2.03, 2.10, r) * (1.0 - smoothstep(2.25, 2.27, r));
+    // Spiral density waves: three wave trains in the A ring (the Mimas 2:1 and
+    // Janus 7:6 resonances plus the fine Prometheus train). Wavelengths of
+    // 600-1500 km are the ones that actually read at moderate zoom; each train
+    // carries its own footprint LOD so it fades out instead of moiring. They
+    // are spiral, not circular, so they shear with azimuth.
+    let aw = smoothstep(2.075, 2.105, r) * (1.0 - smoothstep(2.240, 2.268, r));
+    let w1 = sin(r * TAU * 82.0 + ang * 1.6);
+    let w2 = sin(r * TAU * 183.0 - ang * 2.4);
+    let w3 = sin(r * TAU * 380.0 + ang * 3.8);
+    tau += aw * (0.13 * lod(s, 82.0) * w1 + 0.09 * lod(s, 183.0) * w2 + 0.06 * lod(s, 380.0) * w3);
   }
   tau *= max(1.0 + grain, 0.10);
   // Named gaps: Colombo, Maxwell, Bond, Dawes, Huygens, Encke, Keeler.
@@ -251,17 +265,24 @@ fn saturnRingTau(r: f32, seed: f32, s: f32, detail: i32) -> f32 {
     tau += rring(r, 1.5950, 0.0060, 0.30, s) + rring(r, 1.6720, 0.0035, 0.26, s)
       + rring(r, 1.8050, 0.0070, 0.26, s) + rring(r, 1.9050, 0.0045, 0.24, s);
     tau += rring(r, 1.9820, 0.0030, 0.26, s) + rring(r, 2.0120, 0.0040, 0.22, s);
+    // A ring: the Huygens edge ringlet, the Encke-gap edges and the Pan ringlet.
     tau += rring(r, 2.0700, 0.0035, 0.24, s) + rring(r, 2.1350, 0.0045, 0.26, s);
+    tau += rring(r, 2.2110, 0.0012, 0.30, s) + rring(r, 2.2180, 0.0012, 0.34, s);
     tau += rring(r, 2.2155, 0.0010, 0.60, s); // Pan ringlet inside the Encke gap
+    // Keeler gap shepherd edges.
+    tau += rring(r, 2.2640, 0.0007, 0.45, s) + rring(r, 2.2670, 0.0007, 0.40, s);
   }
-  // F ring: a narrow braided ringlet just outside A.
-  tau += rring(r, 2.3240, 0.0017, 0.13, s) + rring(r, 2.3240, 0.0008, 0.09, s);
+  // F ring: a narrow braided ringlet just outside A. The core wanders with
+  // azimuth (the braid) and its clumps brighten and dim along the orbit.
+  let braid = 0.5 + 0.5 * sin(ang * 3.0 + r * 240.0);
+  tau += rring(r, 2.3235 + 0.0011 * sin(ang * 2.0), 0.0015, 0.13 * (0.55 + 0.75 * braid), s);
+  tau += rring(r, 2.3235 + 0.0006 * sin(ang * 5.0 + 1.1), 0.0007, 0.08, s);
   return clamp(tau, 0.0, 4.5);
 }
 
 fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
   if (q < 0.5) {
-    return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 1);
+    return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 1, ang);
   }
   if (q < 1.5) {
     let aa900 = clamp(1.0 - fp * 1200.0, 0.0, 1.0);
@@ -367,7 +388,7 @@ fn shadowCast(ro: vec3f, rd: vec3f, kind: u32) -> vec3f {
 // times per pixel by the atmosphere march. It keeps the region boundaries and
 // the named gaps and drops the unresolvable ringlet texture.
 fn ringDensityCoarse(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
-  if (q < 0.5) { return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 0); }
+  if (q < 0.5) { return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 0, ang); }
   return ringDensity(r, seed, q, ang, fp);
 }
 fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
