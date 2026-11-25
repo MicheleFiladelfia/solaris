@@ -48,12 +48,21 @@ function encodeBodiesAndRings(pass) {
   pass.setPipeline(bodyPipeline);
   if (!isDebugPassEnabled('nobody')) pass.draw(4, drawCounts.opaque, 0, 0);
 
-  // Transparent rings are depth-writing so orbit lines, belts and glow drawn
-  // afterwards are correctly occluded by the near side of the ring plane.
+  // Transparent rings are drawn over the planet. The optically thick systems
+  // write depth, so orbit lines, belts and glow drawn afterwards are correctly
+  // occluded by the near side of the ring plane; the tenuous ones must not, or
+  // a nearly invisible sheet would cut hard bands through the atmosphere.
   if (drawCounts.ring && !isDebugPassEnabled('noring')) {
-    pass.setPipeline(ringPipeline);
+    const ringBase = drawCounts.opaque + drawCounts.glow;
     pass.setBindGroup(0, sceneBindGroup);
-    pass.draw(4, drawCounts.ring, 0, drawCounts.opaque + drawCounts.glow);
+    if (drawCounts.thickRing) {
+      pass.setPipeline(ringPipeline);
+      pass.draw(4, drawCounts.thickRing, 0, ringBase);
+    }
+    if (drawCounts.ring > drawCounts.thickRing) {
+      pass.setPipeline(thinRingPipeline);
+      pass.draw(4, drawCounts.ring - drawCounts.thickRing, 0, ringBase + drawCounts.thickRing);
+    }
   }
 
   if (ringGroups.length && !isDebugPassEnabled('noringpart')) {

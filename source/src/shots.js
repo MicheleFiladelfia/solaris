@@ -31,8 +31,13 @@ let shotBaseDay = -1;
 window.__shot = async (name) => {
   if (shotBaseDay < 0) shotBaseDay = clock.simDays;
   // Each shot starts from a known state: special poses below toggle orbits
-  // off, and a previous pose must not leak that into the next one.
+  // off, and a previous pose must not leak that into the next one. A pose with
+  // a date override must also restore the base day for the next special pose.
   orbits = true;
+  if (clock.simDays !== shotBaseDay) {
+    clock.simDays = shotBaseDay;
+    updateWorld(clock.simDays);
+  }
 
   if (name === 'orrery' || name === 'overview') {
     focus = 0;
@@ -56,7 +61,11 @@ window.__shot = async (name) => {
     cinematicOrbitTime = 0;
     orbits = false;
     const radius = compressHeliocentricRadius(2.7);
-    lookAt(radius - 240, 40, 70, radius + 700, 0, 0);
+    // Stand outside the belt and a little above its plane, looking back across
+    // the annulus: the line of sight crosses the whole width of the belt, so it
+    // reads as a dust band. From just inside the inner edge it only crosses
+    // ~500 units and the frame stays almost black.
+    lookAt(radius + 620, 300, 0, radius - 700, 0, 120);
     exposure = exposureTarget = 1.6;
   } else if (name === 'beltfield') {
     focus = 0;

@@ -7,6 +7,7 @@
 let bodyPipeline;
 let glowPipeline;
 let ringPipeline;
+let thinRingPipeline;
 let skyPipeline;
 let starPipeline;
 let ringParticlePipeline;
@@ -38,6 +39,11 @@ function initScenePipelines() {
   });
   ringPipeline = createScenePipeline(W_RING, 'vs', 'fs', {
     topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
+  });
+  // Tenuous rings stay depth-tested against the planet but write no depth: an
+  // almost transparent sheet must not occlude the atmosphere glow drawn after.
+  thinRingPipeline = createScenePipeline(W_RING, 'vs', 'fs', {
+    topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND, noWrite: true,
   });
 
   skyPipeline = createFullscreenPipeline(createShaderModule(W_SKY), {

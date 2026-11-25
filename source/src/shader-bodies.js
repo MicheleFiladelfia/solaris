@@ -1209,14 +1209,25 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
     let spokes = smoothstep(0.62, 0.88, spokeN) * smoothstep(1.56, 1.64, r) * (1.0 - smoothstep(1.84, 1.90, r));
     lane += 0.18 * spokes * max(1.0 - abs(sd.z) * 5.0, 0.0) * lod(fp, 40.0);
   }
-  let opacity = 1.0 - exp(-tau / muV);
+  let slabOpacity = 1.0 - exp(-tau / muV);
+  // The slab model has no vertical thickness, so a sheet seen nearly edge-on
+  // (muV -> 0) degenerates into an opaque wall: Neptune's tau~1e-2 dust would
+  // paint a hard dark band across the disc while adding almost no light.
+  // Those systems are geometrically and optically thin, so their coverage is
+  // the normal optical depth; Saturn's thick rings keep the full slab value.
+  let opacity = select(slabOpacity, min(slabOpacity, tau), b.k.w >= 0.5);
   // Backlit rings transmit light: looking at the unlit face, the tenuous C ring
   // and Cassini division glow while the thick B ring stays dark.
   var trans = 0.0;
   if (rdo.z * sd.z > 0.0) {
     trans = alb * exp(-tau / mu0) * (0.30 + 0.70 * pow(clamp01(cosT), 2.0)) * 0.55;
   }
-  // icy particles are translucent: the shadowed part still blocks starlight
+  // icy particles are translucent: the shadowed part still blocks starlight.
+  // The radiance is the slab's own emergent intensity, so it is NOT
+  // premultiplied: the blend lets it replace the background in proportion to
+  // the coverage (alpha), which is exactly the transfer equation. Scaling the
+  // radiance by alpha again would double-count the absorption and darken the
+  // tenuous rings.
   o.col = vec4f(hue * b.s.x * (refl * lane + trans) * shadow, opacity);
   o.d = depthOf(t, rd);
   return o;

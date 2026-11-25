@@ -81,7 +81,11 @@ struct O {
   let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
   // flux-conserving sub-pixel handling (see the ring particle pass)
   let pxTrue = a.p1.z * KM_W * (U.scr.y * 0.5) / (zf * U.fwd.w);
-  let px = clamp(pxTrue, 0.42, 12.0);
+  // A single-belt grain is far below one pixel from anywhere in the system, and
+  // a flux-conserving splat of that size integrates to nothing. The floor keeps
+  // every grain at least one pixel across so the swarm reads as a dust band
+  // with visible grains instead of an empty sky.
+  let px = clamp(pxTrue, 1.10, 12.0);
   let cover = clamp(pxTrue / px, 0.0, 1.0);
   let sz = px * 1.45;
   let ndc2 = ndc + corner * vec2f(sz * 2.0 * U.scr.z, sz * 2.0 * U.scr.w);
@@ -118,7 +122,11 @@ struct O {
   let edge = 0.80 + 0.12 * sin(atan2(in.c.y, in.c.x) * 3.0 + in.seed * 19.0) + 0.07 * sin(atan2(in.c.y, in.c.x) * 5.0 - in.seed * 11.0);
   let rock = smoothstep(edge, edge * 0.30, rr) * (0.62 + 0.38 * sqrt(max(1.0 - r2, 0.0)));
   let point = exp(-r2 * 4.8);
-  let mask = mix(point, rock, in.big);
+  // A grain sitting on the sub-pixel size floor covers the whole footprint, so
+  // it is drawn as a small disc: the Gaussian core of a 1-pixel splat would
+  // fade to almost nothing and the belt would read as an empty sky.
+  let floorDisc = 0.85 * smoothstep(1.0, 0.55, rr);
+  let mask = mix(max(point, floorDisc), rock, in.big);
   let glint = exp(-r2 * 26.0) * 0.30 * in.big;
   // resolved members are lit spheres, not flat dots
   let nz = sqrt(max(1.0 - r2, 0.0));

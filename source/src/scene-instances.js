@@ -12,7 +12,7 @@ const bodySlot = new Int32Array(MAX_BODIES);
 const bodyDistances = new Float64Array(MAX_BODIES);
 const ringParticleParams = new Float32Array(4);
 
-const drawCounts = { opaque: 0, glow: 0, ring: 0, caster: 0, marker: 0 };
+const drawCounts = { opaque: 0, glow: 0, ring: 0, thickRing: 0, caster: 0, marker: 0 };
 let visibleMoonOrbitCount = 0;
 
 // Sun position in screen space, consumed by the lens-flare / glare shader.
@@ -126,7 +126,16 @@ function uploadRingParticleUniforms() {
   }
 }
 
-/** Glow and ring passes are drawn far-to-near so additive blending is stable. */
+/** Ring systems optically thick enough to hide what is drawn after them. */
+function ringOccludes(body) {
+  return body.ring[2] >= RING_OCCLUSION_OPACITY;
+}
+
+/**
+ * Glow and ring passes are drawn far-to-near so additive blending is stable.
+ * Occluding rings form one contiguous run ahead of the tenuous ones, so the
+ * renderer can give each run its own depth behaviour with a single draw each.
+ */
 function collectGlowAndRingBodies() {
   let glowCount = 0;
   let ringCount = 0;
@@ -140,10 +149,16 @@ function collectGlowAndRingBodies() {
 
   for (let k = BODY.length - 1; k >= 0; k--) {
     const body = BODY[drawOrder[k]];
-    if (!body.probe && body.ring) ringIndices[ringCount++] = drawOrder[k];
+    if (!body.probe && body.ring && ringOccludes(body)) ringIndices[ringCount++] = drawOrder[k];
+  }
+  const thickRingCount = ringCount;
+
+  for (let k = BODY.length - 1; k >= 0; k--) {
+    const body = BODY[drawOrder[k]];
+    if (!body.probe && body.ring && !ringOccludes(body)) ringIndices[ringCount++] = drawOrder[k];
   }
 
-  return { glowCount, ringCount };
+  return { glowCount, ringCount, thickRingCount };
 }
 
 function markerColorFor(body) {
@@ -211,7 +226,7 @@ function fillSceneBuffers() {
   const opaqueCount = uploadOpaqueBodies(camX, camY, camZ);
   uploadRingParticleUniforms();
 
-  const { glowCount, ringCount } = collectGlowAndRingBodies();
+  const { glowCount, ringCount, thickRingCount } = collectGlowAndRingBodies();
   for (let k = 0; k < glowCount; k++) {
     writeBodyRecord((opaqueCount + k) * 32, BODY[glowIndices[k]], -1, camX, camY, camZ);
   }
@@ -222,6 +237,7 @@ function fillSceneBuffers() {
   drawCounts.opaque = opaqueCount;
   drawCounts.glow = glowCount;
   drawCounts.ring = ringCount;
+  drawCounts.thickRing = thickRingCount;
 
   uploadMarkers();
   uploadShadowCasters(camX, camY, camZ);

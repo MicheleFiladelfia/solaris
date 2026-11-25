@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, MOONS, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, formatDate, formatTime, solveKepler, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG };`,
+  `globalThis.__m = { PLANETS, MOONS, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, formatDate, formatTime, solveKepler, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pose table.
 const context = vm.createContext({ console, window: {} });
@@ -186,6 +186,14 @@ test('Saturn ring optics are physical, not a normalised density', () => {
   assert.ok(inner > 1 && inner < 1.2, `inner edge ${inner}`);
   assert.ok(outer > 2.3 && outer < 2.4, `outer edge ${outer}`);
   assert.ok(period > 0.1 && period < 0.25, `particle period ${period}`);
+});
+
+test('only an optically thick ring system occludes what is drawn behind it', () => {
+  const thick = m.PLANETS.filter((planet) => planet.ring && planet.ring[2] >= m.RING_OCCLUSION_OPACITY);
+  // The tenuous dust sheets (Jupiter, Uranus, Neptune) must not take the
+  // depth-writing ring pass: an almost invisible ring plane drawn with depth
+  // cuts hard bands through the planet disc and the atmosphere behind it.
+  assert.deepEqual([...thick.map((planet) => planet.id)], ['saturn']);
 });
 
 test('verification poses stay inside the supported clock range', () => {

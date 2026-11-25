@@ -11,6 +11,10 @@ const SUN_RADIUS_DISPLAY = SUN_RADIUS_TRUE * SUN_DISPLAY_SCALE;
 const KM_TO_EARTH_RADII = 1 / EARTH_RADIUS_KM;
 const ORBIT_SEG = 4096, ORBIT_N = ORBIT_SEG + 1;
 const MOON_SEG = 128, MOON_N = MOON_SEG + 1;
+// Ring opacity multiplier above which a ring system is optically thick enough
+// to hide what lies behind it. Saturn (tau of order 1) writes depth; the dust
+// sheets of Jupiter, Uranus and Neptune (tau of order 1e-2) do not.
+const RING_OCCLUSION_OPACITY = 0.5;
 
 // JPL approximate positions of the major planets + J2000 IAU north pole [RA deg, Dec deg]
 const PLANETS = [
