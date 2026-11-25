@@ -33,6 +33,7 @@ const SHOT_POSES = {
   // Jupiter's polar caps: the circumpolar cyclones only read from high elevation.
   jupiterpolar: ['jupiter', 0.85, 1.15, 0.42],
   jupitergrs: ['jupiter', 0.55, 0.16, 0.34],
+  venusclose: ['venus', 0.85, 0.15, 0.26],
 };
 
 /** Apply a named camera pose, render twice, and wait for the GPU to settle. */

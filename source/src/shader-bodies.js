@@ -635,16 +635,61 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     return s;
   }
   if (kind == 2u) {
-    // Venus' cloud deck super-rotates retrograde with a 4.2-day period, ~60x
-    // faster than the solid body (the old 1795-day drift was effectively static)
-    let ca = -U.misc.x * 1.47;
+    // Venus seen from above is an unbroken 20 km H2SO4 aerosol deck, not a gas
+    // giant: the visible continuum is nearly featureless (geometric albedo
+    // 0.65-0.75, cream to pale ochre). Super-rotation, the ultraviolet "Y",
+    // the polar hoods and the gravity waves are all particle-size / cloud-top
+    // altitude effects, so in true colour they only modulate the deck by a few
+    // percent. Anything stronger would read as Jupiter banding.
+    let t = U.misc.x;
+    // retrograde super-rotation: 4.2 days at the cloud top, with the measured
+    // equator-to-pole shear (the equatorial jets run ~30% faster than the
+    // high-latitude deck at 60 m/s)
+    let zz = clamp(p.z, -1.0, 1.0);
+    let ca = -(TAU / 4.2) * t * (1.0 - 0.16 * zz * zz);
     let q = vec3f(cos(ca) * p.x - sin(ca) * p.y, sin(ca) * p.x + cos(ca) * p.y, p.z);
-    let n = fbmL(q * vec3f(2.6, 2.6, 6.5) + seed, oct, fp * 3.0);
-    let n2 = fbmL(q * 11.0 + 7.0, max(oct - 1, 2), fp * 10.0);
-    let lat = asin(clamp(p.z, -1.0, 1.0));
-    let chev = sin(lat * 8.0 + n * 4.5 + abs(lat) * 2.5);
-    var c = mix(vec3f(0.58, 0.45, 0.27), vec3f(0.88, 0.79, 0.56), n * 0.75 + n2 * 0.25);
-    c *= 0.88 + 0.16 * chev;
+    let lat = asin(zz);
+    let lon = atan2(q.y, q.x);
+    // zonal streaks are stretched hard along longitude, so the deck reads as
+    // wind-combed filaments rather than blobs; the highest octaves fade out
+    // analytically once one pixel spans a filament (no speckle at low quality)
+    let aaS = clamp(1.0 - fp * 30.0, 0.0, 1.0);
+    let aaF = clamp(1.0 - fp * 46.0, 0.0, 1.0);
+    let mott = fbmL(q * vec3f(2.4, 2.4, 9.0) + seed, 3, fp * 9.0);
+    let big = fbmL(q * vec3f(1.3, 1.3, 4.2) + seed * 0.7, 2, fp * 4.2);
+    let streak = fbmL(q * vec3f(3.2, 3.2, 30.0) + seed * 1.7, 3, fp * 30.0);
+    let fine = fbmL(q * vec3f(7.0, 7.0, 46.0) + seed * 2.3, max(oct - 1, 2), fp * 46.0);
+    var c = vec3f(0.778, 0.716, 0.562);
+    c *= 0.938 + 0.100 * (big - 0.5) + 0.175 * (mott - 0.5)
+      + 0.130 * (streak - 0.5) * (0.35 + 0.65 * aaS) + 0.070 * (fine - 0.5) * aaF;
+    // the UV "Y": a dark equatorial hood whose two arms trail poleward along the
+    // shear. It is a 10-20% feature in the ultraviolet and a ~3% one in the
+    // visible continuum, so it is only a faint grey-warm bruise here.
+    let lonS = lon + 2.4 * lat;
+    let stem = exp(-pow(dlon(lonS, 0.0) / 0.85, 2.0)) * exp(-pow(lat / 0.34, 2.0));
+    let arm = exp(-pow((abs(lat) - 0.98) / 0.42, 2.0)) * smoothstep(0.30, 0.95, cos(dlon(lonS, 0.55)));
+    c = mix(c, vec3f(0.740, 0.694, 0.580), clamp01(stem + arm * 0.8) * 0.55);
+    // gravity waves: quasi-horizontal wave trains radiating away from the
+    // equator, phase-locked to the advected deck
+    let wave = sin(lat * 46.0 + mott * 7.0 + lon * 2.0) * smoothstep(0.95, 0.10, abs(lat));
+    c *= 1.0 + 0.014 * wave * aaF;
+    // polar hoods: a darker, warmer cap with a bright circumpolar collar around
+    // the cold vortex that sits over each pole
+    let rho = length(q.xy);
+    let polar = smoothstep(0.70, 1.0, abs(zz));
+    // the circumpolar collar is the edge of the vortex's cloud clearing: keep it
+    // ragged, otherwise it closes into a drawn circle when seen from above
+    let ragged = smoothstep(0.22, 0.86, fbmL(q * 6.0 + seed * 3.1, 2, fp * 6.0));
+    let rhoJ = rho + (ragged - 0.5) * 0.30;
+    let hood = polar * (1.0 - smoothstep(0.0, 0.60, rhoJ));
+    let collar = exp(-pow((rhoJ - 0.32) / 0.12, 2.0)) * polar * (0.20 + 0.80 * ragged);
+    c = mix(c, vec3f(0.694, 0.602, 0.442), hood * 0.62);
+    c = mix(c, vec3f(0.858, 0.798, 0.638), collar * 0.34);
+    // the last few degrees of grazing view are pure limb haze: forward-scattered
+    // light from the 90 bar column above the cloud tops floods the pixels and
+    // erases the residual contrast
+    let muV = clamp(abs(dot(p, vObj)), 0.0, 1.0);
+    c = mix(c, vec3f(0.832, 0.778, 0.642), pow(1.0 - muV, 3.0) * 0.45);
     s.alb = c; return s;
   }
   if (kind == 11u) {
@@ -1076,9 +1121,20 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     else if (kind == 9u) { limbC = vec3f(0.40); }
     brdf = mu0;
     limbMul = vec3f(1.0) - limbC * (1.0 - mu);
+  } else if (kind == 2u) {
+    // Venus' cloud deck is a deep, conservatively scattering aerosol layer with
+    // a very short mean free path: it limb-darkens only gently, because the haze
+    // column above it puts back most of what the slant path removes.
+    brdf = mu0 * (1.0 - 0.28 * (1.0 - mu));
   }
   var col = s.alb * b.s.x * brdf * shade * limbMul;
-  if (giant) {
+  if (kind == 2u) {
+    // Venus' terminator is famously soft: sunlight crosses hundreds of km of
+    // haze at grazing incidence, so the loss of direct light is smeared over
+    // ~10 degrees of phase instead of ending on the geometric terminator.
+    let twi = smoothstep(-0.34, 0.03, ndl) * (1.0 - smoothstep(0.03, 0.62, ndl)) * shade;
+    col += vec3f(0.95, 0.82, 0.58) * b.s.x * twi * 0.15;
+  } else if (giant) {
     // Atmospheric twilight: sunlight grazing the limb crosses a much longer
     // slant path, so a thin warm haze lingers for a few degrees past the
     // geometric terminator instead of clipping to black.
@@ -1157,6 +1213,14 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   }
   if (kind == 3u || kind == 6u || kind == 7u || kind == 9u || kind == 11u) {
     col += s.emis * (1.0 - smoothstep(-0.08, 0.12, ndl)) * (1.0 - s.cloud * 0.75) * max(b.s.x, 0.06);
+  }
+  if (kind == 2u) {
+    // Venus' night side is not black. The O2(a1Dg) airglow at 1.27 um and the
+    // faint visible nightside emission form a thin arc over the dark limb, plus
+    // a whisper of ashen light across the disk.
+    let dark = 1.0 - smoothstep(-0.30, 0.04, ndl);
+    let arc = pow(1.0 - mu, 9.0);
+    col += vec3f(0.22, 0.56, 0.30) * (arc * 0.0075 + 0.0016) * dark * max(b.s.x, 0.05);
   }
   if (b.g.x > 0.0) {
     // the surface keeps only a whisper of rim light: W_GLOW does the scattering
@@ -1272,7 +1336,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let rdo = w2b(b, rd) / b.e.xyz;
   let rdl = length(rdo);
   let rdn = rdo / rdl;
-  let shell = select(1.0 + b.g.x * 1.35, 1.30, kind == 16u);
+  let shell = select(select(1.0 + b.g.x * 1.35, 1.0 + b.g.x * 0.90, kind == 2u), 1.30, kind == 16u);
   let hitA = raySphere(ro, rdn, shell);
   if (hitA.y <= 0.0) { discard; }
   let s0 = max(hitA.x, 0.0);
@@ -1289,9 +1353,12 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let cosT = dot(rd, sunDirW);
   // Rayleigh phase (normalised, 3/16pi (1+cos^2)) and a forward-peaked Mie lobe
   let phR = 0.0597 * (1.0 + cosT * cosT);
-  let phM = phaseHG(cosT, 0.76) * 2.6;
+  // Venus' deck is aerosol-dominated: its H2SO4 droplets forward-scatter hard
+  // (g~0.82), which is why the crescent horns blaze and the full disk is only
+  // moderately bright.
+  let phM = phaseHG(cosT, select(0.76, 0.82, kind == 2u)) * select(2.6, 2.6, kind == 2u);
   let dens = max(b.s.y, 0.02);
-  var H = max(b.g.x * 0.26, 0.003);
+  var H = max(b.g.x * select(0.26, 0.20, kind == 2u), 0.003);
   if (kind == 16u) { H = b.g.x * 0.45; } // Enceladus: a tall, tenuous plume shell
   // Optical depth per unit path: Rayleigh scattering scales as 1/lambda^4, so
   // squaring the tint reproduces the blue-dominant extinction of a real sky and
@@ -1299,10 +1366,11 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   // the aerosol forward-scattering aureole. Earth lands on the real values
   // (vertical tau ~0.03/0.10/0.30 in R/G/B).
   let tintSq = b.k.xyz * b.k.xyz;
-  let betaR = tintSq * (0.22 * dens / H);
-  // Earth carries less grey aerosol than the hazy giants: without this the limb
-  // washes out to white instead of holding its blue.
-  let betaM = vec3f(select(0.105, 0.070, kind == 3u) * dens / H);
+  let betaR = tintSq * (select(0.22, 0.16, kind == 2u) * dens / H);
+  // Earth carries less grey aerosol than the hazy giants; Venus' aerosol
+  // extinction rises toward the blue, so its limb and terminator turn cream.
+  let betaM = vec3f(select(select(0.105, 0.070, kind == 3u), 0.16, kind == 2u) * dens / H)
+    * select(vec3f(1.0), vec3f(1.0, 0.93, 0.78), kind == 2u);
   for (var i = 0; i < steps; i++) {
     let s = s0 + ds * (f32(i) + 0.5);
     let local = ro + rdn * s;
@@ -1333,18 +1401,28 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let am = min(1.0 / max(muS, 0.022), 45.0);
     let odSun = (betaR + betaM) * H * am * densH;
     let sunT = exp(-odSun);
-    let sunSide = smoothstep(-0.16, 0.10, muS);
+    let sunSide = smoothstep(select(-0.16, -0.22, kind == 2u), select(0.10, 0.12, kind == 2u), muS);
     acc += (sigR * phR + sigM * phM) * sunT * sunSide * sh * tr * ds;
     tr *= exp(-(sigR + sigM * 1.12) * ds);
   }
   // faint night-side airglow so the limb never goes perfectly black
   let upV = normalize(ro);
   let nightSky = smoothstep(0.10, -0.25, dot(upV, sunDirB)) * exp(-max(length(ro) - 1.0, 0.0) / max(H * 2.6, 0.004));
-  acc += vec3f(0.18, 0.62, 0.34) * nightSky * 0.012;
-  // Earth's limb reads slightly brighter than the generic shell: the same
-  // integration, a little more exposure to make the blue crescent hold up
-  // against the sunlit disc without touching the other atmospheres.
-  let gain = select(7.0, 6.6, kind == 3u);
+  var glowColor = vec3f(0.16, 0.55, 0.30);
+  var glowAmp = 0.004;
+  var gain = 7.0;
+  if (kind == 3u) {
+    // Earth's limb reads slightly brighter than the generic shell so the blue
+    // crescent holds up against the sunlit disc.
+    glowColor = vec3f(0.18, 0.62, 0.34);
+    glowAmp = 0.012;
+    gain = 6.6;
+  } else if (kind == 2u) {
+    glowColor = vec3f(0.20, 0.60, 0.32);
+    glowAmp = 0.006;
+    gain = 4.0;
+  }
+  acc += glowColor * nightSky * glowAmp;
   o.col = vec4f(acc * b.s.x * gain, 1.0);
   o.d = depthOf(s0 / rdl, rd);
   return o;

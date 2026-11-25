@@ -127,7 +127,10 @@ const PROBES = [
 // atmosphere: thickness in radii, density 0..1 (fog), colour
 const ATMO = {
   0: [0.05, 0.15, 1.0, 0.75, 0.55],
-  2: [0.06, 0.5, 1.0, 0.92, 0.62],
+  // Venus: 90 bar CO2 under a 20 km H2SO4 aerosol deck. The haze shell reaches
+  // ~450 km above the cloud tops, so it is the thickest limb veil of the
+  // terrestrial planets, and its colour is cream rather than orange.
+  2: [0.072, 0.85, 1.0, 0.93, 0.74],
   3: [0.042, 1.0, 0.32, 0.58, 1.0],
   5: [0.02, 0.22, 0.95, 0.6, 0.45],
   6: [0.02, 0.3, 0.95, 0.82, 0.66],
