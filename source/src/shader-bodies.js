@@ -412,18 +412,19 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let aaS = clamp(1.0 - fp * 30.0, 0.0, 1.0);
     let aaF = clamp(1.0 - fp * 46.0, 0.0, 1.0);
     let mott = fbmL(q * vec3f(2.4, 2.4, 9.0) + seed, 3, fp * 9.0);
+    let big = fbmL(q * vec3f(1.3, 1.3, 4.2) + seed * 0.7, 2, fp * 4.2);
     let streak = fbmL(q * vec3f(3.2, 3.2, 30.0) + seed * 1.7, 3, fp * 30.0);
     let fine = fbmL(q * vec3f(7.0, 7.0, 46.0) + seed * 2.3, max(oct - 1, 2), fp * 46.0);
     var c = vec3f(0.778, 0.716, 0.562);
-    c *= 0.945 + 0.155 * (mott - 0.5) + 0.130 * (streak - 0.5) * (0.35 + 0.65 * aaS)
-      + 0.070 * (fine - 0.5) * aaF;
+    c *= 0.938 + 0.100 * (big - 0.5) + 0.175 * (mott - 0.5)
+      + 0.130 * (streak - 0.5) * (0.35 + 0.65 * aaS) + 0.070 * (fine - 0.5) * aaF;
     // the UV "Y": a dark equatorial hood whose two arms trail poleward along the
     // shear. It is a 10-20% feature in the ultraviolet and a ~3% one in the
     // visible continuum, so it is only a faint grey-warm bruise here.
     let lonS = lon + 2.4 * lat;
     let stem = exp(-pow(dlon(lonS, 0.0) / 0.85, 2.0)) * exp(-pow(lat / 0.34, 2.0));
     let arm = exp(-pow((abs(lat) - 0.98) / 0.42, 2.0)) * smoothstep(0.30, 0.95, cos(dlon(lonS, 0.55)));
-    c = mix(c, vec3f(0.740, 0.694, 0.580), clamp01(stem + arm * 0.8) * 0.42);
+    c = mix(c, vec3f(0.740, 0.694, 0.580), clamp01(stem + arm * 0.8) * 0.55);
     // gravity waves: quasi-horizontal wave trains radiating away from the
     // equator, phase-locked to the advected deck
     let wave = sin(lat * 46.0 + mott * 7.0 + lon * 2.0) * smoothstep(0.95, 0.10, abs(lat));
@@ -432,10 +433,14 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // the cold vortex that sits over each pole
     let rho = length(q.xy);
     let polar = smoothstep(0.70, 1.0, abs(zz));
-    let hood = polar * (1.0 - smoothstep(0.0, 0.62, rho));
-    let collar = exp(-pow((rho - 0.30) / 0.09, 2.0)) * polar;
+    // the circumpolar collar is the edge of the vortex's cloud clearing: keep it
+    // ragged, otherwise it closes into a drawn circle when seen from above
+    let ragged = smoothstep(0.22, 0.86, fbmL(q * 6.0 + seed * 3.1, 2, fp * 6.0));
+    let rhoJ = rho + (ragged - 0.5) * 0.30;
+    let hood = polar * (1.0 - smoothstep(0.0, 0.60, rhoJ));
+    let collar = exp(-pow((rhoJ - 0.32) / 0.12, 2.0)) * polar * (0.20 + 0.80 * ragged);
     c = mix(c, vec3f(0.694, 0.602, 0.442), hood * 0.62);
-    c = mix(c, vec3f(0.858, 0.798, 0.638), collar * 0.40);
+    c = mix(c, vec3f(0.858, 0.798, 0.638), collar * 0.34);
     // the last few degrees of grazing view are pure limb haze: forward-scattered
     // light from the 90 bar column above the cloud tops floods the pixels and
     // erases the residual contrast
@@ -869,7 +874,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // Venus' cloud deck is a deep, conservatively scattering aerosol layer with
     // a very short mean free path: it limb-darkens only gently, because the haze
     // column above it puts back most of what the slant path removes.
-    brdf = mu0 * (1.0 - 0.34 * (1.0 - mu));
+    brdf = mu0 * (1.0 - 0.28 * (1.0 - mu));
   }
   var col = s.alb * b.s.x * brdf * shade;
   if (kind == 2u) {
