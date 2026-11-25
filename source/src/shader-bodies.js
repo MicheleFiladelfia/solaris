@@ -243,8 +243,17 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
   let t = U.misc.x;
   // Zonal wind profile: alternating east-west jets with bounded shear so noise
   // never aliases into pixel speckle even decades past J2000 (t = 9500+ days).
-  let jetN = select(select(7.0, 9.0, kind == 7u), 15.0, kind == 6u);
-  let jetAmp = select(select(0.08, 0.14, kind == 7u), 0.24, kind == 6u);
+  var jetN = 7.0;
+  var jetAmp = 0.08;
+  var calm = 0.25;
+  if (kind == 6u) { jetN = 15.0; jetAmp = 0.24; calm = 1.0; }
+  else if (kind == 7u) { jetN = 9.0; jetAmp = 0.14; calm = 1.0; }
+  else if (kind == 8u) { calm = 0.42; }
+  // Neptune drives the fastest winds in the solar system (up to 2100 km/h).
+  // The jets shear the cloud tops into ~20 deg belts and zones; the methane
+  // deck is thin, so the albedo contrast stays weak even though the velocity
+  // shear across a belt edge is the largest of any planet.
+  else if (kind == 9u) { jetN = 16.0; jetAmp = 0.19; calm = 0.58; }
   let windPhase = sin(t * 0.015 + U.cam.w * 0.015) * jetAmp;
   let lonA = lon - sin(lat * jetN) * windPhase - t * 0.00035;
   let cl = cos(lat);
@@ -254,7 +263,6 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
   let turb = fbmL(sph * 3.0 + seed, min(oct, 4), fpe * 3.0);
   let turb2 = fbmL(sph * 7.5 + seed * 1.7, 3, fpe * 7.5);
   let meso = fbmL(sph * vec3f(5.0, 5.0, 15.0) + seed * 2.3, 3, fpe * 15.0);
-  let calm = select(select(0.25, 0.42, kind == 8u), 1.0, kind == 6u || kind == 7u);
   // Smooth fluid Kelvin-Helmholtz shear waves along belt/zone jet boundaries (low-octave warp avoids speckle)
   let warp = fbmL(sph * 2.4 + seed * 1.9, 3, fpe * 2.4) - 0.5;
   let shear = abs(cos(lat * jetN));
@@ -338,19 +346,71 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     c = mix(belt, zon, zone * 0.30 + 0.42);
     c = mix(c, vec3f(0.735, 0.880, 0.895), smoothstep(0.70, 1.38, abs(lat)) * 0.40);
   } else {
-    let belt = vec3f(0.085, 0.195, 0.500);
-    let zon = vec3f(0.215, 0.385, 0.740);
-    c = mix(belt, zon, zone * 0.34 + 0.44);
-    let lonF = lon - 0.0004 * t;
-    let gdsD = length(vec2f(dlon(lonF, -2.75) / 0.195, (lat + 0.32) / 0.105));
-    let ds = exp(-gdsD * gdsD);
-    let companion = exp(-pow(length(vec2f(dlon(lonF, -2.68) / 0.25, (lat + 0.20) / 0.030)), 2.0)) * smoothstep(0.35, 0.75, turb2);
-    let spot2 = exp(-pow(length(vec2f(dlon(lonF, 0.6) / 0.135, (lat - 0.45) / 0.075)), 2.0));
-    c = mix(c, vec3f(0.025, 0.055, 0.225), clamp01(ds * 0.82 + spot2 * 0.60));
-    c = mix(c, vec3f(0.90, 0.945, 1.0), clamp01(companion * 0.90));
-    let cirrus = smoothstep(0.55, 0.88, fbmL(p * vec3f(7.0, 7.0, 42.0) + 2.0, oct, fpe * 42.0)) * smoothstep(0.10, 0.55, abs(lat));
-    c = mix(c, vec3f(0.86, 0.915, 0.99), cirrus * 0.68);
-    c = mix(c, vec3f(0.11, 0.205, 0.495), smoothstep(1.08, 1.46, abs(lat)) * 0.42);
+    // Neptune is the opposite of Jupiter: one thin methane deck and no ammonia
+    // chemistry, so the scene albedo is low (V-band geometric albedo ~0.29) and
+    // the belts differ from the zones by a factor of two, not a factor of four.
+    // A deep palette also keeps the disc off the top of the tone curve, where
+    // the band contrast would otherwise be compressed into a flat blue.
+    let belt = vec3f(0.026, 0.068, 0.170);
+    let zon = vec3f(0.080, 0.152, 0.305);
+    // The shared band fade is tuned for Jupiter's 15 belts and is inflated by
+    // the grazing view factor, so it would erase 20 deg belts well inside the
+    // limb. Bands get their own gentler fade, and the large ovals a footprint
+    // fade of their own: they are 10x coarser than a band cycle.
+    let aaN = clamp(1.0 - fpe * 2.2, 0.0, 1.0);
+    let aaS = clamp(1.0 - fp * 9.0, 0.0, 1.0);
+    // Wind-torn cells: a large-scale longitudinal noise breaks the perfectly
+    // periodic zebra into belts of unequal width, as Voyager saw them.
+    let cells = fbmL(sph * vec3f(2.3, 2.3, 6.5) + seed * 1.6, 3, fpe * 6.5);
+    let zoneN = clamp01(mix(0.5, s0, aaN) * 0.80 + (cells - 0.5) * 0.55 + 0.06);
+    c = mix(belt, zon, zoneN * 0.58 + 0.30);
+    c = mix(c, vec3f(0.030, 0.082, 0.196), exp(-pow(lat / 0.26, 2.0)) * 0.30);
+    c = mix(c, vec3f(0.115, 0.196, 0.348), exp(-pow((lat + 0.62) / 0.13, 2.0)) * 0.26);
+    let lonF = lon - 0.0004 * t; // the GDS drifts westward at ~1 deg/day
+    // Great Dark Spot (22 S, Voyager 1989): a 13 000 x 6 600 km anticyclone, a
+    // dark core inside a slightly darker rim, wrapped by bright methane cirrus.
+    let gdx = dlon(lonF, -1.85);
+    let gdy = lat + 0.32;
+    let ge = length(vec2f(gdx / 0.235, gdy / 0.100));
+    let ds = exp(-ge * ge * 1.55);
+    let rimG = exp(-pow((ge - 1.05) / 0.22, 2.0));
+    let rim = smoothstep(0.30, 0.72, turb2) * 0.55 + 0.45;
+    // the companion cirrus is a bright, thin east-west band hugging the south rim
+    let companion = exp(-pow(length(vec2f(dlon(lonF, -1.70) / 0.205, (lat + 0.435) / 0.021)), 2.0))
+      * (0.55 + 0.45 * smoothstep(0.30, 0.72, fbmL(p * vec3f(9.0, 9.0, 34.0) + 5.0, 3, fpe * 34.0)));
+    let cirrE = exp(-pow(length(vec2f(dlon(lonF, -1.40) / 0.13, (lat + 0.400) / 0.016)), 2.0));
+    // a second dark spot in the northern hemisphere and the bright "scooters"
+    let spot2 = exp(-pow(length(vec2f(dlon(lonF, 1.55) / 0.150, (lat - 0.42) / 0.068)), 2.0));
+    c = mix(c, vec3f(0.007, 0.019, 0.062), clamp01(ds * 0.94 + spot2 * 0.62) * aaS);
+    c = mix(c, c * 0.84 + vec3f(0.004, 0.008, 0.012), rimG * rim * 0.35 * aaS);
+    c = mix(c, vec3f(0.400, 0.430, 0.470), clamp01((companion + cirrE * 0.7) * 0.92) * aaS);
+    // small dark ovals in the temperate belts and bright white ovals between them
+    for (var i = 0; i < 4; i++) {
+      let h = hash33(vec3f(f32(i) * 5.7 + 1.0, 4.0, 2.0));
+      let dv = length(vec2f(dlon(lonF, (h.x - 0.5) * TAU) / 0.075, (lat + 0.66 - (h.y - 0.5) * 0.10) / 0.028));
+      c = mix(c, vec3f(0.018, 0.044, 0.118), clamp01(exp(-dv * dv)) * 0.34 * aaS);
+    }
+    for (var i = 0; i < 5; i++) {
+      let h = hash33(vec3f(f32(i) * 7.3 + 2.0, 6.0, 1.0));
+      let dv = length(vec2f(dlon(lonF, (h.x - 0.5) * TAU) / 0.085, (lat + 0.44 + (h.y - 0.5) * 0.11) / 0.026));
+      c = mix(c, vec3f(0.380, 0.420, 0.470), clamp01(exp(-dv * dv)) * 0.42 * smoothstep(0.35, 0.70, h.z) * aaS);
+    }
+    // wind-sheared methane cirrus streaks: long, thin and confined to mid latitudes
+    let cirrus = smoothstep(0.52, 0.86, fbmL(p * vec3f(6.0, 6.0, 40.0) + 2.0, oct, fpe * 40.0))
+      * smoothstep(0.10, 0.50, abs(lat)) * (1.0 - smoothstep(0.85, 1.20, abs(lat)));
+    c = mix(c, vec3f(0.360, 0.400, 0.455), cirrus * 0.55 * calm);
+    // Fine convective cells and small bright cirrus: the methane deck is thin,
+    // so the resolvable clouds are small, high and hand-shaped by the shear.
+    let fine = fbmL(p * vec3f(9.0, 9.0, 54.0) + 11.0, max(oct - 1, 2), fpe * 54.0);
+    let fleck = smoothstep(0.62, 0.90, fine) * smoothstep(0.06, 0.45, abs(lat)) * (1.0 - smoothstep(1.05, 1.35, abs(lat)));
+    c = mix(c, vec3f(0.300, 0.352, 0.410), fleck * 0.55 * calm);
+    c *= 0.94 + 0.10 * fine;
+    // dark polar hoods with a narrow bright collar at their equatorward edge
+    c = mix(c, vec3f(0.034, 0.084, 0.205), smoothstep(1.05, 1.45, abs(lat)) * 0.45);
+    c = mix(c, vec3f(0.130, 0.212, 0.345), exp(-pow((abs(lat) - 1.03) / 0.050, 2.0)) * 0.24);
+    // Methane haze: absorption clears the red along a long slant path, so the
+    // grazing limb and the highest cloud tops go pale cyan-blue.
+    c = mix(c, vec3f(0.165, 0.275, 0.470), pow(clamp01(1.0 - viewMu), 4.0) * 0.42);
   }
   // silky zonal streaks and smooth turbulent shear filaments (no grainy speckle)
   let streak = fbmL(sph * vec3f(6.0, 6.0, 22.0) + seed, 3, fpe * 22.0);
@@ -361,7 +421,15 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
   c = mix(c, c * 0.94, smoothstep(0.32, 0.10, eddy) * 0.14 * calm * fineAA);
   // polar hoods (Saturn's is cooler and fainter)
   let cap = smoothstep(1.12, 1.46, abs(lat));
-  c = mix(c, mix(vec3f(0.40, 0.475, 0.555), vec3f(0.49, 0.53, 0.55), cap), cap * select(0.20, 0.13, kind == 7u));
+  var capCol = mix(vec3f(0.40, 0.475, 0.555), vec3f(0.49, 0.53, 0.55), cap);
+  var capA = select(0.20, 0.13, kind == 7u);
+  if (kind == 9u) {
+    // Neptune's hoods are methane-blue, not ammonia-grey, and darker than the
+    // bright collar that rings them.
+    capCol = mix(vec3f(0.034, 0.082, 0.200), vec3f(0.052, 0.112, 0.245), cap);
+    capA = 0.48;
+  }
+  c = mix(c, capCol, cap * capA);
   return c;
 }
 fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct: i32) -> Surf {
@@ -387,6 +455,16 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let oval = exp(-pow((alat - 1.32) / 0.055, 2.0));
       let wave = smoothstep(0.42, 0.84, fbm(vec3f(lon * 3.5 + U.cam.w * 0.06, alat * 12.0, seed), 3));
       s.emis = vec3f(0.24, 0.68, 1.0) * oval * wave * 0.14;
+    }
+    if (kind == 9u) {
+      // Neptune's aurora (HST 2011) sits on the 55-70 deg ovals and is patchy
+      // and mostly ultraviolet, so true colour keeps only a cold green-blue
+      // shimmer over the night hemisphere.
+      let alat = abs(asin(clamp(p.z, -1.0, 1.0)));
+      let lon = atan2(p.y, p.x);
+      let oval = exp(-pow((alat - 1.09) / 0.085, 2.0));
+      let wave = smoothstep(0.44, 0.86, fbm(vec3f(lon * 5.0 + U.cam.w * 0.05, alat * 14.0, seed), 3));
+      s.emis = vec3f(0.26, 0.86, 0.76) * oval * wave * 0.055;
     }
     return s;
   }
@@ -884,7 +962,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let shadowFill = (1.0 - ringT) * smoothstep(-0.02, 0.06, ndl);
     col += s.alb * vec3f(0.90, 0.92, 0.96) * b.s.x * (face * ringLit * 0.26 + shadowFill * 0.085);
   }
-  if (kind == 3u || kind == 6u || kind == 7u || kind == 11u) {
+  if (kind == 3u || kind == 6u || kind == 7u || kind == 9u || kind == 11u) {
     col += s.emis * (1.0 - smoothstep(-0.08, 0.12, ndl)) * (1.0 - s.cloud * 0.75) * max(b.s.x, 0.06);
   }
   if (b.g.x > 0.0) {
