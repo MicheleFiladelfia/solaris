@@ -77,11 +77,11 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   ground = mix(ground, vec3f(0.022, 0.055, 0.021), tropical * 0.55);
   let savanna = (1.0 - smoothstep(0.46, 0.78, moisture)) * (1.0 - smoothstep(0.86, 1.02, alat));
   ground = mix(ground, vec3f(0.150, 0.122, 0.052), savanna * 0.65);
-  ground = mix(ground, mix(vec3f(0.33, 0.25, 0.140), vec3f(0.24, 0.175, 0.105), n3), desert * 0.90);
+  ground = mix(ground, mix(vec3f(0.37, 0.28, 0.155), vec3f(0.28, 0.20, 0.115), n3), desert * 0.92);
   let taiga = smoothstep(0.92, 1.10, alat);
   ground = mix(ground, vec3f(0.030, 0.049, 0.030), taiga * 0.85);
   ground = mix(ground, vec3f(0.108, 0.098, 0.076), smoothstep(1.14, 1.30, alat) * 0.85);
-  ground = mix(ground, vec3f(0.20, 0.175, 0.145), smoothstep(0.60, 0.90, ridge * relief) * 0.60);
+  ground = mix(ground, vec3f(0.21, 0.185, 0.150), smoothstep(0.66, 0.92, ridge * relief) * 0.50);
   ground = mix(ground, vec3f(0.52, 0.55, 0.60), smoothstep(0.82, 0.97, ridge * relief) * (0.65 + 0.35 * taiga) * 0.80);
   // Alpine snow: high ground stays white well below the polar circle.
   let alpine = smoothstep(0.74, 0.95, relief * (0.55 + 0.45 * ridge)) * smoothstep(0.22, 0.55, alat);
@@ -109,7 +109,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let storm = exp(-pow((alat - 0.94) / 0.30, 2.0)) * 0.27;
   let dryBelt = exp(-pow((alat - 0.48) / 0.15, 2.0)) * 0.23;
   let rawCloud = cn * 0.50 + cn2 * 0.34 + cn3 * 0.14 + wisp * 0.10 + itcz + storm - dryBelt;
-  var cov = smoothstep(0.42, 0.66, rawCloud);
+  var cov = smoothstep(0.41, 0.63, rawCloud + 0.02);
   // tropical cyclones: log-spiral rain bands around a clear, calm eye
   for (var i = 0; i < 5; i++) {
     let h = hash33(vec3f(f32(i) * 3.71 + 1.0, 2.0, 5.0));
@@ -139,14 +139,14 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   // Thin cloud is translucent, deep convection is nearly opaque. The finest
   // octaves also drive convective top relief, so an overcast field still reads
   // as cloud tops instead of a flat grey plate.
-  let convTex = 0.90 + 0.24 * (cn4 - 0.5) + 0.14 * (cn5 - 0.5);
-  s.cloud = clamp01((pow(cov, 1.15) * 0.92 + cirrus * 0.30) * convTex);
+  let convTex = 0.86 + 0.32 * (cn4 - 0.5) + 0.18 * (cn5 - 0.5);
+  s.cloud = clamp01((pow(cov, 1.15) * 0.92 + cirrus * 0.24) * convTex);
   // directional cloud shadow projected along the sun tangent onto the surface
   let sunTang = sunObj - p * dot(sunObj, p);
   let cpSh = normalize(cpw + sunTang * 0.0068);
   let cnSh = fbmL(cpSh * vec3f(3.2, 3.2, 5.2) + vec3f(0.0, 0.0, 2.0), min(oct, 3), fp * 3.2);
   let cn2Sh = fbmL(cpSh * vec3f(9.0, 9.0, 15.0) + 5.0, 2, fp * 15.0);
-  let covSh = smoothstep(0.42, 0.66, cnSh * 0.50 + cn2Sh * 0.34 + cn3 * 0.14 + wisp * 0.10 + itcz + storm - dryBelt);
+  let covSh = smoothstep(0.41, 0.63, cnSh * 0.50 + cn2Sh * 0.34 + cn3 * 0.14 + wisp * 0.10 + itcz + storm - dryBelt);
   let cloudShadow = clamp01(covSh * 0.70);
   let oceantex = fbmL(p * vec3f(260.0, 260.0, 190.0) + 17.0, 3, fp * 260.0);
   let seawave = ridged(p * vec3f(620.0, 620.0, 340.0) + 5.0, 2, fp * 620.0);
