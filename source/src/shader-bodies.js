@@ -464,7 +464,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let lon = atan2(p.y, p.x);
       let oval = exp(-pow((alat - 1.09) / 0.085, 2.0));
       let wave = smoothstep(0.44, 0.86, fbm(vec3f(lon * 5.0 + U.cam.w * 0.05, alat * 14.0, seed), 3));
-      s.emis = vec3f(0.26, 0.86, 0.76) * oval * wave * 0.055;
+      s.emis = vec3f(0.26, 0.86, 0.76) * oval * wave * 0.13;
     }
     return s;
   }
