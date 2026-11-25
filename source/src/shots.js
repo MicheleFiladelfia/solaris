@@ -12,6 +12,9 @@ const SHOT_POSES = {
   halley: ['halley', 1.1, 0.25], ceres: ['ceres', 0.8, 0.2], eris: ['eris', 0.8, 0.2],
   vesta: ['vesta', 0.8, 0.2], pallas: ['pallas', 0.8, 0.2], hygiea: ['hygiea', 0.8, 0.2],
   saturnclose: ['saturn', 0.95, 0.26, 0.26], ringclose: ['saturn', 0.55, 0.62, 0.38], earthclose: ['earth', 0.8, 0.18, 0.28],
+  // Earth at night (city lights, airglow) and on the limb (blue crescent,
+  // aurora, terminator reddening).
+  earthnight: ['earth', 2.38, 0.30, 0.55], earthlimb: ['earth', 1.52, 0.14, 0.34],
   // Ring-system views: face-on (radial structure) and near edge-on (ansae).
   saturnrings: ['saturn', 0.95, 1.25, 1.45], saturnedge: ['saturn', 0.95, 0.47, 0.72],
   // 2016: the rings are near their maximum opening and the Sun is 26 deg north
