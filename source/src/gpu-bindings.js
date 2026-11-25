@@ -1,0 +1,189 @@
+// ============================================================================
+// gpu-bindings.js — bind-group layouts and the long-lived bind groups.
+// Every layout mirrors the @group/@binding declarations in the WGSL passes.
+// Each init helper owns one pipeline family.
+// ============================================================================
+
+let sceneBindGroupLayout;
+let scenePipelineLayout;
+let sceneBindGroup;
+
+let skyBindGroupLayout;
+let skyPipelineLayout;
+let skyBindGroup;
+
+let starBindGroupLayout;
+let starPipelineLayout;
+let starBindGroup;
+
+let ringParticleBindGroupLayout;
+let ringParticlePipelineLayout;
+
+let orbitBindGroupLayout;
+let orbitPipelineLayout;
+let orbitDimBindGroup;
+let orbitHotBindGroup;
+let orbitMoonBindGroup;
+
+let beltBindGroupLayout;
+let beltPipelineLayout;
+let beltBindGroup;
+let kuiperBindGroup;
+let markerBindGroup;
+
+/** Main world pass: camera/body/caster uniforms, sky cubemap, land mask. */
+function initSceneBinding() {
+  sceneBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 3, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
+      { binding: 4, visibility: VERTEX_FRAGMENT, sampler: {} },
+      { binding: 5, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 6, visibility: VERTEX_FRAGMENT, sampler: {} },
+    ],
+  });
+  scenePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [sceneBindGroupLayout] });
+  sceneBindGroup = device.createBindGroup({
+    layout: sceneBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: bodyBuffer } },
+      { binding: 2, resource: { buffer: casterBuffer } },
+      { binding: 3, resource: skyTextureView },
+      { binding: 4, resource: skySampler },
+      { binding: 5, resource: landTexture.createView() },
+      { binding: 6, resource: landSampler },
+    ],
+  });
+}
+
+/** Background sky cubemap. */
+function initSkyBinding() {
+  skyBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
+      { binding: 2, visibility: VERTEX_FRAGMENT, sampler: {} },
+    ],
+  });
+  skyPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [skyBindGroupLayout] });
+  skyBindGroup = device.createBindGroup({
+    layout: skyBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: skyTextureView },
+      { binding: 2, resource: skySampler },
+    ],
+  });
+}
+
+/** Native-resolution point stars. */
+function initStarBinding() {
+  starBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+    ],
+  });
+  starPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [starBindGroupLayout] });
+  starBindGroup = device.createBindGroup({
+    layout: starBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: starBuffer } },
+    ],
+  });
+}
+
+/** Ring particles share the scene body records but have their own instance buffer. */
+function initRingParticleBinding() {
+  ringParticleBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 3, visibility: VERTEX_FRAGMENT, buffer: {} },
+    ],
+  });
+  ringParticlePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ringParticleBindGroupLayout] });
+}
+
+/** Heliocentric and local moon orbit polylines, with one palette per draw. */
+function initOrbitBindings() {
+  orbitBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: VERTEX_FRAGMENT, buffer: {} },
+    ],
+  });
+  orbitPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [orbitBindGroupLayout] });
+  orbitDimBindGroup = device.createBindGroup({
+    layout: orbitBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: orbitPathBuffer } },
+      { binding: 2, resource: { buffer: orbitDimUniformBuffer } },
+    ],
+  });
+  orbitHotBindGroup = device.createBindGroup({
+    layout: orbitBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: orbitPathBuffer } },
+      { binding: 2, resource: { buffer: orbitHotUniformBuffer } },
+    ],
+  });
+  orbitMoonBindGroup = device.createBindGroup({
+    layout: orbitBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: moonOrbitBuffer } },
+      { binding: 2, resource: { buffer: orbitMoonUniformBuffer } },
+    ],
+  });
+}
+
+/** Main belt/Trojan and Kuiper instance buffers, plus the marker buffer. */
+function initBeltBindings() {
+  beltBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+    ],
+  });
+  beltPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [beltBindGroupLayout] });
+  beltBindGroup = device.createBindGroup({
+    layout: beltBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: beltBuffer } },
+    ],
+  });
+  kuiperBindGroup = device.createBindGroup({
+    layout: beltBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: kuiperBuffer } },
+    ],
+  });
+  markerBindGroup = device.createBindGroup({
+    layout: beltBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: markerBuffer } },
+    ],
+  });
+}
+
+/** Create every layout and bind group used by the frame encoder. */
+function initGpuBindings() {
+  initSceneBinding();
+  initSkyBinding();
+  initStarBinding();
+  initRingParticleBinding();
+  initOrbitBindings();
+  initBeltBindings();
+}

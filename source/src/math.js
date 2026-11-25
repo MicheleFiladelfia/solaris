@@ -1,0 +1,114 @@
+// ============================================================================
+// math.js — scalar helpers, deterministic randomness, and 3x3 orientation math.
+// Everything in this file is pure: no DOM, no WebGPU, no simulation state.
+// ============================================================================
+
+// Short aliases keep the many trigonometric formulas readable.
+const {
+  sin, cos, tan, atan, atan2, asin, acos, sqrt, abs, floor,
+  min, max, round, PI, pow, exp, log2, hypot, imul, SQRT2,
+} = Math;
+
+const DEG = PI / 180;
+const TAU = PI * 2;
+/** Obliquity of the ecliptic at J2000 (23.4392911°). */
+const EPS = 23.4392911 * DEG;
+
+const clamp = (value, lower, upper) => (value < lower ? lower : value > upper ? upper : value);
+const mix = (a, b, t) => a + (b - a) * t;
+
+/** Hermite smoothstep between two edges. */
+const smoothstep = (edge0, edge1, x) => {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Deterministic mulberry32 pseudo-random generator.
+ * Ships the same star/belt/ring distribution on every load and screenshot.
+ */
+function createRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = imul(t ^ (t >>> 15), t | 1);
+    t ^= t + imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3x3 row-major matrices. Body-local +Z is the true IAU 3D pole.
+// ---------------------------------------------------------------------------
+const identityMatrix3 = () => new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+/** Convert an IAU equatorial pole (RA/Dec degrees) to an ecliptic unit vector. */
+function iauPoleToEcliptic(raDeg, decDeg) {
+  const ra = raDeg * DEG;
+  const dec = decDeg * DEG;
+  const cosObliquity = cos(-EPS);
+  const sinObliquity = sin(-EPS);
+  const x = cos(dec) * cos(ra);
+  const y = cos(dec) * sin(ra);
+  const z = sin(dec);
+  return [x, cosObliquity * y - sinObliquity * z, sinObliquity * y + cosObliquity * z];
+}
+
+/**
+ * Build two unit vectors perpendicular to `pole`.
+ * Returns [ax, ay, az, bx, by, bz] (row-major rows, not columns).
+ */
+function eqBasis(pole) {
+  const [px, py, pz] = pole;
+  let ax, ay, az;
+  if (abs(pz) > 0.999) {
+    ax = 1; ay = 0; az = 0;
+  } else {
+    const length = hypot(px, py) || 1;
+    ax = -py / length; ay = px / length; az = 0;
+  }
+  const bx = py * az - pz * ay;
+  const by = pz * ax - px * az;
+  const bz = px * ay - py * ax;
+  return [ax, ay, az, bx, by, bz];
+}
+
+/** Body -> world rotation (row-major) from IAU pole + sidereal spin angle. */
+function bodyRotationMatrix(pole, spin, out) {
+  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const cs = cos(spin);
+  const ss = sin(spin);
+  out[0] = ax * cs + bx * ss; out[1] = -ax * ss + bx * cs; out[2] = pole[0];
+  out[3] = ay * cs + by * ss; out[4] = -ay * ss + by * cs; out[5] = pole[1];
+  out[6] = az * cs + bz * ss; out[7] = -az * ss + bz * cs; out[8] = pole[2];
+  return out;
+}
+
+/** Moon orbit plane -> world rotation (row-major), relative to the parent equator. */
+function orbitRotationMatrix(pole, inc, node, out) {
+  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const cn = cos(node), sn = sin(node);
+  const ci = cos(inc), si = sin(inc);
+  const ux = ax * cn + bx * sn, uy = ay * cn + by * sn, uz = az * cn + bz * sn;
+  const vx = -ax * sn + bx * cn, vy = -ay * sn + by * cn, vz = -az * sn + bz * cn;
+  out[0] = ux; out[1] = vx * ci + pole[0] * si; out[2] = -vx * si + pole[0] * ci;
+  out[3] = uy; out[4] = vy * ci + pole[1] * si; out[5] = -vy * si + pole[1] * ci;
+  out[6] = uz; out[7] = vz * ci + pole[2] * si; out[8] = -vz * si + pole[2] * ci;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Display scale. Directions stay exact; only the heliocentric radius is
+// compressed (or 1:1 when the user toggles true scale).
+// ---------------------------------------------------------------------------
+let trueScale = false;
+const AU_IN_EARTH_RADII = AU_KM / EARTH_RADIUS_KM;
+
+/** Heliocentric display radius for a distance expressed in AU. */
+function compressHeliocentricRadius(rAU) {
+  return trueScale ? rAU * AU_IN_EARTH_RADII : ORBIT_SCALE * pow(rAU, ORBIT_EXPONENT);
+}
+
+/** Earth sidereal rotation angle, calibrated so Greenwich faces the Sun at the J2000 epoch. */
+const earthRotationAngle = (days) => (280.46061837 + 360.98564736629 * days) * DEG + PI;

@@ -1,0 +1,190 @@
+# Solaris
+
+An ultrarealistic, zero-asset procedural solar system rendered in WebGPU and shipped as a single self-contained HTML file ([index.html](index.html)).
+
+Every world, ring system, atmosphere, asteroid belt, galactic Milky Way backdrop, and ambient soundtrack is synthesized directly from mathematics and JPL Keplerian orbital elements — no external textures, 3D meshes, audio files, or runtime dependencies.
+
+## Features
+
+- **43 tracked worlds & spacecraft**: The Sun, 8 planets, 5 dwarf planets (Pluto, Ceres, Haumea, Makemake, Eris), 3 main-belt asteroids (Vesta, Pallas, Hygiea), Comet 1P/Halley (with anti-sunward dust & ion tails), 20 major moons (with elliptical orbits and Pluto–Charon external binary barycenter), and 5 historic spacecraft (ISS, Hubble, JWST, Voyager 1 & 2, placed on simplified LEO/L2/deep-space tracks). Planet and dwarf-planet orbits use JPL J2000 elements and IAU 3D poles; moon phases and spacecraft positions are illustrative, not time-accurate ephemerides.
+- **Analytic ellipsoid impostors & procedural phenomena**: Exact ray–ellipsoid intersection in WGSL (`W_BODY`) with planetary oblateness, triaxial irregular asteroids (Phobos/Deimos), Earth 3D parallax clouds & polar aurorae, Saturn's north polar hexagon and both polar hurricanes, Jupiter/Saturn differential zonal winds & aurorae, Io's glowing night-side lava calderas, Enceladus south-polar cryovolcanic plumes, solar prominences, and a `2048×1024` signed-distance Earth land/bathymetry map.
+- **Saturn's ring system as measured optics, not a texture**: `ringDensity` returns the true normal optical depth (`D 0.006–0.04`, `C 0.09–0.23`, `B 1.2–3.2`, Cassini division `0.05–0.08`, `A 0.4–0.8`) from the Cassini UVIS/RSS radial profiles, with the Colombo, Maxwell, Bond, Dawes, Huygens, Encke and Keeler gaps, the Titan/Maxwell/Pan ringlets, A-ring spiral density waves, the braided F ring and transient B-ring spokes. The ring pass integrates the classical slab reflectance (`ω·μ0/(μ0+μ) · [1−exp(−τ(1/μ0+1/μ))]`) with an opposition surge, a forward-scattering lobe and a multiple-scattering gain for optically thick rings seen at grazing solar elevation, so the C ring stays translucent, the B ring saturates, and the ansae brighten near a ring-plane crossing. Four LOD-faded radial octaves give the banded look at every zoom, and the whole profile is shared with the shadow ray.
+- **Ring shadows and ringshine**: the ring shadow on the planet averages *transmittance* over the solar disc (a correct penumbra) and is sampled from the same optical-depth profile, so the Cassini division and the Encke/Keeler gaps cut bright arcs through the shadow band; the planet's own ellipsoidal shadow falls on the rings with a penumbra the width of the solar disc. The rings then light the hemisphere that faces them — the night side of a ringed giant is never black — and the light they scatter inside their own shadow band fills it in.
+- **Physically based surface scattering**: every world uses a class-appropriate BRDF instead of plain Lambert — airless regolith (Moon, Mercury, Io, asteroids, icy moons) uses Lommel–Seeliger with a Hapke opposition surge, so the full Moon reads flat and a crescent becomes a thin bright arc; gas and ice giants use Lambert with a class-appropriate limb darkening (Saturn's haze deck is the most strongly darkened, as in the Cassini phase curves); clouds forward-scatter. Water keeps a Fresnel sun glint.
+- **Rayleigh + Mie atmospheres**: the raymarched atmosphere integrates per-channel extinction derived from each world's tint (`1/lambda^4` scaling gives Earth the real vertical optical depths, ~0.03/0.10/0.30 in R/G/B), with a Henyey–Greenstein aerosol lobe, a Chapman-style airmass on the sun ray (so the terminator reddens from first principles), solar-disc penumbrae, ring shadowing, night-side airglow, and a flux-conserving exponential scale height. Results: a bright blue Earth limb, an orange Titan haze, a thin Mars limb, and no faint haze washing out the day side.
+- **A living star**: the Sun is shaded with two-term limb darkening, jittered-cell granulation, and an 11-year activity cycle — sunspots appear in active regions, migrate equatorward (butterfly diagram) and vanish at minimum — plus a streamer corona. Planetary cloud decks advect with latitude-dependent zonal winds (Jupiter and Saturn shear, Venus super-rotates retrograde in 4.2 days), and named features such as the Great Red Spot drift relative to System III. Saturn gets its own deck: a latitude profile built from the Cassini belt/zone nomenclature (EB, TZ, TropB, NTB, NPB, NPZ at 10/20/30/38/47/55/65/75°) tinted in true colour, sheared by twenty jets, and textured by three shear-aligned filament layers whose contrast is preserved at every zoom by `fbmC` (a zero-mean filtered fbm that does not bias a faded octave into a flat offset).
+- **Physically inspired lighting details**: volumetric raymarched atmospheres with eclipse and ring shadowing, analytical ring planes (Saturn, Uranus, Neptune, Jupiter gossamer) with forward/backscatter, directional planetshine & ringshine, a twilight haze that softens the terminator of every giant instead of clipping it to black, class-appropriate limb darkening (Saturn is the most strongly darkened), copper-red lunar eclipse shadows, exposure-aware HDR bloom (`W_PRE`), ACES filmic tone mapping, zodiacal light, and a Milky Way + Deep Sky (Andromeda M31, Orion M42, Pleiades M45) cubemap (`W_SKYBAKE`). The galaxy is baked at low frequency; the 60 brightest catalogue stars plus a magnitude-limited synthetic sky are drawn as native-resolution, spectrally coloured PSFs with diffraction spikes (`W_STARS`), so stars stay crisp without a giant sky texture.
+- **Ring and belt particles**: An instanced Keplerian particle pass (`W_RINGPART`) adds shadowed, lit ring boulders to Saturn, Uranus, Neptune and Jupiter's gossamer rings; the main belt, Jupiter Trojans and Kuiper belt are GPU-solved with spectral-class colours, Kirkwood gaps and collisional families (`W_BELT`). Belt members are deliberately drawn as screen-space splats; resolved splats are shaded as lit spheres. The three named asteroids (Vesta, Pallas, Hygiea) are full ellipsoid bodies. Trojan clouds are clustered tightly around L4/L5 and main-belt eccentricities are capped so the swarm stays between Mars and Jupiter.
+- **Stable brightness at every range**: exposure is driven only by the focused body's incident irradiance, never by whether the Sun happens to be inside the frame (the old behaviour made a planet visibly jump in brightness as you flew away from it), and sub-pixel ring particles / belt members conserve flux, so rings no longer grow brighter as the camera pulls back.
+- **Ephemeris-anchored moons**: the Moon uses its anomalistic period plus the real regression of its node (18.6 y) and perigee (8.85 y) and a true tidally-locked rotation, so the solar and lunar eclipse bookmarks actually line up (regression tests check both 2026 eclipses); the Galilean mean longitudes satisfy the Laplace resonance and produce real mutual events; Enceladus' plume peaks at apoapsis.
+- **Stable procedural detail up close**: footprint-aware noise LOD, analytic gas-giant band antialiasing, and filtered anisotropic layers remove the moiré/dotted banding that can read as z-fighting when skimming Jupiter or Saturn at grazing angles.
+- **Precision-safe close approach**: Planet, ring, atmosphere, shadow-caster and sun uniforms are uploaded in camera-relative space, with the absolute camera origin supplied separately to orbit/belt/marker shaders. This removes the float32 quantisation jitter that otherwise appears when skimming a planet surface — without changing the rendered pixel at normal distances.
+- **GPU-solved belts & orbits**: Main-belt, Jupiter L4/L5 Trojan swarms, and Kuiper-belt asteroids solved per instance on the GPU via Kepler's equation (`W_BELT`), plus heliocentric and local elliptical moon orbit paths (`W_ORBIT`).
+- **Planetarium tools & reactive audio**: Searchable 43-world picker (`Tab`), scientific info card (`I`), astronomical event bookmarks, date jump & reverse time (the clock defaults to real time and can be accelerated), telescopic variable FOV (`Z`/`X`/`C`), 1:1 true scale toggle (`V`), Photo Mode (`F`), PNG snapshot (`K`), interactive 2D orrery minimap (`N`), full EN/IT localization including menu help, URL `#world` deep-linking, and context-reactive procedural Web Audio ambience.
+
+## Scale & Ephemeris Model
+
+- **Unit scale**: `1` world unit = `1` Earth radius (`6371 km`).
+- **Body & moon scale**: Planet radii, planetary flattening, and moon orbital radii are to true relative scale. The Sun is drawn at `0.5×` its true relative radius (`SUN_SCALE = 0.5`) so inner orbits remain cleanly separable.
+- **Heliocentric radial compression**: Planetary distances follow `1300 × r_AU^0.6`, compressing outer-system distances to keep the solar system navigable while preserving heliocentric directions, orbital inclinations, axial tilts and planetary phases; shadows/eclipses are analytic approximations.
+
+## Controls
+
+| Input | Action |
+| :--- | :--- |
+| `W` `A` `S` `D` | Fly forward / back / strafe |
+| `E` / `Q` | Ascend / descend |
+| `Shift` | Warp speed boost |
+| Mouse / Touch drag | Look around (click canvas on desktop for pointer lock, or drag) |
+| Touch fly pad | On coarse pointers: forward/back/left/right and ascend/descend |
+| `Scroll` / Two-finger pinch | Zoom toward / away from focused world |
+| `1` – `9`, `0` | Travel to Sun, Mercury … Neptune, Pluto (repeat key to cycle through moons) |
+| `Tab` | Open searchable picker for all 43 worlds & spacecraft |
+| `[` / `]` | Travel to previous / next world |
+| `R` | Recenter camera on focused world |
+| Click label / minimap | Travel to clicked world |
+| `Space` | Toggle smooth cinematic orbit of focused world |
+| `,` / `.` / `P` / `T` | Reverse / speed up / pause / jump to real-time Now |
+| `Z` / `X` / `C` (`Alt+Scroll`) | Telescopic FOV zoom in / out / reset 50° |
+| `O` / `L` / `N` / `I` | Toggle orbits / labels / orrery minimap / scientific info card |
+| `F` / `K` / `V` | Photo Mode (hide HUD) / save PNG snapshot / toggle 1:1 true scale |
+| `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / open menu |
+| Language button | Switch EN / IT (also persisted) |
+| URL hash (`#saturn` or `#vesta`) | Deep-link directly to any planet, dwarf planet, asteroid, comet, moon, or probe |
+| URL query | `?q=high` (or `medium`, `low`) detail preset, `?dbg=nosky,nobody,noorbit,…` debug passes, `?shot=1` headless verification mode |
+
+## Repository Structure
+
+The source is intentionally authored as small, single-responsibility files that
+share one scope at build time. `build.mjs` concatenates them in dependency order
+and emits a classic `<script>`, so the shipped artifact stays a single file that
+also works when opened directly from disk (no module loader, no CORS fetch).
+
+```text
+index.html             Self-contained production build
+LICENSE                MIT license
+source/
+  build.mjs            Concatenates src/*.js in dependency order into index.html
+  package.json         Build, test, check and screenshot scripts
+  template.html        HTML shell, UI styles, and HUD markup
+  src/
+    # Foundations (pure, testable)
+    quality.js         Detail presets (?q=high|medium|low) and feature budgets
+    constants.js       Earth radius, AU, speed of light
+    math.js            Scalars, RNG, 3x3 orientation math, display scale
+    time.js            Simulation clock, clamping, date/time formatting
+    kepler.js          Kepler solver, JPL elements, vis-viva speed
+    data.js            Physical constants, planets, moons, probes, metadata
+    events.js          Astronomical event bookmarks
+    i18n.js            EN/IT dictionary and language persistence
+    app-state.js       Camera, view flags, time controls, exposure
+    dom.js             DOM shell, loading bar, fatal-error UI
+    gpu.js             WebGPU device, shader modules, pipeline factories
+
+    # Simulated world
+    landmap.js         Generated RLE Earth land mask (do not edit by hand)
+    land.js            Land mask -> signed-distance RGBA texture
+    bodies.js          World catalogue (BODY construction)
+    ephemeris.js       Per-day positions, rotations, probes
+    body-pose.js       Presentation framing for the camera
+    orbits.js          Heliocentric and local moon orbit polylines
+    belts.js           Main belt, Jupiter Trojans, Kuiper belt
+    stars.js           Bright-star catalogue + synthetic galaxy sky
+    rings.js           Ring-boulder instance distributions
+    audio.js           Procedural Web Audio ambience
+
+    # GPU resources
+    shader-lib.js      Shared WGSL constants/noise/rings/fullscreen quad
+    shader-sky.js      Galaxy bake, runtime sky, point stars
+    shader-bodies.js   World surfaces, glow, rings, ring particles
+    shader-post.js     Bloom prefilter, mip chain, final composite
+    shader-scene.js    Orbit lines, belts, markers
+    gpu-buffers.js     Scene/orbit/belt/marker buffers
+    gpu-textures.js    Earth, galaxy, and star resources
+    gpu-bindings.js    Bind-group layouts and long-lived bind groups
+    gpu-pipelines.js   Every render pipeline + ring groups
+    sky.js             One-time cubemap + mip bake
+
+    # Frame loop and interaction
+    camera.js          Pose, collision, fly-to, projections
+    scene-instances.js Body/marker/caster instance records
+    scene-uniforms.js  Uniform block, exposure, sun visibility
+    render-targets.js  Textures, bloom chain, adaptive resolution
+    renderer.js        Frame encoder (draw order)
+    labels.js          Collision-aware world labels
+    minimap.js         Interactive 2D orrery
+    hud.js             Telemetry, info card, localization application
+    panels.js          World picker and events popover
+    actions.js         Multi-subsystem user commands
+    keyboard.js        Key commands + HUD button wiring
+    pointer.js         Mouse look, drag/pinch, touch pad
+    menu.js            Menu shell + pointer-lock lifecycle
+    input.js           Installs all input listeners
+    shots.js           Headless verification poses + window.__shot API
+    main.js            Boot sequence + frame loop only
+  test/
+    regression.test.mjs  Pure math, ephemeris, and distribution tests
+tools/
+  land.mjs             Rebuilds source/src/landmap.js from tools/data/land.geojson
+  check.mjs            Fails if index.html is stale relative to source
+  shoot.mjs            Headless Chrome CDP screenshot harness for WebGPU verification
+```
+
+### Architecture conventions
+
+- **One file = one responsibility.** If a file needs the word "and" to describe
+  it, it is probably two files.
+- **Pure first.** `math.js`, `time.js`, `kepler.js`, `bodies.js`,
+  `ephemeris.js`, `orbits.js`, `belts.js`, `stars.js`, and `rings.js` have no
+  DOM or WebGPU dependencies, so they can be regression-tested in a VM.
+- **GPU resources are explicit.** Buffers, textures, bindings, pipelines, and
+  the sky bake each have an `init*`/`bake*` entry point called by `main.js`.
+- **The frame loop is an orchestrator.** `main.js` only sequences modules; the
+  work lives in `camera.js`, `scene-*.js`, `renderer.js`, and `hud.js`.
+- **Shared mutable state is centralized.** Camera pose, view flags, time
+  controls, and exposure live in `app-state.js`; everything else receives or
+  reads it explicitly.
+- **Names describe intent.** Units appear in the name (`AU_KM`,
+  `KM_TO_EARTH_RADII`), booleans read as predicates, and functions start with
+  a verb.
+
+## Build & Verification
+
+Requires Node.js >= 22 (the screenshot tool uses the global `WebSocket`) and a WebGPU-capable browser (current Chrome or Edge). Opening the file directly works in Chrome; for other browsers/setups, serve the folder over HTTPS or localhost because WebGPU is a secure-context API.
+
+```sh
+# Install build tool (esbuild), run tests, and generate the minified single file
+cd source
+npm ci
+npm test
+npm run build
+npm run check     # fails if index.html is stale
+
+# Optional: unminified debug build
+npm run build:readable
+
+# Optional: regenerate Earth land mask from Natural Earth GeoJSON
+node ../tools/land.mjs
+
+# Optional: capture WebGPU verification screenshots using headless Chrome
+# Set CHROME_PATH if Chrome is not in a standard location.
+node ../tools/shoot.mjs --url "file://$(pwd)/../index.html?shot=1" --out ../shots \
+  --poses saturn,saturnwide,saturnshadow,earth,jupiter,mars,venus,mercury,sun,moon,uranus,neptune,pluto,vesta,pallas,hygiea,orrery \
+  --w 1600 --h 900 --wait 400
+```
+
+Poses can carry an optional fifth entry that jumps the clock, so a shot can show a specific season: `saturnwide` and `saturnshadow` evaluate the ring geometry in 2016 and 2029 (the rings near maximum opening, the ring shadow sweeping the northern hemisphere), while `saturn`, `saturnedge` and `saturnrings` stay at the fixed headless epoch.
+
+## Accuracy & Limitations
+
+- The JPL approximate planetary elements are intended for roughly **1800–2050**; the UI clamps the clock to **1800–2100** so the 2061 Halley bookmark still works. Long time-accelerated runs therefore stay inside a safe Date range but are extrapolations.
+- Moon phases and spacecraft tracks are deliberately simplified/illustrative; they are not real-time ephemerides.
+- Eclipses, planet shadows and planetshine are analytic approximations: ellipsoid casters with a solar-disc penumbra for the ring shadows, analytic ringshine, no full multiple-scattering solution for the ring slab (a single-scattering reflectance plus an empirical multiple-scattering gain for optically thick rings at grazing solar elevation), and no ring self-shadowing (which only matters within a few hundredths of a degree of a ring-plane crossing).
+- The Moon is a mean-element model (anomalistic period + node/perigee regression): its elongation is good to a degree or two, enough for the eclipse bookmarks to line up, but it is not an eclipse-grade ephemeris.
+- The asteroid belt is a 26k-instance visualisation with a deliberately stylised sub-pixel size floor; only the tracked asteroids are actual bodies. Spacecraft are placeholders drawn as markers.
+- Heliocentric distances are radially compressed by default; use `V` for 1:1 scale. The galaxy cubemap is deliberately low-resolution and the stars are separate PSF sprites.
+- Earth's land mask is Natural Earth 1:110m, so coastlines are approximate at extreme close range.
+
+## License & Credits
+
+Code: MIT (see [LICENSE](LICENSE)). Land mask derived from Natural Earth 1:110m land (public domain).

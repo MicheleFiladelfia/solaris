@@ -1,0 +1,21 @@
+{
+  "name": "solaris",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An ultrarealistic solar system rendered with WebGPU, procedural, in one HTML file",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "build:readable": "node build.mjs --readable",
+    "check": "node ../tools/check.mjs",
+    "test": "node --test test/*.test.mjs",
+    "shoot": "node ../tools/shoot.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,215 @@
+// ============================================================================
+// main.js — composition root: boot sequence and the frame loop.
+// Everything else lives in a focused module; this file wires them together.
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// Frame loop
+// ---------------------------------------------------------------------------
+let lastFrameTime = 0;
+let lastLabelRefresh = -1;
+
+// Telemetry counters.
+let fps = 0;
+let fpsFrames = 0;
+let fpsSeconds = 0;
+let adaptiveSeconds = 0;
+let adaptiveFrames = 0;
+
+/** Recompute the world only when the simulation clock actually moved. */
+function updateWorldIfNeeded() {
+  if (!worldNeedsUpdate && clock.simDays === lastSimulatedDay) return;
+  updateWorld(clock.simDays);
+  lastSimulatedDay = clock.simDays;
+  worldNeedsUpdate = false;
+}
+
+/**
+ * Translate the camera with the focused body. This is what makes close-range
+ * navigation stable while a planet moves around its orbit.
+ */
+function followFocusedBody() {
+  const body = BODY[focus];
+
+  if (focus !== lastFocusIndex) {
+    lastFocusIndex = focus;
+    lastFocusPosition[0] = body.pos[0];
+    lastFocusPosition[1] = body.pos[1];
+    lastFocusPosition[2] = body.pos[2];
+  }
+
+  const dx = body.pos[0] - lastFocusPosition[0];
+  const dy = body.pos[1] - lastFocusPosition[1];
+  const dz = body.pos[2] - lastFocusPosition[2];
+  lastFocusPosition[0] = body.pos[0];
+  lastFocusPosition[1] = body.pos[1];
+  lastFocusPosition[2] = body.pos[2];
+
+  camera.x += dx;
+  camera.y += dy;
+  camera.z += dz;
+  if (travel) {
+    travel.sx += dx;
+    travel.sy += dy;
+    travel.sz += dz;
+  }
+}
+
+function updateExposure(dt) {
+  exposureTarget = computeExposureTarget();
+  if (headlessMode) {
+    exposure = exposureTarget;
+    return;
+  }
+  const smoothing = 1 - exp(-dt * 1.6);
+  exposure += (exposureTarget - exposure) * smoothing;
+}
+
+/** Ambient audio follows the Sun, the camera speed, and the focused world. */
+function updateSceneAudio() {
+  const sunProximity = clamp(1 - hypot(camera.x, camera.y, camera.z) / 2600, 0, 1);
+  const cameraSpeed = hypot(camera.velocityX, camera.velocityY, camera.velocityZ);
+  const focusedKind = BODY[focus].kind;
+  const isGiant = focusedKind >= 6 && focusedKind <= 9;
+  updateAmbience(sunProximity, clamp(cameraSpeed / 120, 0, 1), isGiant, !!movement.warp);
+}
+
+/** Labels and the minimap do not need to run at 60 Hz. */
+function updatePeripheralUI() {
+  if (menuOpen || photoMode) return;
+  const now = performance.now();
+  if (lastLabelRefresh < 0 || now - lastLabelRefresh > 33) {
+    updateLabels();
+    lastLabelRefresh = now;
+  }
+  if (minimapVisible && (lastMinimapTime < 0 || now - lastMinimapTime > 66)) {
+    drawMinimap();
+  }
+}
+
+function updateTelemetry(dt) {
+  clock.hudSeconds += dt;
+  if (clock.hudSeconds > 0.25) {
+    clock.hudSeconds = 0;
+    updateHud();
+  }
+
+  if (!hud) return;
+  fpsFrames++;
+  fpsSeconds += dt;
+  if (fpsSeconds <= 0.5) return;
+
+  fps = fpsFrames / fpsSeconds;
+  fpsFrames = 0;
+  fpsSeconds = 0;
+  info.textContent = `${fps.toFixed(0)} ${T('fps')} · ${(1000 / max(fps, 1)).toFixed(1)} ms\n`
+    + `${renderWidth}×${renderHeight} (${(renderWidth * 100 / displayWidth) | 0}%) · `
+    + `${BODY.length} ${T('worlds')}`;
+}
+
+/** Hold 60 fps by nudging the render scale, with hysteresis to avoid churn. */
+function updateAdaptiveResolution(dt) {
+  if (headlessMode || dt <= 0 || document.hidden) return;
+  adaptiveSeconds += dt;
+  adaptiveFrames++;
+  if (adaptiveSeconds <= 1.5) return;
+
+  const averageFrameSeconds = adaptiveSeconds / max(adaptiveFrames, 1);
+  const maximumPixels = min(2560 * 1440, displayWidth * displayHeight);
+
+  if (averageFrameSeconds > 0.021 && pixelBudget > PIXMIN) {
+    pixelBudget = max(PIXMIN, pixelBudget * 0.90);
+    resizeRenderer(true);
+  } else if (averageFrameSeconds < 0.011 && pixelBudget < maximumPixels) {
+    pixelBudget = min(maximumPixels, pixelBudget * 1.05);
+    resizeRenderer(true);
+  }
+
+  adaptiveSeconds = 0;
+  adaptiveFrames = 0;
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+
+  if (!lastFrameTime) lastFrameTime = now;
+  let dt = (now - lastFrameTime) / 1000;
+  lastFrameTime = now;
+  if (dt > 0.1) dt = 0.1;
+  if (dt < 0) dt = 0;
+
+  clock.animSeconds += dt;
+  simulationSpeed = SPEEDS[speedIndex];
+  if (!headlessMode) clock.simDays = clampSimulationDays(clock.simDays + dt * simulationSpeed);
+
+  updateWorldIfNeeded();
+  followFocusedBody();
+  updateCamera(dt);
+  updateExposure(dt);
+  renderFrame();
+  updateSceneAudio();
+  updatePeripheralUI();
+  updateTelemetry(dt);
+  updateAdaptiveResolution(dt);
+}
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+await setLoadingProgress(T('loadingRead'), 0.10, 500);
+buildBodies();
+applyHashFocus();
+
+await setLoadingProgress(T('loadingChart'), 0.22, 900);
+initGpuBuffers();
+initGpuTextures();
+initGpuBindings();
+
+await setLoadingProgress(T('loadingShaders'), 0.34, 400);
+initGpuPipelines();
+bakeSkyCubemap();
+
+// Start at real time (or a fixed day for deterministic screenshots), then
+// place the camera on a lit three-quarter view of the focused world.
+clock.simDays = headlessMode ? 9500 : currentSimulationDay();
+updateWorld(clock.simDays);
+lastSimulatedDay = clock.simDays;
+worldNeedsUpdate = false;
+snapPose(focus, 0.95, 0.30);
+travel = null;
+
+initLabels();
+initMinimapInteraction();
+initInput();
+setupResizeHandler();
+resizeRenderer(true);
+
+await setLoadingProgress(T('loadingSky'), 0.55, 2400);
+await setLoadingProgress(T('loadingLight'), 0.9, 900);
+renderFrame();
+await gpuQueue.onSubmittedWorkDone();
+await setLoadingProgress(T('loadingReady'), 1.0, 160);
+
+$('l').inert = true;
+applyLanguage();
+updateHud();
+
+if (headlessMode) {
+  bodyElement.className = 'g';
+  menuOpen = false;
+  exposure = exposureTarget;
+  $('u').inert = true;
+  $('tu').setAttribute('aria-expanded', 'false');
+  $('lab').inert = false;
+  $('hud').inert = false;
+  $('tip').inert = false;
+  $('map').inert = !minimapVisible;
+} else {
+  setMenuOpen(true);
+}
+
+window.__ready = true;
+requestAnimationFrame((time) => {
+  lastFrameTime = time;
+  frame(time);
+});

@@ -1,0 +1,283 @@
+// ============================================================================
+// camera.js — pose, collision, fly-to animation, and the two projections
+// (3D direction and screen space). All state lives in app-state.js.
+// ============================================================================
+
+/** Clamp and apply a vertical field of view (degrees). */
+function setFov(degrees) {
+  fovDegrees = clamp(degrees, 1.0, 65.0);
+  tanHalfFov = tan(0.5 * fovDegrees * DEG);
+}
+
+/** Place the camera at (x,y,z) and aim it at (targetX,targetY,targetZ). */
+function lookAt(x, y, z, targetX, targetY, targetZ) {
+  camera.x = x;
+  camera.y = y;
+  camera.z = z;
+  const dx = targetX - x;
+  const dy = targetY - y;
+  const dz = targetZ - z;
+  camera.yaw = atan2(dy, dx);
+  camera.pitch = atan2(dz, hypot(dx, dy));
+}
+
+/** Derive the forward/right/up basis from yaw and pitch. */
+function updateCameraBasis() {
+  const cp = cos(camera.pitch);
+  const sp = sin(camera.pitch);
+  const sy = sin(camera.yaw);
+  const cy = cos(camera.yaw);
+
+  camera.forwardX = cp * cy;
+  camera.forwardY = cp * sy;
+  camera.forwardZ = sp;
+  camera.rightX = sy;
+  camera.rightY = -cy;
+  camera.rightZ = 0;
+  camera.upX = -sp * cy;
+  camera.upY = -sp * sy;
+  camera.upZ = cp;
+}
+
+/** Read the world body id from the URL hash; -1 when absent/unknown. */
+function hashFocusIndex() {
+  const hash = location.hash.slice(1).toLowerCase();
+  return hash ? BODY.findIndex((body) => body.id === hash) : -1;
+}
+
+/** Apply a #world deep link once the catalogue has been built. */
+function applyHashFocus() {
+  if (headlessMode) return;
+  const index = hashFocusIndex();
+  if (index >= 0) focus = index;
+}
+
+/** Teleport to a body’s presentation pose and resync the follow bookkeeping. */
+function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 1) {
+  const position = bodyPose(index, azimuth, elevation, distanceMultiplier);
+  const body = BODY[index];
+  lookAt(position[0], position[1], position[2], body.pos[0], body.pos[1], body.pos[2]);
+
+  // A snap is a teleport: resync the follow-body bookkeeping so the next
+  // frame does not add the world-space scale jump a second time.
+  lastFocusIndex = index;
+  lastFocusPosition[0] = body.pos[0];
+  lastFocusPosition[1] = body.pos[1];
+  lastFocusPosition[2] = body.pos[2];
+  camera.velocityX = camera.velocityY = camera.velocityZ = 0;
+}
+
+/** Start the eased fly-to animation toward body `index`. */
+function startTravel(index, instant) {
+  focus = index;
+  cinematicOrbitTime = 0;
+  camera.velocityX = camera.velocityY = camera.velocityZ = 0;
+  look.accumulatorX = look.accumulatorY = look.smoothedX = look.smoothedY = 0;
+
+  if (!headlessMode) {
+    try { history.replaceState(null, '', '#' + BODY[index].id); } catch { /* file:// can refuse */ }
+  }
+
+  updateHud();
+  if (instant || reducedMotion) {
+    snapPose(index);
+    travel = null;
+    return;
+  }
+
+  const cp = cos(camera.pitch);
+  const sp = sin(camera.pitch);
+  const sy = sin(camera.yaw);
+  const cy = cos(camera.yaw);
+  travel = {
+    t: 0,
+    dur: 2.9,
+    sx: camera.x, sy: camera.y, sz: camera.z,
+    fx0: cp * cy, fy0: cp * sy, fz0: sp,
+  };
+}
+
+/** Keep the camera outside every body sphere, optionally killing inward velocity. */
+function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
+  for (const body of BODY) {
+    const dx = camera.x - body.pos[0];
+    const dy = camera.y - body.pos[1];
+    const dz = camera.z - body.pos[2];
+    const distance = hypot(dx, dy, dz);
+    const minimumDistance = body.R * clearanceScale + 0.02;
+    if (distance >= minimumDistance || distance <= 1e-9) continue;
+
+    const nx = dx / distance;
+    const ny = dy / distance;
+    const nz = dz / distance;
+    camera.x = body.pos[0] + nx * minimumDistance;
+    camera.y = body.pos[1] + ny * minimumDistance;
+    camera.z = body.pos[2] + nz * minimumDistance;
+
+    if (cancelVelocity) {
+      const inwardSpeed = camera.velocityX * nx + camera.velocityY * ny + camera.velocityZ * nz;
+      if (inwardSpeed < 0) {
+        camera.velocityX -= nx * inwardSpeed;
+        camera.velocityY -= ny * inwardSpeed;
+        camera.velocityZ -= nz * inwardSpeed;
+      }
+    }
+  }
+}
+
+/** Advance an active fly-to; returns true while it owns the camera. */
+function updateTravelCamera(dt) {
+  if (!travel) return false;
+
+  travel.t += dt;
+  const progress = min(1, travel.t / travel.dur);
+  const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10); // smootherstep
+  const destination = bodyPose(focus, 0.82, 0.30);
+
+  camera.x = travel.sx + (destination[0] - travel.sx) * eased;
+  camera.y = travel.sy + (destination[1] - travel.sy) * eased;
+  camera.z = travel.sz + (destination[2] - travel.sz) * eased;
+  pushCameraOutOfBodies(1.12, false);
+
+  const body = BODY[focus];
+  const dx = body.pos[0] - camera.x;
+  const dy = body.pos[1] - camera.y;
+  const dz = body.pos[2] - camera.z;
+  const distance = hypot(dx, dy, dz) || 1;
+
+  // Blend the look direction from the old forward vector to the target.
+  const blend = smoothstep(0, 0.38, progress);
+  let lx = mix(travel.fx0, dx / distance, blend);
+  let ly = mix(travel.fy0, dy / distance, blend);
+  let lz = mix(travel.fz0, dz / distance, blend);
+  let length = hypot(lx, ly, lz);
+  if (length < 1e-4) {
+    lx = dx / distance; ly = dy / distance; lz = dz / distance; length = 1;
+  }
+  lx /= length; ly /= length; lz /= length;
+
+  camera.yaw = atan2(ly, lx);
+  camera.pitch = atan2(lz, hypot(lx, ly));
+  if (progress >= 1) travel = null;
+  return true;
+}
+
+/** Slow cinematic orbit used by the menu and the Space command. */
+function updateCinematicCamera(dt, body) {
+  if (reducedMotion) {
+    const position = bodyPose(focus, 0.90, body.ring ? 0.42 : 0.24);
+    lookAt(position[0], position[1], position[2], body.pos[0], body.pos[1], body.pos[2]);
+    return;
+  }
+
+  cinematicOrbitTime = (cinematicOrbitTime || 0.1) + dt * (menuOpen ? 0.04 : 0.14);
+  const azimuth = 0.85 + 0.52 * sin(cinematicOrbitTime);
+  const elevation = (body.ring ? 0.42 : 0.24) + 0.10 * cos(cinematicOrbitTime * 0.7);
+  const position = bodyPose(focus, azimuth, elevation);
+  lookAt(position[0], position[1], position[2], body.pos[0], body.pos[1], body.pos[2]);
+}
+
+/** Distance from the camera to the nearest surface, clamped at zero. */
+function nearestSurfaceDistance() {
+  let nearest = 1e12;
+  for (const body of BODY) {
+    const distance = hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R;
+    if (distance < nearest) nearest = distance;
+  }
+  return max(nearest, 0);
+}
+
+/** Free flight: integrate look smoothing, then thrust with surface-aware speed. */
+function updateFreeFlightCamera(dt) {
+  // Telescope FOV zooms make the same mouse motion more precise.
+  const lookSmoothing = 1 - exp(-dt * 30);
+  const fovScale = fovDegrees / 50;
+  look.accumulatorX += look.pendingX * 0.0020 * fovScale;
+  look.accumulatorY += look.pendingY * 0.0020 * fovScale;
+  look.pendingX = 0;
+  look.pendingY = 0;
+
+  const appliedX = look.accumulatorX * lookSmoothing;
+  const appliedY = look.accumulatorY * lookSmoothing;
+  look.accumulatorX -= appliedX;
+  look.accumulatorY -= appliedY;
+  look.smoothedX += appliedX;
+  look.smoothedY += appliedY;
+
+  const yawDelta = look.smoothedX * lookSmoothing;
+  const pitchDelta = look.smoothedY * lookSmoothing;
+  look.smoothedX -= yawDelta;
+  look.smoothedY -= pitchDelta;
+
+  camera.yaw -= yawDelta;
+  camera.pitch = clamp(camera.pitch - pitchDelta, -1.53, 1.53);
+
+  // Speed follows the nearest surface, so a planet flyby is never a blur.
+  const speedBase = clamp(nearestSurfaceDistance() * 0.07, 0.015, 320) * (movement.warp ? 14 : 1);
+  const cp = cos(camera.pitch);
+  const sp = sin(camera.pitch);
+  const sy = sin(camera.yaw);
+  const cy = cos(camera.yaw);
+
+  const forward = movement.forward - movement.backward;
+  const strafe = movement.right - movement.left;
+  const vertical = movement.up - movement.down;
+
+  const thrustX = (cp * cy * forward + sy * strafe - sp * cy * vertical) * speedBase;
+  const thrustY = (cp * sy * forward - cy * strafe - sp * sy * vertical) * speedBase;
+  const thrustZ = (sp * forward + cp * vertical) * speedBase;
+
+  const thrustSmoothing = 1 - exp(-dt * 5);
+  camera.velocityX += (thrustX - camera.velocityX) * thrustSmoothing;
+  camera.velocityY += (thrustY - camera.velocityY) * thrustSmoothing;
+  camera.velocityZ += (thrustZ - camera.velocityZ) * thrustSmoothing;
+
+  camera.x += camera.velocityX * dt;
+  camera.y += camera.velocityY * dt;
+  camera.z += camera.velocityZ * dt;
+  pushCameraOutOfBodies(1.035, true);
+}
+
+/** Update the camera for this frame. */
+function updateCamera(dt) {
+  if (updateTravelCamera(dt)) return;
+  if (cinematicOrbitTime || (menuOpen && !headlessMode && !experienceBegun)) {
+    updateCinematicCamera(dt, BODY[focus]);
+    return;
+  }
+  updateFreeFlightCamera(dt);
+}
+
+/** Project a world position to CSS pixels; null when behind the near plane. */
+function project(x, y, z) {
+  const dx = x - camera.x;
+  const dy = y - camera.y;
+  const dz = z - camera.z;
+  const forwardDistance = dx * camera.forwardX + dy * camera.forwardY + dz * camera.forwardZ;
+  if (forwardDistance <= 0.05) return null;
+
+  const cssWidth = canvas.clientWidth;
+  const cssHeight = canvas.clientHeight;
+  const screenX = (dx * camera.rightX + dy * camera.rightY + dz * camera.rightZ)
+    / (forwardDistance * tanHalfFov * (renderWidth / renderHeight));
+  const screenY = (dx * camera.upX + dy * camera.upY + dz * camera.upZ)
+    / (forwardDistance * tanHalfFov);
+
+  return [
+    (screenX * 0.5 + 0.5) * cssWidth,
+    (0.5 - screenY * 0.5) * cssHeight,
+  ];
+}
+
+/** Zoom toward/away from the focused body, proportional to its distance. */
+function zoomTowardFocus(fraction) {
+  const body = BODY[focus];
+  const distance = max(
+    hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
+    body.R * 0.2,
+  );
+  const step = clamp(fraction, -0.35, 0.35) * distance;
+  camera.x += camera.forwardX * step;
+  camera.y += camera.forwardY * step;
+  camera.z += camera.forwardZ * step;
+}

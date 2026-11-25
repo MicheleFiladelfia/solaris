@@ -1,0 +1,407 @@
+// ============================================================================
+// shader-lib.js — WGSL building blocks shared by every pass:
+//   · physical/display constants injected from the JS catalogue
+//   · hashing, noise and filtered procedural layers
+//   · ring plane intersections and ring shadowing
+//   · the common scene bindings and the fullscreen triangle
+// ============================================================================
+
+// W_LIB — constants, hashing, noise, colour helpers.
+// W_RINGS — analytic ring-plane intersection and ring shadows.
+// W_BIND — the shared scene bindings (camera, bodies, shadow casters).
+// W_QUAD — the fullscreen triangle used by the post chain.
+const W_LIB = /*wgsl*/`
+const PI: f32 = 3.14159265;
+const TAU: f32 = 6.28318531;
+const ORBIT_SCALE: f32 = ${ORBIT_SCALE.toFixed(3)};
+const ORBIT_EXPONENT: f32 = ${ORBIT_EXPONENT.toFixed(4)};
+const KM_W: f32 = ${KM_TO_EARTH_RADII.toFixed(9)};
+const AU_IN_EARTH_RADII: f32 = ${AU_IN_EARTH_RADII.toFixed(3)};
+
+fn clamp01(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
+fn dlon(a: f32, b: f32) -> f32 { return atan2(sin(a - b), cos(a - b)); }
+fn hash13(p: vec3f) -> f32 { var p3 = fract(p * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+fn hash33(p: vec3f) -> vec3f { var p3 = fract(p * vec3f(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yxz + 33.33); return fract((p3.xxy + p3.yxx) * p3.zyx); }
+
+struct Uni {
+  cam: vec4f,   // xyz camera, w animation seconds
+  fwd: vec4f,   // xyz forward, w tanY
+  rgt: vec4f,   // xyz right, w tanX
+  upv: vec4f,   // xyz up, w near
+  sun: vec4f,   // xyz sun centre, w solar angular radius (rad)
+  sunc: vec4f,  // rgb solar irradiance, w sun display radius
+  scr: vec4f,   // width, height, 1/w, 1/h
+  misc: vec4f,  // sim days, octaves, reserved, atmosphere steps
+  misc2: vec4f, // shadow casters, star brightness, exposure, reserved
+  misc3: vec4f, // sun screen uv, flare visibility, true-scale flag, reserved
+  origin: vec4f, // camera position in absolute world units (orbit / belt / marker shaders)
+};
+
+fn vnoise(p: vec3f) -> f32 {
+  let i = floor(p); let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  let x1 = mix(mix(hash13(i), hash13(i + vec3f(1.0, 0.0, 0.0)), u.x), mix(hash13(i + vec3f(0.0, 1.0, 0.0)), hash13(i + vec3f(1.0, 1.0, 0.0)), u.x), u.y);
+  let x2 = mix(mix(hash13(i + vec3f(0.0, 0.0, 1.0)), hash13(i + vec3f(1.0, 0.0, 1.0)), u.x), mix(hash13(i + vec3f(0.0, 1.0, 1.0)), hash13(i + vec3f(1.0, 1.0, 1.0)), u.x), u.y);
+  return mix(x1, x2, u.z);
+}
+fn fbm(p0: vec3f, oct: i32) -> f32 {
+  var q = p0; var a = 0.5; var s = 0.0;
+  for (var i = 0; i < oct; i++) { s += a * vnoise(q); q = q.yzx * 2.02 + vec3f(17.3, 9.1, 3.7); a *= 0.5; }
+  return s;
+}
+// per-octave LOD fade: fp = pixel footprint in the same units as p0
+fn fbmL(p0: vec3f, oct: i32, fp: f32) -> f32 {
+  var q = p0; var a = 0.5; var s = 0.0; var n = 0.0;
+  for (var i = 0; i < oct; i++) {
+    let w = clamp(1.0 - fp * pow(2.0, f32(i)) * 3.4, 0.0, 1.0) * a;
+    if (w > 0.0) { s += w * vnoise(q); }
+    n += a;
+    q = q.yzx * 2.02 + vec3f(17.3, 9.1, 3.7); a *= 0.5;
+  }
+  return s / max(n, 1e-4);
+}
+fn ridged(p0: vec3f, oct: i32, fp: f32) -> f32 {
+  var q = p0; var a = 0.5; var s = 0.0; var n = 0.0;
+  for (var i = 0; i < oct; i++) {
+    let w = clamp(1.0 - fp * pow(2.0, f32(i)) * 3.4, 0.0, 1.0) * a;
+    if (w > 0.0) { s += w * (1.0 - abs(vnoise(q) * 2.0 - 1.0)); }
+    n += a;
+    q = q.zxy * 2.11 + vec3f(5.1, 27.7, 13.3); a *= 0.5;
+  }
+  return s / max(n, 1e-4);
+}
+// Zero-mean, contrast-preserving filtered fbm. fbmL() normalises by the full
+// octave budget, so a faded octave leaves a large constant bias and almost no
+// amplitude; fbmC divides by the weight that actually survived, which keeps the
+// requested contrast at every zoom level and decays to zero when nothing is
+// resolvable.
+fn fbmC(p0: vec3f, oct: i32, fp: f32) -> f32 {
+  var q = p0; var a = 0.5; var s = 0.0; var w = 0.0;
+  for (var i = 0; i < oct; i++) {
+    let f = clamp(1.0 - fp * pow(2.0, f32(i)) * 3.4, 0.0, 1.0);
+    if (f > 0.0) { s += f * a * (vnoise(q) - 0.5); w += f * a; }
+    q = q.yzx * 2.02 + vec3f(17.3, 9.1, 3.7); a *= 0.5;
+  }
+  return s / max(w, 1e-4);
+}
+
+struct Crater { h: f32, a: f32, g: vec3f };
+fn zeroCrater() -> Crater { var c: Crater; c.h = 0.0; c.a = 0.0; c.g = vec3f(0.0); return c; }
+fn craters(p: vec3f, cell: f32, seed: f32, fp: f32) -> Crater {
+  let base = floor(p * cell);
+  var hSum = 0.0; var aSum = 0.0; var grad = vec3f(0.0);
+  for (var z = -1; z <= 1; z++) {
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let id = base + vec3f(f32(x), f32(y), f32(z));
+        let h = hash33(id + seed);
+        let rad = (0.08 + 0.34 * h.x * h.x) / cell;
+        if (rad <= fp * 0.2182) { continue; }
+        let ctr = (id + vec3f(0.55) + (h.yzx - 0.5) * 0.58) / cell;
+        let dv = p - ctr;
+        let d = length(dv);
+        let d2 = max(d * d, 1e-6);
+        let irreg = 1.0 + smoothstep(0.025, 0.08, rad) * (0.07 * (dv.x * dv.y / d2) * (h.z - 0.5) + 0.05 * (dv.y * dv.z / d2) * (h.y - 0.5));
+        let t = (d / rad) * irreg;
+        if (t > 1.15) { continue; }
+        let w = clamp(rad / max(fp, 1e-7) * 0.55 - 0.12, 0.0, 1.0);
+        let bowl = -0.34 * max(1.0 - t * t, 0.0);
+        let rimE = exp(-pow((t - 0.94) / 0.13, 2.0));
+        let rim = 0.16 * rimE;
+        let hasPeak = smoothstep(0.62, 0.90, h.x) * smoothstep(0.032, 0.068, rad);
+        let peakE = exp(-pow(t / 0.18, 2.0));
+        let peak = 0.15 * hasPeak * peakE;
+        hSum += (bowl + rim + peak) * w;
+        let rayPat = 0.5 + 0.5 * sin((dv.x * 13.0 + dv.y * 17.0 + dv.z * 11.0) / max(d, 1e-5) * 2.2 + h.z * 20.0);
+        let ejecta = smoothstep(0.72, 0.96, h.z) * smoothstep(0.35, 0.85, rayPat) * exp(-max(t - 0.82, 0.0) * 2.4) * 0.28;
+        aSum += ((h.y - 0.42) * 0.5 * exp(-pow((t - 0.72) / 0.55, 2.0)) + ejecta) * w;
+        // slope in dimensionless radial units (depth scales with radius so small craters stay realistic)
+        let bowlSlope = select(0.0, 0.52 * t, t < 1.0);
+        let rimSlope = -0.12 * rimE * 2.0 * (t - 0.94) / (0.13 * 0.13);
+        let peakSlope = -0.15 * hasPeak * peakE * 2.0 * t / (0.18 * 0.18);
+        let slope = clamp(bowlSlope + rimSlope + peakSlope, -1.6, 1.6);
+        grad += (dv / max(d, 1e-6)) * slope * w;
+      }
+    }
+  }
+  var c: Crater;
+  c.h = hSum; c.a = aSum; c.g = grad;
+  return c;
+}
+// jittered-grid Worley cells: the convective granulation pattern on a stellar
+// photosphere, and the supergranular network that lanes sunspots.
+fn granule(p: vec3f, scale: f32) -> f32 {
+  let q = p * scale;
+  let ip = floor(q);
+  var f1 = 9.0;
+  for (var i = 0; i < 8; i++) {
+    let gi = u32(i);
+    let g = vec3f(f32(gi & 1u), f32((gi >> 1u) & 1u), f32((gi >> 2u) & 1u)) - 0.5;
+    let id = ip + g;
+    let j = hash33(id);
+    f1 = min(f1, length(q - (id + j)));
+  }
+  return clamp(f1, 0.0, 1.0);
+}
+fn warpP(p: vec3f, freq: f32, amp: f32) -> vec3f {
+  return normalize(p + (vec3f(fbm(p * freq, 2), fbm(p * freq + 9.0, 2), fbm(p * freq + 19.0, 2)) - 0.5) * amp);
+}
+fn craters3(p: vec3f, seed: f32, fp: f32, w1: f32, w2: f32, w3: f32) -> Crater {
+  var out: Crater;
+  out.h = 0.0; out.a = 0.0; out.g = vec3f(0.0);
+  if (fp < 0.296) {
+    let c1 = craters(p, 6.5, seed, fp);
+    out.h += c1.h * w1; out.a += c1.a * w1; out.g += c1.g * w1;
+  }
+  if (fp < 0.128) {
+    let c2 = craters(p, 15.0, seed + 4.0, fp);
+    out.h += c2.h * w2; out.a += c2.a * w2; out.g += c2.g * w2;
+  }
+  if (fp < 0.060) {
+    let c3 = craters(p, 32.0, seed + 8.0, fp);
+    out.h += c3.h * w3; out.a += c3.a * w3; out.g += c3.g * w3;
+  }
+  return out;
+}
+`;
+
+const W_RINGS = /*wgsl*/`
+// optical depth of a ring at r (planet equatorial radii).
+// q: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter gossamer dust.
+fn gauss(x: f32, c: f32, w: f32) -> f32 { return exp(-pow((x - c) / w, 2.0)); }
+// Soft radial window whose shoulders widen to the sampling footprint.
+fn rwin(x: f32, a: f32, b: f32, s: f32) -> f32 {
+  return smoothstep(a - s, a + s, x) * (1.0 - smoothstep(b - s, b + s, x));
+}
+// Narrow gap: a multiplicative notch that never gets thinner than the
+// footprint, so an unresolved gap fades out instead of aliasing into moire.
+fn rgap(x: f32, c: f32, hw: f32, depth: f32, s: f32) -> f32 {
+  let w = max(hw, s * 1.4);
+  return 1.0 - depth * (1.0 - smoothstep(w * 0.35, w, abs(x - c)));
+}
+// Narrow bright ringlet. When the footprint is wider than the ringlet the
+// profile is broadened and the amplitude scaled down to conserve flux.
+fn rring(x: f32, c: f32, hw: f32, amp: f32, s: f32) -> f32 {
+  let w = max(hw, s * 1.8);
+  return amp * (hw / w) * exp(-pow((x - c) / w, 2.0));
+}
+// Level of detail for one radial octave: freq is cycles per planet radius, so
+// freq * s is cycles per pixel, so this fades an octave out below ~1.5 pixels
+// per cycle and halves it at three, which keeps the rings from moiring.
+fn lod(s: f32, freq: f32) -> f32 { return clamp(1.0 - s * freq * 1.5, 0.0, 1.0); }
+
+// One octave of radial ring structure, faded to nothing before it can alias.
+// Using explicit single octaves (rather than fbm) keeps every scale under the
+// same footprint control, so no hidden high octave moires at distance.
+fn ringNoise(x: f32, freq: f32, s: f32, seed: f32) -> f32 {
+  let q = vec3f(x * freq, seed * 0.37 + freq * 0.013, 1.7 + freq * 0.0011);
+  return (vnoise(q) - 0.5) * lod(s, freq);
+}
+
+// Saturn normal optical depth. detail = 0 returns only the broad regions and
+// named gaps (shadow rays sample this many times per pixel); 1 adds the full
+// ringlet, density-wave and filament structure.
+fn saturnRingTau(r: f32, seed: f32, s: f32, detail: i32) -> f32 {
+  // Region boundaries and optical depths follow the Cassini UVIS / RSS radial
+  // profiles: D 0.006-0.04, C 0.09-0.23, B 1.2-3.2, Cassini division 0.05-0.08,
+  // A 0.4-0.8, F ~0.1. Returning a real optical depth lets the slab
+  // reflectance below saturate in the B ring and stay translucent in the C.
+  let dRing = rwin(r, 1.112, 1.236, s) * (0.006 + 0.030 * smoothstep(1.16, 1.235, r));
+  let cRing = rwin(r, 1.240, 1.527, s) * (0.085 + 0.085 * smoothstep(1.29, 1.34, r)
+    - 0.030 * smoothstep(1.35, 1.39, r) + 0.060 * smoothstep(1.44, 1.50, r));
+  // The B ring steps up at its inner "plateau" near 1.64 Rp and again toward
+  // the outer edge, where it becomes the optically thickest part of the system.
+  let bRing = rwin(r, 1.528, 1.951, s) * (1.15 + 1.45 * smoothstep(1.640, 1.700, r)
+    + 0.55 * smoothstep(1.860, 1.940, r) - 0.60 * smoothstep(1.930, 1.951, r));
+  let cass = rwin(r, 1.951, 2.027, s) * (0.045 + 0.035 * smoothstep(1.985, 2.020, r));
+  let aRing = rwin(r, 2.027, 2.270, s) * (0.42 + 0.14 * smoothstep(2.05, 2.13, r)
+    + 0.22 * smoothstep(2.200, 2.222, r) - 0.12 * smoothstep(2.250, 2.265, r));
+  var tau = dRing + cRing + bRing + cass + aRing;
+  // Radial structure as explicit single octaves, each faded out before it can
+  // alias. The ~1300 km octave is what gives the rings their banded look at
+  // moderate zoom; the finest survives only when the camera is close.
+  let f0 = lod(s, 58.0);
+  let f1 = lod(s, 240.0);
+  let f2 = lod(s, 1500.0);
+  let f3 = lod(s, 6400.0);
+  var grain = 0.62 * ringNoise(r, 44.0, s, seed) + 0.56 * ringNoise(r, 150.0, s, seed + 5.0);
+  if (detail > 0) {
+    // Shadow rays call this five times per pixel, so the expensive octaves are
+    // only evaluated for the ring pass itself.
+    grain += 0.50 * ringNoise(r, 520.0, s, seed + 11.0)
+      + 0.44 * ringNoise(r, 1800.0, s, seed + 17.0)
+      + 0.38 * ringNoise(r, 6200.0, s, seed + 23.0);
+    // Spiral density waves crowd the outer A ring.
+    tau += 0.55 * lod(s, 1100.0) * sin((r - 2.03) * 2400.0) * smoothstep(2.03, 2.10, r) * (1.0 - smoothstep(2.25, 2.27, r));
+  }
+  tau *= max(1.0 + grain, 0.10);
+  // Named gaps: Colombo, Maxwell, Bond, Dawes, Huygens, Encke, Keeler.
+  tau *= rgap(r, 1.2870, 0.0030, 0.92, s);
+  tau *= rgap(r, 1.4565, 0.0022, 0.95, s);
+  tau *= rgap(r, 1.4700, 0.0014, 0.85, s);
+  tau *= rgap(r, 1.4955, 0.0014, 0.90, s);
+  tau *= rgap(r, 1.9535, 0.0020, 0.75, s);
+  tau *= rgap(r, 2.2145, 0.0028, 0.98, s);
+  tau *= rgap(r, 2.2655, 0.0009, 0.92, s);
+  if (detail > 0) {
+    // Ringlets: the Titan and Maxwell ringlets sit inside their gaps, the rest
+    // are the classical B- and A-ring arcs.
+    tau += rring(r, 1.2884, 0.0006, 0.55, s);
+    tau += rring(r, 1.4588, 0.0008, 0.60, s);
+    tau += rring(r, 1.5950, 0.0060, 0.30, s) + rring(r, 1.6720, 0.0035, 0.26, s)
+      + rring(r, 1.8050, 0.0070, 0.26, s) + rring(r, 1.9050, 0.0045, 0.24, s);
+    tau += rring(r, 1.9820, 0.0030, 0.26, s) + rring(r, 2.0120, 0.0040, 0.22, s);
+    tau += rring(r, 2.0700, 0.0035, 0.24, s) + rring(r, 2.1350, 0.0045, 0.26, s);
+    tau += rring(r, 2.2155, 0.0010, 0.60, s); // Pan ringlet inside the Encke gap
+  }
+  // F ring: a narrow braided ringlet just outside A.
+  tau += rring(r, 2.3240, 0.0017, 0.13, s) + rring(r, 2.3240, 0.0008, 0.09, s);
+  return clamp(tau, 0.0, 4.5);
+}
+
+fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
+  if (q < 0.5) {
+    return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 1);
+  }
+  if (q < 1.5) {
+    let aa900 = clamp(1.0 - fp * 1200.0, 0.0, 1.0);
+    let n = mix(0.5, fbm(vec3f(r * 900.0 + seed * 5.0, seed * 2.0, 4.0), 3), aa900);
+    let fw = max(fp * 0.7, 0.0);
+    let rings = 0.70 * gauss(r, 1.640, max(0.004, fw)) + 0.85 * gauss(r, 1.720, max(0.005, fw))
+      + 0.68 * gauss(r, 1.790, max(0.0035, fw)) + 0.95 * gauss(r, 1.860, max(0.005, fw))
+      + 0.62 * gauss(r, 1.950, max(0.010, fw)) + 0.50 * gauss(r, 2.000, max(0.007, fw));
+    return rings * (0.72 + 0.28 * n) * 0.55;
+  }
+  if (q < 2.5) {
+    let aa760 = clamp(1.0 - fp * 1000.0, 0.0, 1.0);
+    let n = mix(0.5, fbm(vec3f(r * 760.0 + seed * 3.0, seed, 2.0), 3), aa760);
+    let sheet = smoothstep(1.70, 1.78, r) * (1.0 - smoothstep(2.45, 2.60, r)) * 0.16;
+    let arcs = 0.42 * gauss(r, 2.180, max(0.022, fp * 0.7)) * (0.55 + 0.45 * sin(ang * 5.0 + seed));
+    // Neptune's rings are far fainter than Saturn's: a thin dust sheet plus the
+    // Adams arcs, with a normal optical depth of order 1e-2.
+    return (sheet + arcs) * (0.65 + 0.35 * n) * 0.22;
+  }
+  let aa520 = clamp(1.0 - fp * 700.0, 0.0, 1.0);
+  let n = mix(0.5, fbm(vec3f(r * 520.0 + seed * 5.0, seed * 2.0, 7.0), 3), aa520);
+  let main = smoothstep(1.40, 1.52, r) * (1.0 - smoothstep(2.05, 2.25, r)) * 0.38;
+  let ringlet = 0.10 * gauss(r, 1.72, max(0.006, fp * 0.7)) + 0.08 * gauss(r, 1.81, max(0.008, fp * 0.7)) + 0.07 * gauss(r, 1.90, max(0.01, fp * 0.7));
+  // Jupiter's main ring has a normal optical depth of order 1e-5: a whisper
+  return (main + ringlet) * (0.65 + 0.35 * n) * 0.035;
+}
+fn phaseRay(cosT: f32) -> f32 { return 0.75 * (1.0 + cosT * cosT); }
+fn phaseHG(cosT: f32, g: f32) -> f32 { let g2 = g * g; return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * cosT, 1.5)); }
+`;
+
+const W_BIND = /*wgsl*/`
+struct Body {
+  c: vec4f,  // centre xyz, bounding radius
+  e: vec4f,  // ellipsoid radii xyz, kind
+  m0: vec4f, // body->world row 0, seed
+  m1: vec4f,
+  m2: vec4f, // row 2, spin phase
+  g: vec4f,  // atmosphere thickness (radii, <0 none), ring inner, ring outer, ring opacity
+  k: vec4f,  // tint rgb, ring style
+  s: vec4f,  // solar flux, atmosphere density, flags, ring seed
+};
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> B: array<Body>;
+@group(0) @binding(2) var<storage, read> S: array<vec4f>;
+@group(0) @binding(3) var tSky: texture_cube<f32>;
+@group(0) @binding(4) var sSky: sampler;
+@group(0) @binding(5) var tLand: texture_2d<f32>;
+@group(0) @binding(6) var sLand: sampler;
+
+fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
+fn w2b(b: Body, v: vec3f) -> vec3f {
+  return vec3f(b.m0.x * v.x + b.m1.x * v.y + b.m2.x * v.z, b.m0.y * v.x + b.m1.y * v.y + b.m2.y * v.z, b.m0.z * v.x + b.m1.z * v.y + b.m2.z * v.z);
+}
+fn rayDir(p: vec2f) -> vec3f {
+  let uv = vec2f(p.x * U.scr.z * 2.0 - 1.0, 1.0 - p.y * U.scr.w * 2.0);
+  return normalize(U.fwd.xyz + U.rgt.xyz * (uv.x * U.rgt.w) + U.upv.xyz * (uv.y * U.fwd.w));
+}
+fn depthOf(t: f32, rd: vec3f) -> f32 { return clamp(U.upv.w / max(t * dot(rd, U.fwd.xyz), 1e-6), 0.0, 0.99999); }
+fn raySphere(ro: vec3f, rd: vec3f, r: f32) -> vec2f {
+  let b = dot(ro, rd);
+  let c = dot(ro, ro) - r * r;
+  let h = b * b - c;
+  if (h < 0.0) { return vec2f(-1.0, -1.0); }
+  let sq = sqrt(h);
+  return vec2f(-b - sq, -b + sq);
+}
+fn projectQuad(bPos: vec3f, r: f32, scale: f32, pad: f32, corner: vec2f) -> vec4f {
+  let d = bPos - U.cam.xyz;
+  let dist = length(d);
+  let zf = dot(d, U.fwd.xyz);
+  let rs = r * scale;
+  if (zf <= -rs) { return vec4f(9.0, 9.0, 0.0, 1.0); }
+  if (zf <= rs * 1.15 || dist <= rs * 1.35) { return vec4f(corner, 0.0, 1.0); }
+  let cx = dot(d, U.rgt.xyz) / zf / U.rgt.w;
+  let cy = dot(d, U.upv.xyz) / zf / U.fwd.w;
+  let k = rs / max(zf - rs, 1e-4);
+  let ex = k * sqrt(1.0 / (U.rgt.w * U.rgt.w) + cx * cx) + pad;
+  let ey = k * sqrt(1.0 / (U.fwd.w * U.fwd.w) + cy * cy) + pad;
+  return vec4f(vec2f(cx, cy) + corner * vec2f(ex, ey), 0.0, 1.0);
+}
+fn shadowCast(ro: vec3f, rd: vec3f, kind: u32) -> vec3f {
+  var lit = vec3f(1.0);
+  let n = i32(U.misc2.x);
+  let sunA = clamp(U.sunc.w / max(length(U.sun.xyz - ro), 1.0), 0.0005, 0.25);
+  for (var i = 0; i < n; i++) {
+    let sp = S[i];
+    let oc = sp.xyz - ro;
+    if (length(oc) < sp.w * 1.08) { continue; }
+    let tc = dot(oc, rd);
+    if (tc <= 0.0) { continue; }
+    let d = length(oc - rd * tc);
+    let r = sp.w;
+    let edge = r + sunA * tc;
+    if (d < edge) {
+      let fac = 1.0 - clamp((edge - d) / (2.0 * sunA * tc), 0.0, 1.0);
+      if (kind == 4u) { lit *= mix(vec3f(0.16, 0.028, 0.008), vec3f(1.0), fac); }
+      else { lit *= fac; }
+    }
+  }
+  return lit;
+}
+// Cheaper variant of ringDensity for shadow rays, which are integrated many
+// times per pixel by the atmosphere march. It keeps the region boundaries and
+// the named gaps and drops the unresolvable ringlet texture.
+fn ringDensityCoarse(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
+  if (q < 0.5) { return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 0); }
+  return ringDensity(r, seed, q, ang, fp);
+}
+fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
+  if (b.g.w <= 0.0) { return 1.0; }
+  let den = sunObj.z;
+  if (abs(den) < 1e-4) { return 1.0; }
+  let t = -hitObj.z / den;
+  if (t <= 0.0) { return 1.0; }
+  let q = hitObj + sunObj * t;
+  let r = length(q.xy) / b.e.x;
+  // The Sun subtends a finite disc, so the shadow is radially smeared by its
+  // angular radius as seen from the ring plane. Averaging *transmittance* over
+  // that smear (rather than the optical depth) is what produces a correct
+  // penumbra: the shadow of the Cassini division stays bright, the B-ring
+  // shadow stays dark, and the limb softens instead of clipping.
+  let dr = max(U.sun.w * abs(hitObj.z) / b.e.x * 1.4, 0.0012);
+  if (r < b.g.y - dr || r > b.g.z + dr) { return 1.0; }
+  let ang = atan2(q.y, q.x);
+  let elev = max(abs(den), 0.22);
+  var sum = 0.0;
+  var wsum = 0.0;
+  for (var i = 0; i < 5; i++) {
+    let x = (f32(i) - 2.0) * 0.5;
+    let w = sqrt(max(1.0 - x * x, 1e-3));
+    sum += w * exp(-ringDensityCoarse(r + dr * x, b.s.w, b.k.w, ang, dr) * b.g.w / elev);
+    wsum += w;
+  }
+  return sum / wsum;
+}
+`;
+const W_QUAD = /*wgsl*/`
+struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> O {
+  var q = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  var o: O; o.p = vec4f(q[i], 0.0, 1.0); o.uv = vec2f(q[i].x * 0.5 + 0.5, 0.5 - q[i].y * 0.5); return o;
+}
+`;

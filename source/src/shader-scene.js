@@ -1,0 +1,160 @@
+// ============================================================================
+// shader-scene.js — GPU-solved scene overlays:
+//   W_ORBIT  heliocentric and local moon orbit polylines
+//   W_BELT   main-belt / Trojan / Kuiper instances
+//   W_MARK   screen-space markers for sub-pixel worlds and probes
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// orbit lines
+// ---------------------------------------------------------------------------
+const W_ORBIT = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> P: array<vec4f>;
+@group(0) @binding(2) var<uniform> C: vec4f;
+struct O { @builtin(position) p: vec4f, @location(0) a: f32 };
+struct FO { @location(0) col: vec4f };
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
+  var o: O;
+  let stride = select(${ORBIT_N}u, ${MOON_N}u, C.a < 0.0);
+  let wp = P[ii * stride + vi].xyz;
+  let d = wp - U.origin.xyz;
+  let zf = dot(d, U.fwd.xyz);
+  let xc = dot(d, U.rgt.xyz) / U.rgt.w;
+  let yc = dot(d, U.upv.xyz) / U.fwd.w;
+  // exact homogeneous clip coordinates: hardware clips zf < near cleanly with zero streaking
+  o.p = vec4f(xc, yc, U.upv.w, zf);
+  o.a = select(smoothstep(8.0, 110.0, length(d)), smoothstep(0.2, 4.0, length(d)), C.a < 0.0);
+  return o;
+}
+@fragment fn fs(in: O) -> FO {
+  var o: FO;
+  let al = abs(C.a) * in.a;
+  o.col = vec4f(C.rgb * al, al);
+  return o;
+}
+`;
+
+// ---------------------------------------------------------------------------
+// asteroid / Kuiper belts: Kepler solved per instance on the GPU, drawn as
+// screen-space splats with a size floor, so millions of kilometres of debris
+// read as a dust band instead of vanishing sub-pixel.
+// ---------------------------------------------------------------------------
+const W_BELT = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+struct A { p0: vec4f, p1: vec4f };
+@group(0) @binding(1) var<storage, read> AST: array<A>;
+struct O {
+  @builtin(position) p: vec4f,
+  @location(0) c: vec2f,
+  @location(1) seed: f32,
+  @location(2) big: f32,
+  @location(3) col: vec3f,
+  @location(4) light: vec3f
+};
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
+  var o: O;
+  let a = AST[ii];
+  let e = a.p0.y;
+  let n = 0.01720209895 / pow(a.p0.x, 1.5); // mean motion in rad/day
+  var M = (a.p1.y + n * U.misc.x) % TAU;
+  if (M > PI) { M -= TAU; } else if (M < -PI) { M += TAU; }
+  var E = M;
+  for (var i = 0; i < 4; i++) { E -= (E - e * sin(E) - M) / (1.0 - e * cos(E)); }
+  let xv = a.p0.x * (cos(E) - e);
+  let yv = a.p0.x * sqrt(max(1.0 - e * e, 0.0)) * sin(E);
+  let rr = sqrt(xv * xv + yv * yv) + 1e-6;
+  let u = atan2(yv, xv) + a.p1.x;
+  let ci = cos(a.p0.z);
+  let si = sin(a.p0.z);
+  let cn = cos(a.p0.w);
+  let sn = sin(a.p0.w);
+  let x = rr * (cn * cos(u) - sn * sin(u) * ci);
+  let y = rr * (sn * cos(u) + cn * sin(u) * ci);
+  let z = rr * (sin(u) * si);
+  let dsp = select(ORBIT_SCALE * pow(rr, ORBIT_EXPONENT), rr * AU_IN_EARTH_RADII, U.misc3.w > 0.5) / rr;
+  let wp = vec3f(x, y, z) * dsp;
+  let d = wp - U.origin.xyz;
+  let zf = dot(d, U.fwd.xyz);
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  if (zf <= 0.01) { o.p = vec4f(9.0); o.c = vec2f(0.0); o.seed = 0.0; o.big = 0.0; o.col = vec3f(0.0); o.light = vec3f(0.0); return o; }
+  let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
+  // flux-conserving sub-pixel handling (see the ring particle pass)
+  let pxTrue = a.p1.z * KM_W * (U.scr.y * 0.5) / (zf * U.fwd.w);
+  let px = clamp(pxTrue, 0.42, 12.0);
+  let cover = clamp(pxTrue / px, 0.0, 1.0);
+  let sz = px * 1.45;
+  let ndc2 = ndc + corner * vec2f(sz * 2.0 * U.scr.z, sz * 2.0 * U.scr.w);
+  o.p = vec4f(ndc2 * zf, U.upv.w, zf);
+  o.c = corner;
+  let cls = a.p1.w;
+  var col = vec3f(0.44, 0.40, 0.35); // C-type, carbonaceous
+  if (cls > 1.0) { col = vec3f(0.46, 0.61, 0.78); } // Kuiper ice
+  else if (cls > 0.93) { col = vec3f(0.72, 0.70, 0.65); } // M-type metallic
+  else if (cls > 0.72) { col = vec3f(0.67, 0.58, 0.46); } // S-type stony
+  col = mix(col, vec3f(0.74, 0.68, 0.58), fract(cls * 17.3));
+  let albedo = mix(0.055, 0.30, fract(cls * 7.37 + 0.21));
+  let flux = 1.75 / pow(a.p0.x, 0.8);
+  let toSun = normalize(-wp);
+  let toCam = normalize(U.origin.xyz - wp);
+  let cosPhase = dot(toSun, toCam);
+  let phase = 0.04 + 0.96 * pow(clamp(cosPhase * 0.5 + 0.5, 0.0, 1.0), 2.0);
+  let glareFade = clamp(U.misc2.y * U.misc2.z / 1.15, 0.03, 1.0);
+  let expoVis = clamp(pow(max(U.misc2.z, 0.05), 1.35), 0.04, 1.6) * glareFade;
+  let subVis = mix(expoVis, 1.0, clamp((px - 0.8) / 1.6, 0.0, 1.0));
+  // Flux-conserving for resolved members, but keep a faint floor so the belt
+  // still reads as a dust band when the whole swarm is sub-pixel.
+  let energy = clamp(px / 1.10, 0.06, 1.7) * subVis * max(cover * cover, 0.42);
+  o.seed = fract(cls * 31.7 + a.p0.x * 3.1);
+  o.big = clamp((px - 1.2) / 3.0, 0.0, 1.0);
+  o.light = vec3f(dot(toSun, U.rgt.xyz), dot(toSun, U.upv.xyz), -dot(toSun, U.fwd.xyz));
+  o.col = col * albedo * flux * phase * energy * 0.95;
+  return o;
+}
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let r2 = dot(in.c, in.c);
+  if (r2 > 1.0) { discard; }
+  let rr = sqrt(r2);
+  let edge = 0.80 + 0.12 * sin(atan2(in.c.y, in.c.x) * 3.0 + in.seed * 19.0) + 0.07 * sin(atan2(in.c.y, in.c.x) * 5.0 - in.seed * 11.0);
+  let rock = smoothstep(edge, edge * 0.30, rr) * (0.62 + 0.38 * sqrt(max(1.0 - r2, 0.0)));
+  let point = exp(-r2 * 4.8);
+  let mask = mix(point, rock, in.big);
+  let glint = exp(-r2 * 26.0) * 0.30 * in.big;
+  // resolved members are lit spheres, not flat dots
+  let nz = sqrt(max(1.0 - r2, 0.0));
+  let nl = clamp(in.light.x * in.c.x + in.light.y * in.c.y + in.light.z * nz, 0.0, 1.0);
+  let lit = mix(1.0, smoothstep(0.0, 0.22, nl) * (0.30 + 0.90 * nl), in.big * 0.9);
+  return vec4f(in.col * (mask * lit + glint), mask);
+}
+`;
+
+
+// ---------------------------------------------------------------------------
+// map markers: when a world is smaller than a few pixels, a small dot keeps it
+// findable (the orbit line alone does not say where the planet is today)
+// ---------------------------------------------------------------------------
+const W_MARK = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> M: array<vec4f>;
+struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) vis: f32 };
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
+  var o: O;
+  let m = M[ii * 2u];
+  let c = M[ii * 2u + 1u];
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  let d = m.xyz - U.origin.xyz;
+  let zf = dot(d, U.fwd.xyz);
+  if (zf <= 0.01) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.vis = 0.0; return o; }
+  let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
+  let px = clamp(m.w, 1.2, 3.2) * 2.0 / U.scr.y;
+  o.p = vec4f((ndc + corner * vec2f(px * U.scr.y / U.scr.x, px)) * zf, U.upv.w, zf);
+  o.uv = corner; o.col = c.rgb; o.vis = c.w;
+  return o;
+}
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let r = length(in.uv);
+  if (r > 1.0) { discard; }
+  let a = smoothstep(1.0, 0.15, r) * in.vis;
+  return vec4f(in.col * a, a);
+}
+`;

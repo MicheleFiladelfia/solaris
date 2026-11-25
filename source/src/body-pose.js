@@ -1,0 +1,77 @@
+// ============================================================================
+// body-pose.js — presentation framing.
+// Given a body, produce a lit three-quarter camera position at a distance
+// appropriate for its kind. This is UI/presentation, not physics.
+// ============================================================================
+
+const POSE = new Float64Array(3);
+
+/** Unit direction from a body toward the Sun (with a stable fallback at the origin). */
+function sunwardDirection(body) {
+  let x = -body.pos[0];
+  let y = -body.pos[1];
+  let z = -body.pos[2];
+  let length = hypot(x, y, z);
+  if (length < 1e-6) {
+    x = 0.15; y = 0.30; z = 1;
+    length = hypot(x, y, z);
+  }
+  return [x / length, y / length, z / length];
+}
+
+/** Third column of the row-major body rotation = the body's IAU pole. */
+const bodyPole = (body) => [body.mat[2], body.mat[5], body.mat[8]];
+
+/**
+ * Orthonormal basis used to place the camera: `sunwardInPlane` is the Sun
+ * direction projected onto the equator, `sideways` is perpendicular to it.
+ */
+function equatorialPoseBasis(sunward, pole) {
+  const dot = sunward[0] * pole[0] + sunward[1] * pole[1] + sunward[2] * pole[2];
+  let ex = sunward[0] - pole[0] * dot;
+  let ey = sunward[1] - pole[1] * dot;
+  let ez = sunward[2] - pole[2] * dot;
+  let length = hypot(ex, ey, ez);
+  if (length < 1e-5) { ex = 1; ey = 0; ez = 0; length = 1; }
+  ex /= length; ey /= length; ez /= length;
+
+  const sideways = [
+    pole[1] * ez - pole[2] * ey,
+    pole[2] * ex - pole[0] * ez,
+    pole[0] * ey - pole[1] * ex,
+  ];
+  return { sunwardInPlane: [ex, ey, ez], sideways };
+}
+
+function viewDistanceFor(body, distanceMultiplier) {
+  if (body.probe) return (body.probe.mode === 'leo' ? 1.8 : 4.0) * distanceMultiplier;
+  return body.R * (VIEW_DISTANCE_IN_RADII[body.kind] || 6) * distanceMultiplier;
+}
+
+/**
+ * A lit three-quarter view of a body, sized for its kind.
+ * Returns a shared [x, y, z] array (valid until the next call).
+ */
+function bodyPose(index, azimuth, elevation, distanceMultiplier = 1) {
+  const body = BODY[index];
+  const sunward = sunwardDirection(body);
+  const pole = bodyPole(body);
+  const { sunwardInPlane, sideways } = equatorialPoseBasis(sunward, pole);
+
+  // Never look exactly edge-on at a ring system: the rings would vanish.
+  const elevationFloor = body.ring && body.ring[2] > 0.1 ? 0.46 : 0.14;
+  const poseElevation = max(elevation, elevationFloor);
+
+  const ce = cos(azimuth), se = sin(azimuth);
+  const cl = cos(poseElevation), sl = sin(poseElevation);
+  const dx = (sunwardInPlane[0] * ce + sideways[0] * se) * cl + pole[0] * sl;
+  const dy = (sunwardInPlane[1] * ce + sideways[1] * se) * cl + pole[1] * sl;
+  const dz = (sunwardInPlane[2] * ce + sideways[2] * se) * cl + pole[2] * sl;
+  const directionLength = hypot(dx, dy, dz) || 1;
+  const distance = viewDistanceFor(body, distanceMultiplier);
+
+  POSE[0] = body.pos[0] + dx / directionLength * distance;
+  POSE[1] = body.pos[1] + dy / directionLength * distance;
+  POSE[2] = body.pos[2] + dz / directionLength * distance;
+  return POSE;
+}

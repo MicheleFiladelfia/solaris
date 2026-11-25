@@ -1,0 +1,273 @@
+// ============================================================================
+// keyboard.js — keyboard commands, HUD button wiring, and list navigation.
+// Translates keys/buttons into state changes or calls to actions.js.
+// ============================================================================
+
+/** Clear all digital movement keys. */
+function releaseMovementKeys() {
+  movement.forward = movement.backward = movement.left = movement.right = 0;
+  movement.up = movement.down = movement.warp = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard commands
+// ---------------------------------------------------------------------------
+
+function toggleTelemetry() {
+  hud = !hud;
+  info.className = hud ? 'on' : '';
+}
+
+function toggleInfoCard() {
+  infoVisible = !infoVisible;
+  if (infoVisible) openPopover(null);
+}
+
+function toggleCinematicOrbit() {
+  cinematicOrbitTime = cinematicOrbitTime ? 0 : 0.05;
+}
+
+function travelPreviousBody() {
+  startTravel((focus + BODY.length - 1) % BODY.length);
+}
+
+function travelNextBody() {
+  startTravel((focus + 1) % BODY.length);
+}
+
+function togglePause() {
+  setSpeed(speedIndex === PAUSE_INDEX ? resumeSpeedIndex : PAUSE_INDEX);
+}
+
+function stepSpeed(delta) {
+  setSpeed(speedIndex + delta);
+}
+
+function handleEscape() {
+  if (photoMode) togglePhotoMode();
+  else if (activePopover) openPopover(null);
+  else if (infoVisible && !menuOpen) infoVisible = false;
+  else if (menuOpen) setMenuOpen(false);
+  else setMenuOpen(true);
+}
+
+/** Cycles through a planet and its moons; used by the digit shortcuts. */
+function cycleFocusGroup(index) {
+  if (index <= 0) return false;
+
+  const group = [index];
+  for (let i = 10; i < BODY.length; i++) {
+    if (BODY[i].parent === index && !BODY[i].probe) group.push(i);
+  }
+
+  const position = group.indexOf(focus);
+  if (position < 0 || group.length <= 1) return false;
+  startTravel(group[(position + 1) % group.length]);
+  return true;
+}
+
+function focusByDigit(digit) {
+  const index = digit === 0 ? 9 : digit - 1; // 1 → Sun, 2 → Mercury, …, 0 → Pluto
+  if (!cycleFocusGroup(index)) startTravel(index);
+}
+
+/** Apply a movement key. Returns true when the key was a movement key. */
+function applyMovementKey(code, value) {
+  switch (code) {
+    case 'KeyW': movement.forward = value; return true;
+    case 'KeyS': movement.backward = value; return true;
+    case 'KeyA': movement.left = value; return true;
+    case 'KeyD': movement.right = value; return true;
+    case 'KeyE': movement.up = value; return true;
+    case 'KeyQ': movement.down = value; return true;
+    case 'ShiftLeft':
+    case 'ShiftRight': movement.warp = value; return true;
+    default: return false;
+  }
+}
+
+/** Execute a one-shot command key. */
+function handleCommandKey(event) {
+  if (travel) travel = null;
+
+  switch (event.code) {
+    case 'KeyH': toggleTelemetry(); break;
+    case 'KeyL': labels = !labels; break;
+    case 'KeyO': orbits = !orbits; break;
+    case 'KeyN': minimapVisible = !minimapVisible; break;
+    case 'KeyI': toggleInfoCard(); break;
+    case 'Tab': event.preventDefault(); openPopover('pick'); break;
+    case 'KeyF': togglePhotoMode(); break;
+    case 'KeyK': saveSnapshot(); break;
+    case 'KeyV': toggleTrueScale(); break;
+    case 'KeyZ': setFov(fovDegrees * 0.82); break;
+    case 'KeyX': setFov(fovDegrees / 0.82); break;
+    case 'KeyC': setFov(50); break;
+    case 'KeyT': clock.simDays = currentSimulationDay(); break;
+    case 'KeyM': toggleMute(); break;
+    case 'Escape': handleEscape(); break;
+    case 'Space': toggleCinematicOrbit(); break;
+    case 'KeyR': startTravel(focus); break;
+    case 'KeyP': togglePause(); break;
+    case 'Comma': stepSpeed(-1); break;
+    case 'Period': stepSpeed(1); break;
+    case 'BracketLeft': travelPreviousBody(); break;
+    case 'BracketRight': travelNextBody(); break;
+    default:
+      if (event.code.length === 6 && event.code.startsWith('Digit')) {
+        focusByDigit(event.code.charCodeAt(5) - 48);
+      }
+  }
+
+  updateHud();
+}
+
+/** Keyboard state dispatcher, shared by keydown and keyup. */
+function handleKeyState(event, isDown) {
+  if (applyMovementKey(event.code, isDown)) return;
+  if (!isDown || event.repeat) return;
+  handleCommandKey(event);
+}
+
+// ---------------------------------------------------------------------------
+// HUD buttons and popover keyboard navigation
+// ---------------------------------------------------------------------------
+
+function bindButton(id, handler) {
+  $(id).addEventListener('click', (event) => {
+    ensureAudioStarted();
+    handler(event);
+    if (event.detail) event.currentTarget.blur();
+    updateHud();
+  });
+}
+
+function bindHudButtons() {
+  bindButton('bn', () => { clock.simDays = currentSimulationDay(); });
+  bindButton('bev', () => openPopover('evp'));
+  bindButton('bslow', () => setSpeed(speedIndex - 1));
+  bindButton('bpause', togglePause);
+  bindButton('bfast', () => setSpeed(speedIndex + 1));
+  bindButton('sp', () => setSpeed((speedIndex + 1) % SPEEDS.length));
+  bindButton('bp', travelPreviousBody);
+  bindButton('bnx', travelNextBody);
+  bindButton('fo', () => openPopover('pick'));
+  bindButton('to', () => { orbits = !orbits; });
+  bindButton('tl', () => { labels = !labels; });
+  bindButton('tm', () => { minimapVisible = !minimapVisible; });
+  bindButton('ti', toggleInfoCard);
+  bindButton('tc', toggleCinematicOrbit);
+  bindButton('tv', toggleTrueScale);
+  bindButton('tf', togglePhotoMode);
+  bindButton('tk', saveSnapshot);
+  bindButton('ts', () => { toggleMute(); });
+  bindButton('tlang', toggleLanguage);
+  $('ulng').addEventListener('click', toggleLanguage);
+  $('tu').addEventListener('click', () => setMenuOpen(true));
+}
+
+function bindSearch() {
+  $('pks').addEventListener('input', (event) => buildPicker(event.target.value));
+  $('pks').addEventListener('keydown', (event) => {
+    if (event.code === 'Enter' || event.code === 'NumpadEnter') {
+      if (firstPickButton) { event.preventDefault(); firstPickButton.click(); }
+    } else if (event.code === 'ArrowDown' && firstPickButton) {
+      event.preventDefault();
+      firstPickButton.focus();
+    }
+  });
+}
+
+/** Roving focus for the picker/event lists. */
+function bindListKeyboardNavigation(boxId, searchId) {
+  $(boxId).addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.code)) return;
+
+    const items = [...$(boxId).querySelectorAll('button.pi')];
+    if (!items.length) return;
+    event.preventDefault();
+
+    if (event.code === 'Home') { items[0].focus(); return; }
+    if (event.code === 'End') { items[items.length - 1].focus(); return; }
+
+    const currentIndex = items.indexOf(document.activeElement);
+    if (event.code === 'ArrowUp' && currentIndex <= 0 && searchId) {
+      $(searchId).focus();
+      return;
+    }
+
+    const nextIndex = currentIndex < 0
+      ? 0
+      : (currentIndex + (event.code === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[nextIndex].focus();
+  });
+}
+
+function bindDateInput() {
+  $('dp').addEventListener('change', (event) => {
+    const timestamp = Date.parse(event.target.value + 'T12:00:00Z');
+    if (!Number.isNaN(timestamp)) {
+      clock.simDays = timestampToSimulationDay(timestamp);
+      updateHud();
+    }
+    event.target.blur();
+  });
+}
+
+function bindHashChange() {
+  addEventListener('hashchange', () => {
+    if (headlessMode || loadProgress < 1) return;
+    const index = hashFocusIndex();
+    if (index >= 0 && index !== focus) startTravel(index);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Global keyboard
+// ---------------------------------------------------------------------------
+
+function isTextInput(target) {
+  return !!target && target.tagName === 'INPUT';
+}
+
+function bindGlobalKeyboard() {
+  addEventListener('keydown', (event) => {
+    if (loadProgress < 1) return;
+
+    if (isTextInput(event.target)) {
+      if (event.code === 'Escape') {
+        openPopover(null);
+        event.target.blur();
+      }
+      return;
+    }
+
+    // While a picker/events popover is open, let Tab, Enter and Space drive it
+    // instead of the flight controls; Escape closes it.
+    if (activePopover) {
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        openPopover(null);
+      }
+      return;
+    }
+
+    if (menuOpen && !['KeyH', 'KeyM', 'Escape'].includes(event.code)) return;
+
+    // Do not steal Space/Enter from a focused button.
+    const interactive = event.target?.closest?.('button,a,input,textarea,select,[contenteditable="true"]');
+    if (interactive && (event.code === 'Space' || event.code === 'Enter' || event.code === 'NumpadEnter')) return;
+
+    ensureAudioStarted();
+    handleKeyState(event, true);
+  });
+
+  addEventListener('keyup', (event) => {
+    if (isTextInput(event.target)) return;
+    handleKeyState(event, false);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Pointer, touch, and wheel
+// ---------------------------------------------------------------------------

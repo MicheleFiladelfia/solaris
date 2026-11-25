@@ -1,0 +1,130 @@
+// ============================================================================
+// labels.js — HTML labels that track worlds on screen.
+// Labels are collision-aware: the focused body wins, planets beat moons, and
+// a label hidden behind a nearer body (or another label) is removed.
+// ============================================================================
+
+const labelContainer = $('lab');
+const labelElements = [];
+const placedLabels = []; // flat [x, y, width] triples
+
+/** Create one hidden button per body; the frame loop shows them as needed. */
+function initLabels() {
+  labelContainer.replaceChildren();
+  labelElements.length = 0;
+  for (let i = 0; i < BODY.length; i++) {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = BODY[i].probe ? 'lb pr hide' : 'lb hide';
+    element.textContent = BODY[i].name;
+    element.tabIndex = -1;
+    element.disabled = true;
+    element.onclick = (event) => {
+      event.stopPropagation();
+      if (!menuOpen) startTravel(i);
+    };
+    labelContainer.appendChild(element);
+    labelElements.push(element);
+  }
+}
+
+function hideLabelElement(element) {
+  element.disabled = true;
+  if (!element.classList.contains('hide')) element.classList.add('hide');
+  if (element.style.opacity) element.style.opacity = '0';
+}
+
+/**
+ * Decide whether body `index` is allowed to show a label in this view.
+ * When a focused world fills the frame, only its own moons remain useful.
+ */
+function shouldShowLabel(body, index, closeUp) {
+  if (!labels || body.kind === 0) return false;
+  const focused = BODY[focus];
+  const isFocused = index === focus;
+  const isMoonOfFocus = body.parent === focus && focus !== 0;
+  const isSiblingMoon = body.parent === focused.parent && focused.orbit;
+  if (!(body.el || isFocused || isMoonOfFocus || isSiblingMoon)) return false;
+  if (closeUp && (isFocused || !isMoonOfFocus)) return false;
+  return true;
+}
+
+/** True when a nearer body covers the label's anchor point. */
+function isLabelOccluded(index, screenPoint, angularScale) {
+  for (let j = 0; j < BODY.length; j++) {
+    if (j === index || bodyDistances[j] >= bodyDistances[index]) continue;
+    const angularRadius = atan2(BODY[j].R, max(bodyDistances[j], BODY[j].R));
+    const otherPoint = project(BODY[j].pos[0], BODY[j].pos[1], BODY[j].pos[2]);
+    if (otherPoint
+      && angularRadius * angularScale > 3
+      && hypot(otherPoint[0] - screenPoint[0], otherPoint[1] - screenPoint[1]) < angularRadius * angularScale * 1.02) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** True when the proposed label box overlaps one already placed this frame. */
+function overlapsPlacedLabel(x, centerY, width) {
+  for (let i = 0; i < placedLabels.length; i += 3) {
+    const placedX = placedLabels[i];
+    const placedY = placedLabels[i + 1];
+    const placedWidth = placedLabels[i + 2];
+    if (x < placedX + placedWidth + 6
+      && placedX < x + width + 6
+      && abs(placedY - centerY) < 14) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Reposition every label. Called at most every other frame. */
+function updateLabels() {
+  const cssWidth = canvas.clientWidth;
+  const cssHeight = canvas.clientHeight;
+  const angularScale = (cssHeight * 0.5) / tanHalfFov;
+  const focusAngularRadius = atan2(BODY[focus].R, max(bodyDistances[focus], BODY[focus].R));
+  const closeUp = focusAngularRadius > 0.1;
+
+  for (const element of labelElements) hideLabelElement(element);
+
+  const candidates = [];
+  for (let i = 0; i < BODY.length; i++) {
+    if (shouldShowLabel(BODY[i], i, closeUp)) candidates.push(i);
+  }
+  // Focus first, then planets, then the rest: important labels win the space.
+  candidates.sort((a, b) => (a === focus ? -1 : b === focus ? 1 : BODY[a].kind - BODY[b].kind));
+
+  placedLabels.length = 0;
+  for (const index of candidates) {
+    const body = BODY[index];
+    const element = labelElements[index];
+    const point = project(body.pos[0], body.pos[1], body.pos[2]);
+    if (!point
+      || point[0] < -20 || point[1] < -20
+      || point[0] > cssWidth + 20 || point[1] > cssHeight + 20) {
+      hideLabelElement(element);
+      continue;
+    }
+
+    if (isLabelOccluded(index, point, angularScale)) {
+      hideLabelElement(element);
+      continue;
+    }
+
+    const angularRadius = atan2(body.R, max(bodyDistances[index], body.R)) * angularScale;
+    const labelX = point[0] + max(angularRadius, 0) + 12;
+    const labelWidth = body.name.length * 6.6 + 14;
+    if (overlapsPlacedLabel(labelX, point[1], labelWidth)) {
+      hideLabelElement(element);
+      continue;
+    }
+
+    placedLabels.push(labelX, point[1], labelWidth);
+    element.disabled = false;
+    if (element.classList.contains('hide')) element.classList.remove('hide');
+    element.style.transform = `translate(${labelX.toFixed(1)}px,${point[1].toFixed(1)}px) translate(0,-50%)`;
+    element.style.opacity = index === focus ? '0.95' : '0.5';
+  }
+}

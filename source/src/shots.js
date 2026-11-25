@@ -1,0 +1,177 @@
+// ============================================================================
+// shots.js — headless verification API used by tools/shoot.mjs.
+// These functions are part of the shipped page but are only called by tests.
+// ============================================================================
+
+const SHOT_POSES = {
+  saturn: ['saturn', 0.95, 0.30], jupiter: ['jupiter', 0.85, 0.22], earth: ['earth', 0.8, 0.18],
+  moon: ['moon', 0.9, 0.15], mars: ['mars', 0.8, 0.2], venus: ['venus', 0.85, 0.15],
+  mercury: ['mercury', 0.8, 0.2], sun: ['sun', 0.7, 0.15], uranus: ['uranus', 1.4, 0.25],
+  neptune: ['neptune', 0.8, 0.2], pluto: ['pluto', 0.9, 0.2], io: ['io', 0.9, 0.15],
+  europa: ['europa', 0.9, 0.15], titan: ['titan', 0.9, 0.1], saturnlit: ['saturn', 0.28, 0.5],
+  halley: ['halley', 1.1, 0.25], ceres: ['ceres', 0.8, 0.2], eris: ['eris', 0.8, 0.2],
+  vesta: ['vesta', 0.8, 0.2], pallas: ['pallas', 0.8, 0.2], hygiea: ['hygiea', 0.8, 0.2],
+  saturnclose: ['saturn', 0.95, 0.26, 0.26], ringclose: ['saturn', 0.55, 0.62, 0.38], earthclose: ['earth', 0.8, 0.18, 0.28],
+  // Ring-system views: face-on (radial structure) and near edge-on (ansae).
+  saturnrings: ['saturn', 0.95, 1.25, 1.45], saturnedge: ['saturn', 0.95, 0.47, 0.72],
+  // 2016: the rings are near their maximum opening and the Sun is 26 deg north
+  // of the ring plane, so the ring shadow sweeps across the northern hemisphere.
+  saturnwide: ['saturn', 0.95, 0.78, 1.0, 5844],
+  // Late 2029: the Sun is 15 deg south of the ring plane, so the ring shadow
+  // falls across the northern hemisphere and its gaps show as bright arcs.
+  saturnshadow: ['saturn', 0.95, 0.60, 0.55, 10579],
+  saturnshadowtop: ['saturn', 0.95, 0.95, 0.85, 10579],
+  moonclose: ['moon', 0.9, 0.14, 0.28], jupiterclose: ['jupiter', 0.85, 0.20, 0.26], jupiterwide: ['jupiter', 0.85, 0.20, 0.72], marsclose: ['mars', 0.8, 0.18, 0.26],
+};
+
+/** Apply a named camera pose, render twice, and wait for the GPU to settle. */
+// The clock at the first pose is the reference: poses that name a day jump to
+// it, every other pose returns here, so the order of --poses never matters.
+let shotBaseDay = -1;
+window.__shot = async (name) => {
+  if (shotBaseDay < 0) shotBaseDay = clock.simDays;
+  // Each shot starts from a known state: special poses below toggle orbits
+  // off, and a previous pose must not leak that into the next one.
+  orbits = true;
+
+  if (name === 'orrery' || name === 'overview') {
+    focus = 0;
+    travel = null;
+    cinematicOrbitTime = 0;
+    lookAt(0, 5200, 10500, 0, 0, 0);
+    exposure = 1.5;
+    exposureTarget = 1.5;
+  } else if (name === 'milky') {
+    focus = 0;
+    travel = null;
+    cinematicOrbitTime = 0;
+    orbits = false;
+    const direction = iauPoleToEcliptic(266.405, -28.936);
+    lookAt(direction[0] * 9000, direction[1] * 9000, direction[2] * 9000,
+      direction[0] * 20000, direction[1] * 20000, direction[2] * 20000);
+    exposure = exposureTarget = 1.0;
+  } else if (name === 'belt') {
+    focus = 0;
+    travel = null;
+    cinematicOrbitTime = 0;
+    orbits = false;
+    const radius = compressHeliocentricRadius(2.7);
+    lookAt(radius - 240, 40, 70, radius + 700, 0, 0);
+    exposure = exposureTarget = 1.6;
+  } else if (name === 'beltfield') {
+    focus = 0;
+    travel = null;
+    cinematicOrbitTime = 0;
+    orbits = false;
+    const radius = compressHeliocentricRadius(2.7);
+    lookAt(radius, 0, 30, radius, radius * 0.9, 10);
+    exposure = exposureTarget = 1.8;
+  } else {
+    const pose = SHOT_POSES[name] || SHOT_POSES.saturn;
+    const index = BODY.findIndex((body) => body.id === pose[0]);
+    focus = index >= 0 ? index : 7;
+    travel = null;
+    cinematicOrbitTime = 0;
+    // Optional fifth entry: jump the clock so a pose can show a specific season.
+    const targetDay = pose[4] === undefined ? shotBaseDay : clampSimulationDays(pose[4]);
+    if (clock.simDays !== targetDay) {
+      clock.simDays = targetDay;
+      updateWorld(clock.simDays);
+    }
+    snapPose(focus, pose[1], pose[2], pose[3] || 1);
+    console.log('pose', name, 'phase', bodyPhaseAngle().toFixed(1));
+    exposure = exposureTarget = computeExposureTarget();
+  }
+
+  updateHud();
+  renderFrame();
+  renderFrame();
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+};
+
+window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA}`;
+
+/** Headless verification: place the camera at an arbitrary distance multiplier. */
+window.__pose = (id, azimuth = 0.9, elevation = 0.2, distanceMultiplier = 1) => {
+  const index = BODY.findIndex((body) => body.id === id);
+  if (index < 0) return null;
+
+  focus = index;
+  travel = null;
+  cinematicOrbitTime = 0;
+  snapPose(index, azimuth, elevation, distanceMultiplier);
+  exposure = exposureTarget = computeExposureTarget();
+  updateHud();
+  renderFrame();
+  renderFrame();
+
+  return {
+    id,
+    mul: distanceMultiplier,
+    phase: bodyPhaseAngle(),
+    expo: exposure,
+    dist: hypot(
+      camera.x - BODY[index].pos[0],
+      camera.y - BODY[index].pos[1],
+      camera.z - BODY[index].pos[2],
+    ),
+  };
+};
+
+/** Statistics for the generated asteroid belts. */
+window.__belt = () => {
+  let minAU = 1e9;
+  let maxAU = 0;
+  let maxDisplayRadius = 0;
+  let maxEccentricity = 0;
+  let maxInclination = 0;
+  let count = 0;
+
+  for (let i = 0; i < BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT; i++) {
+    const semimajorAxis = beltData[i * 8];
+    const eccentricity = beltData[i * 8 + 1];
+    const inclination = beltData[i * 8 + 2];
+    const radius = semimajorAxis * (1 - eccentricity * eccentricity)
+      / (1 + eccentricity * Math.cos(beltData[i * 8 + 5]));
+    minAU = Math.min(minAU, radius);
+    maxAU = Math.max(maxAU, radius);
+    maxEccentricity = Math.max(maxEccentricity, eccentricity);
+    maxInclination = Math.max(maxInclination, inclination);
+    maxDisplayRadius = Math.max(maxDisplayRadius, compressHeliocentricRadius(radius));
+    count++;
+  }
+
+  const jupiterRadius = Math.hypot(BODY[5].pos[0], BODY[5].pos[1], BODY[5].pos[2]);
+  return {
+    n: count,
+    aminAU: minAU,
+    amaxAU: maxAU,
+    emax: maxEccentricity,
+    incMaxDeg: maxInclination / DEG,
+    beltRmax: maxDisplayRadius,
+    jupiterR: jupiterRadius,
+    ratio: maxDisplayRadius / jupiterRadius,
+  };
+};
+
+window.__dbg = () => JSON.stringify({
+  cam: [camera.x, camera.y, camera.z],
+  yaw: camera.yaw,
+  pit: camera.pitch,
+  near: NEAR,
+  fov: fovDegrees,
+  trueScale,
+  sat: [BODY[6].pos[0], BODY[6].pos[1], BODY[6].pos[2]],
+  satR: BODY[6].R,
+  earth: [BODY[3].pos[0], BODY[3].pos[1], BODY[3].pos[2]],
+  ord0: [orbitPathData[0], orbitPathData[1], orbitPathData[2], orbitPathData[2044], orbitPathData[2045], orbitPathData[2046]],
+  orbits,
+  n: [drawCounts.opaque, drawCounts.glow, drawCounts.ring, drawCounts.caster],
+  expo: exposure,
+  phase: bodyPhaseAngle(),
+  minimapVisible,
+  sunVisible,
+  infoVisible,
+  photoMode,
+  lang,
+});

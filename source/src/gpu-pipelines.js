@@ -1,0 +1,147 @@
+// ============================================================================
+// gpu-pipelines.js — every render pipeline in one place.
+// Each helper owns one pass family; ring-particle groups are created with
+// their pipeline because each planet needs its own instance buffer.
+// ============================================================================
+
+let bodyPipeline;
+let glowPipeline;
+let ringPipeline;
+let skyPipeline;
+let starPipeline;
+let ringParticlePipeline;
+let orbitPipeline;
+let beltPipeline;
+let markerPipeline;
+
+let skyBakePipeline;
+let mipPipeline;
+let landMipPipeline;
+let mipSampler;
+let landMipSampler;
+
+let blitShaderModule;
+let blitSampler;
+let prefilterPipeline;
+let downsamplePipeline;
+let upsamplePipeline;
+let postPipeline;
+let copyPipeline;
+
+const ringGroups = [];
+
+/** Body, glow, ring, sky, star, and ring-particle pipelines share scene layouts. */
+function initScenePipelines() {
+  bodyPipeline = createScenePipeline(W_BODY, 'vs', 'fs', { topology: 'triangle-strip' });
+  glowPipeline = createScenePipeline(W_GLOW, 'vs', 'fs', {
+    topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
+  });
+  ringPipeline = createScenePipeline(W_RING, 'vs', 'fs', {
+    topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
+  });
+
+  skyPipeline = createFullscreenPipeline(createShaderModule(W_SKY), {
+    layout: skyPipelineLayout, depth: 'always', ms: 1,
+  });
+  starPipeline = createFullscreenPipeline(createShaderModule(W_STARS), {
+    layout: starPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'always', ms: 1,
+  });
+  ringParticlePipeline = createScenePipeline(W_RINGPART, 'vs', 'fs', {
+    layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
+  });
+}
+
+/** One bind group + per-body uniform for every ringed planet. */
+function initRingParticleGroups() {
+  ringGroups.length = 0;
+  for (let bodyIndex = 1; bodyIndex < BODY.length; bodyIndex++) {
+    const body = BODY[bodyIndex];
+    if (!body.ring || body.ring[2] < 0.03) continue;
+
+    // Saturn gets the detailed ring regions; the other giants share a sparse
+    // sampling because their rings are much fainter.
+    const style = body.id === 'saturn' ? 0 : body.id === 'uranus' ? 1 : body.id === 'neptune' ? 2 : 3;
+    const fraction = style === 0 ? 0.78 : 0.075;
+    const count = max(160, round(RING_PART_N * fraction));
+    const particleData = buildRingParticles(count, style, 31 + style);
+
+    const particleBuffer = device.createBuffer({
+      size: particleData.byteLength,
+      usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
+    });
+    gpuQueue.writeBuffer(particleBuffer, 0, particleData);
+
+    const paramsBuffer = device.createBuffer({ size: 16, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+    const bindGroup = device.createBindGroup({
+      layout: ringParticleBindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformBuffer } },
+        { binding: 1, resource: { buffer: bodyBuffer } },
+        { binding: 2, resource: { buffer: particleBuffer } },
+        { binding: 3, resource: { buffer: paramsBuffer } },
+      ],
+    });
+
+    ringGroups.push({
+      bodyIndex,
+      paramsBuffer,
+      bindGroup,
+      count,
+      period: body.ring[3] || 0.16,
+    });
+  }
+}
+
+/** Orbit polylines. */
+function initOrbitPipeline() {
+  orbitPipeline = createFullscreenPipeline(createShaderModule(W_ORBIT), {
+    layout: orbitPipelineLayout, blend: ADDITIVE_BLEND, topology: 'line-strip', depth: 'greater', ms: 1,
+  });
+}
+
+/** Sky bake + mip generation. The land mask needs U-wrapped filtering at the antimeridian. */
+function initSkyAndMipPipelines() {
+  const mipShader = createShaderModule(W_MIP);
+  mipSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  landMipSampler = device.createSampler({
+    magFilter: 'linear', minFilter: 'linear',
+    addressModeU: 'repeat', addressModeV: 'clamp-to-edge',
+  });
+  skyBakePipeline = createFullscreenPipeline(createShaderModule(W_SKYBAKE));
+  mipPipeline = createFullscreenPipeline(mipShader);
+  landMipPipeline = createFullscreenPipeline(mipShader, { fmt: 'rgba8unorm' });
+}
+
+/** HDR bloom chain + final composite. */
+function initPostPipelines() {
+  blitShaderModule = createShaderModule(W_BLIT);
+  blitSampler = device.createSampler({
+    magFilter: 'linear', minFilter: 'linear',
+    addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+  });
+  prefilterPipeline = createFullscreenPipeline(createShaderModule(W_PRE));
+  downsamplePipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown' });
+  upsamplePipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsUp', blend: ADDITIVE_BLEND });
+  postPipeline = createFullscreenPipeline(createShaderModule(W_POST), { fmt: canvasFormat });
+  copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
+}
+
+/** GPU-solved asteroid belts and screen-space markers. */
+function initBeltPipelines() {
+  beltPipeline = createFullscreenPipeline(createShaderModule(W_BELT), {
+    layout: beltPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'greater', ms: 1,
+  });
+  markerPipeline = createFullscreenPipeline(createShaderModule(W_MARK), {
+    layout: beltPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'greater', ms: 1,
+  });
+}
+
+/** Compile all pipelines. Call after initGpuBindings(). */
+function initGpuPipelines() {
+  initScenePipelines();
+  initRingParticleGroups();
+  initOrbitPipeline();
+  initSkyAndMipPipelines();
+  initPostPipelines();
+  initBeltPipelines();
+}

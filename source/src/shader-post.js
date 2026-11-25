@@ -1,0 +1,111 @@
+// ============================================================================
+// shader-post.js — HDR post chain: bloom prefilter, downsample/upsample,
+// mip generation (also used for the land mask), and the final composite.
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// bloom prefilter + downsample/upsample
+// ---------------------------------------------------------------------------
+const W_PRE = W_LIB + W_QUAD + /*wgsl*/`
+@group(0) @binding(0) var sSrc: sampler;
+@group(0) @binding(1) var tSrc: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> U: Uni;
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let c = textureSampleLevel(tSrc, sSrc, in.uv, 0.0).rgb;
+  let lum = max(max(c.r, c.g), c.b) * U.misc2.z;
+  let s = smoothstep(0.0, 0.65, lum - 0.95);
+  return vec4f(c * s, 1.0);
+}
+`;
+const W_BLIT = W_QUAD + /*wgsl*/`
+@group(0) @binding(0) var tSrc: texture_2d<f32>;
+@group(0) @binding(1) var sSrc: sampler;
+@fragment fn fsDown(in: O) -> @location(0) vec4f {
+  let t = 1.0 / vec2f(textureDimensions(tSrc));
+  let uv = in.uv;
+  let a = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-2.0, 2.0), 0.0);
+  let b = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(0.0, 2.0), 0.0);
+  let c = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(2.0, 2.0), 0.0);
+  let d = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-2.0, 0.0), 0.0);
+  let e = textureSampleLevel(tSrc, sSrc, uv, 0.0);
+  let f = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(2.0, 0.0), 0.0);
+  let g = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-2.0, -2.0), 0.0);
+  let h = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(0.0, -2.0), 0.0);
+  let i2 = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(2.0, -2.0), 0.0);
+  let j = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-1.0, 1.0), 0.0);
+  let k = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(1.0, 1.0), 0.0);
+  let l = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-1.0, -1.0), 0.0);
+  let m = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(1.0, -1.0), 0.0);
+  return (j + k + l + m) * 0.125 * 0.8889 + (a + c + g + i2) * 0.03125 * 0.8889 + (b + d + f + h) * 0.0625 * 0.8889 + e * 0.2222;
+}
+@fragment fn fsUp(in: O) -> @location(0) vec4f {
+  let t = 1.0 / vec2f(textureDimensions(tSrc));
+  var c = textureSampleLevel(tSrc, sSrc, in.uv, 0.0).rgb * 4.0;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, 0.0), 0.0).rgb * 2.0;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, 0.0), 0.0).rgb * 2.0;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(0.0, -t.y), 0.0).rgb * 2.0;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(0.0, t.y), 0.0).rgb * 2.0;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, -t.y), 0.0).rgb;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, -t.y), 0.0).rgb;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, t.y), 0.0).rgb;
+  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, t.y), 0.0).rgb;
+  return vec4f(c / 16.0, 1.0);
+}
+`;
+
+// cubemap mip generation (box filter per face)
+const W_MIP = W_QUAD + /*wgsl*/`
+@group(0) @binding(0) var tSrc: texture_2d<f32>;
+@group(0) @binding(1) var sSrc: sampler;
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let d = vec2f(textureDimensions(tSrc));
+  let t = 0.5 / d;
+  let c = textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, -t.y), 0.0).rgb;
+  let b = textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, -t.y), 0.0).rgb;
+  let a = textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, t.y), 0.0).rgb;
+  let e = textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, t.y), 0.0).rgb;
+  return vec4f((c + b + a + e) * 0.25, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// composite
+// ---------------------------------------------------------------------------
+const W_POST = W_LIB + W_QUAD + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var sSrc: sampler;
+@group(0) @binding(2) var tSrc: texture_2d<f32>;
+@group(0) @binding(3) var tBloom: texture_2d<f32>;
+fn aces(x: vec3f) -> vec3f {
+  let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
+}
+fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let uv = in.uv;
+  let ca = uv - 0.5;
+  let r = textureSampleLevel(tSrc, sSrc, uv - ca * 0.00035, 0.0).r;
+  let g = textureSampleLevel(tSrc, sSrc, uv, 0.0).g;
+  let b = textureSampleLevel(tSrc, sSrc, uv + ca * 0.00035, 0.0).b;
+  var col = vec3f(r, g, b);
+  let bl = textureSampleLevel(tBloom, sSrc, uv, 0.0).rgb;
+  col += bl * 0.075;
+  let sunUV = U.misc3.xy;
+  let sv = U.misc3.z;
+  if (sv > 0.001) {
+    let d = uv - sunUV;
+    let da = length(d * vec2f(U.scr.x * U.scr.w, 1.0));
+    col += vec3f(1.0, 0.86, 0.68) * exp(-da * 4.4) * (0.013 * sv / max(U.misc2.z, 0.10));
+    let g = clamp(sunUV - d * 1.9, vec2f(0.0), vec2f(1.0));
+    let edge = smoothstep(0.0, 0.12, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)));
+    col += textureSampleLevel(tBloom, sSrc, g, 0.0).rgb * (0.04 * sv * edge);
+  }
+  col *= U.misc2.z;
+  col = aces(col);
+  col = pow(col, vec3f(1.0 / 2.2));
+  let v = length((uv - 0.5) * vec2f(1.06, 1.0)) * 1.32;
+  col *= 1.0 - 0.34 * pow(v, 2.3);
+  col += (hash(uv * U.scr.xy + U.cam.w) - 0.5) / 255.0;
+  return vec4f(col, 1.0);
+}
+`;

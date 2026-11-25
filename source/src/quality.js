@@ -1,0 +1,58 @@
+// ============================================================================
+// quality.js — quality preset, device capability detection, and persisted
+// user preferences. This file must load before anything that allocates GPU
+// resources, because it decides texture sizes, sample counts, and particle
+// budgets.
+// ============================================================================
+
+const queryParams = new URLSearchParams(location.search);
+const coarsePointer = matchMedia('(pointer:coarse)').matches;
+const deviceMemoryGb = navigator.deviceMemory;
+
+/** Persist a small preference without ever throwing in private browsing. */
+function saveSetting(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage can be unavailable; the app still works with in-memory defaults.
+  }
+}
+
+function readSavedQualityLevel() {
+  try {
+    return parseInt(localStorage.getItem('solaris') || '', 10);
+  } catch {
+    return NaN;
+  }
+}
+
+/**
+ * Quality levels: 0 = high, 1 = medium, 2 = low.
+ * An explicit `?q=` wins; otherwise a previously persisted choice wins; the
+ * last resort is a conservative guess based on pointer type and device memory.
+ */
+function resolveQualityLevel() {
+  const qualityParam = (queryParams.get('q') || '').toLowerCase();
+  if (qualityParam === 'low') return 2;
+  if (qualityParam === 'medium') return 1;
+  if (qualityParam === 'high') return 0;
+
+  const savedLevel = readSavedQualityLevel();
+  if (savedLevel >= 0 && savedLevel <= 2) return savedLevel;
+  if (coarsePointer) return deviceMemoryGb > 7 ? 1 : 2;
+  return deviceMemoryGb <= 4 ? 2 : 0;
+}
+
+const qualityLevel = resolveQualityLevel();
+/** Headless screenshot mode: fixed clock, no menu, no adaptive resolution. */
+const headlessMode = queryParams.has('shot');
+
+// Derived feature budgets. Every GPU allocation reads these instead of
+// hard-coding its own thresholds.
+const AA = qualityLevel > 1 ? 1 : 4;                 // MSAA sample count
+const OCT = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 6; // octaves for procedural detail
+const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
+const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.25 : 1.5;
+const PIXMIN = qualityLevel > 1 ? 40e4 : 70e4;       // adaptive-resolution floor
+const RING_PART_N = qualityLevel > 1 ? 12000 : qualityLevel ? 28000 : 60000;
+const BLOOM_N = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 5;

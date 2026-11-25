@@ -1,0 +1,177 @@
+// ============================================================================
+// render-targets.js — render-target lifecycle and adaptive resolution.
+// Owns the swap-chain size, MSAA/HDR/depth textures, the bloom chain, and the
+// pass descriptors that reference them.
+// ============================================================================
+
+let renderWidth = 0;
+let renderHeight = 0;
+let displayWidth = 0;
+let displayHeight = 0;
+let pixelBudget = headlessMode ? 1600 * 900 : qualityLevel > 1 ? 90e4 : 2304 * 1296;
+
+let msaaTexture;
+let depthTexture;
+let sceneTexture;
+let prefilterTexture;
+let bloomTextures = [];
+
+let scenePass;
+let prefilterPass;
+let downsamplePasses = [];
+let downsampleGroups = [];
+let upsamplePasses = [];
+let upsampleGroups = [];
+let prefilterBindGroup;
+let postBindGroup;
+
+/** Allocate a target and (re)build the pass descriptors that reference it. */
+function resizeRenderer(force) {
+  displayWidth = max(2, round((canvas.clientWidth || innerWidth) * min(devicePixelRatio || 1, DPRMAX)));
+  displayHeight = max(2, round((canvas.clientHeight || innerHeight) * min(devicePixelRatio || 1, DPRMAX)));
+
+  // Adaptive resolution: keep the pixel budget, but never go below PIXMIN.
+  const scale = min(1, sqrt(pixelBudget / (displayWidth * displayHeight)));
+  const width = max(2, round(displayWidth * scale) & ~1);
+  const height = max(2, round(displayHeight * scale) & ~1);
+  if (!force && width === renderWidth && height === renderHeight) return;
+
+  renderWidth = width;
+  renderHeight = height;
+  canvas.width = renderWidth;
+  canvas.height = renderHeight;
+  gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
+
+  for (const texture of [msaaTexture, depthTexture, sceneTexture, prefilterTexture, ...bloomTextures]) {
+    texture?.destroy();
+  }
+
+  msaaTexture = AA > 1
+    ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
+    : null;
+  depthTexture = createRenderTexture(renderWidth, renderHeight, DEPTH_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA });
+  sceneTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
+  prefilterTexture = createRenderTexture(renderWidth >> 1, renderHeight >> 1, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
+
+  bloomTextures = [];
+  for (let i = 0; i < BLOOM_N; i++) {
+    bloomTextures.push(createRenderTexture(
+      renderWidth >> (i + 2),
+      renderHeight >> (i + 2),
+      HDR_FORMAT,
+      TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING,
+    ));
+  }
+
+  buildPassDescriptors();
+}
+
+/** Main scene pass: MSAA resolve target + depth. */
+function buildScenePassDescriptor() {
+  scenePass = {
+    colorAttachments: [{
+      view: AA > 1 ? msaaTexture.createView() : sceneTexture.createView(),
+      resolveTarget: AA > 1 ? sceneTexture.createView() : undefined,
+      loadOp: 'clear',
+      storeOp: AA > 1 ? 'discard' : 'store',
+      clearValue: [0, 0, 0, 1],
+    }],
+    depthStencilAttachment: {
+      view: depthTexture.createView(),
+      depthClearValue: 0,
+      depthLoadOp: 'clear',
+      depthStoreOp: 'store',
+    },
+  };
+}
+
+/** Bloom prefilter: half-resolution HDR threshold pass. */
+function buildPrefilterDescriptor() {
+  prefilterPass = { colorAttachments: [clearAttachment(prefilterTexture.createView())] };
+  prefilterBindGroup = device.createBindGroup({
+    layout: prefilterPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: blitSampler },
+      { binding: 1, resource: sceneTexture.createView() },
+      { binding: 2, resource: { buffer: uniformBuffer } },
+    ],
+  });
+}
+
+/** Downsample then additive upsample through the bloom mip chain. */
+function buildBloomDescriptors() {
+  downsamplePasses = [];
+  downsampleGroups = [];
+  upsamplePasses = [];
+  upsampleGroups = [];
+
+  downsampleGroups.push(device.createBindGroup({
+    layout: downsamplePipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: prefilterTexture.createView() },
+      { binding: 1, resource: blitSampler },
+    ],
+  }));
+  downsamplePasses.push({ colorAttachments: [clearAttachment(bloomTextures[0].createView())] });
+
+  for (let i = 1; i < BLOOM_N; i++) {
+    downsampleGroups.push(device.createBindGroup({
+      layout: downsamplePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: bloomTextures[i - 1].createView() },
+        { binding: 1, resource: blitSampler },
+      ],
+    }));
+    downsamplePasses.push({ colorAttachments: [clearAttachment(bloomTextures[i].createView())] });
+  }
+
+  for (let i = BLOOM_N - 1; i >= 1; i--) {
+    upsampleGroups.push(device.createBindGroup({
+      layout: upsamplePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: bloomTextures[i].createView() },
+        { binding: 1, resource: blitSampler },
+      ],
+    }));
+    upsamplePasses.push({
+      colorAttachments: [{
+        view: bloomTextures[i - 1].createView(),
+        loadOp: 'load',
+        storeOp: 'store',
+      }],
+    });
+  }
+}
+
+/** Final composite bind group. */
+function buildPostDescriptor() {
+  postBindGroup = device.createBindGroup({
+    layout: postPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: blitSampler },
+      { binding: 2, resource: sceneTexture.createView() },
+      { binding: 3, resource: bloomTextures[0].createView() },
+    ],
+  });
+}
+
+/** Rebuild the render-pass descriptors and bloom bind groups for the new size. */
+function buildPassDescriptors() {
+  buildScenePassDescriptor();
+  buildPrefilterDescriptor();
+  buildBloomDescriptors();
+  buildPostDescriptor();
+}
+
+/** Configure the canvas for the current size and register the resize handler. */
+function setupResizeHandler() {
+  let pendingFrame = 0;
+  addEventListener('resize', () => {
+    if (pendingFrame) return;
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = 0;
+      resizeRenderer();
+    });
+  });
+}

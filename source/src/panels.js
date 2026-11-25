@@ -1,0 +1,114 @@
+// ============================================================================
+// panels.js — the world picker and the astronomical-events popover.
+// Both are transient UI: they build their own buttons every time they open.
+// ============================================================================
+
+let firstPickButton = null;
+
+/** Toggle a popover ('pick' or 'evp'); opening one closes the other. */
+function openPopover(id) {
+  activePopover = activePopover === id ? null : id;
+  if (activePopover) infoVisible = false;
+
+  $('pick').className = activePopover === 'pick' ? 'pop on' : 'pop';
+  $('evp').className = activePopover === 'evp' ? 'pop on' : 'pop';
+  $('pick').inert = menuOpen || activePopover !== 'pick';
+  $('evp').inert = menuOpen || activePopover !== 'evp';
+
+  // A pointer-locked mouse cannot reach the popover: release it so the picker
+  // is actually clickable. The pointerlockchange handler sees activePopover
+  // and avoids reopening the menu in response.
+  if (activePopover && document.pointerLockElement === canvas) document.exitPointerLock?.();
+
+  if (activePopover === 'pick') {
+    buildPicker($('pks').value);
+    setTimeout(() => { if (activePopover === 'pick') $('pks').focus(); }, 20);
+  }
+  if (activePopover === 'evp') buildEvents();
+  if (!activePopover) document.activeElement?.blur?.();
+
+  const setExpanded = (elementId, expanded) => $(elementId)?.setAttribute('aria-expanded', String(!!expanded));
+  setExpanded('fo', activePopover === 'pick');
+  setExpanded('bev', activePopover === 'evp');
+  updateHud();
+}
+
+function pickerGroups() {
+  return [
+    ['star', T('gStar')],
+    ['planet', T('gPlanets')],
+    ['dwarf', T('gDwarfs')],
+    ['asteroid', T('gAsteroids')],
+    ['moon', T('gMoons')],
+    ['probe', T('gProbes')],
+  ];
+}
+
+function bodyMatchesQuery(body, query) {
+  if (!query) return true;
+  return body.name.toLowerCase().includes(query) || body.id.includes(query);
+}
+
+function createPickerButton(body, index) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = index === focus ? 'pi on' : 'pi';
+  const parentName = body.parent > 0 ? BODY[body.parent].name : '';
+  button.innerHTML = `<span>${body.name}</span><small>${parentName}</small>`;
+  button.onclick = () => {
+    openPopover(null);
+    startTravel(index);
+  };
+  return button;
+}
+
+/** Rebuild the searchable list of all worlds and spacecraft. */
+function buildPicker(query = '') {
+  const normalizedQuery = query.trim().toLowerCase();
+  const list = $('pkl');
+  list.replaceChildren();
+  firstPickButton = null;
+
+  for (const [groupKey, groupLabel] of pickerGroups()) {
+    const matches = [];
+    for (let i = 0; i < BODY.length; i++) {
+      const body = BODY[i];
+      if (body.group !== groupKey || !bodyMatchesQuery(body, normalizedQuery)) continue;
+      matches.push([i, body]);
+    }
+    if (!matches.length) continue;
+
+    const heading = document.createElement('div');
+    heading.className = 'pg';
+    heading.textContent = groupLabel;
+    list.appendChild(heading);
+
+    for (const [index, body] of matches) {
+      const button = createPickerButton(body, index);
+      if (!firstPickButton) firstPickButton = button;
+      list.appendChild(button);
+    }
+  }
+}
+
+/** Rebuild the astronomical-event bookmark list. */
+function buildEvents() {
+  const list = $('evl');
+  list.replaceChildren();
+
+  for (const event of EVENTS) {
+    const [, englishTitle, italianTitle, isoDate, targetId] = event;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pi';
+    button.innerHTML = `<span>${lang === 'it' ? italianTitle : englishTitle}</span><small>${isoDate.slice(0, 10)}</small>`;
+    button.onclick = () => {
+      clock.simDays = timestampToSimulationDay(Date.parse(isoDate));
+      setSpeed(REALTIME_INDEX);
+      const targetIndex = BODY.findIndex((body) => body.id === targetId);
+      openPopover(null);
+      if (targetIndex >= 0) startTravel(targetIndex);
+    };
+    list.appendChild(button);
+  }
+}

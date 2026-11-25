@@ -1,0 +1,63 @@
+// ============================================================================
+// dom.js — the DOM shell and the boot/error UI.
+// No simulation logic lives here: only element lookup, the loading progress
+// bar, and the fatal-error presentation used before the renderer exists.
+// ============================================================================
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('c');
+const mapCanvas = $('map');
+const mapContext = mapCanvas.getContext('2d');
+const info = $('i');
+const bodyElement = document.body;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+$('s').textContent = T('loadingWake');
+$('lk').textContent = T('engine');
+$('brand').textContent = T('brand');
+
+/**
+ * Advance the boot progress bar and optionally await its animation.
+ * Headless screenshots and reduced-motion users skip the animation entirely.
+ */
+const setLoadingProgress = (message, target, durationMs) => {
+  if (!deviceDead) $('s').textContent = message;
+
+  const bar = $('b');
+  bar.setAttribute('aria-valuenow', String(Math.round(target * 100)));
+  if (headlessMode || reducedMotion) {
+    bar.style.transform = `scaleX(${target})`;
+    loadProgress = target;
+    return Promise.resolve();
+  }
+
+  const duration = Math.min(durationMs, 240);
+  const animation = bar.animate(
+    { transform: [`scaleX(${loadProgress})`, `scaleX(${target})`] },
+    { duration, fill: 'forwards', easing: 'cubic-bezier(.3,.5,.5,1)' },
+  );
+  loadProgress = target;
+  return Promise.race([
+    animation.finished.catch(() => 0),
+    new Promise((resolve) => setTimeout(resolve, document.hidden ? 0 : duration + 80)),
+  ]);
+};
+
+/** Show a fatal startup error and make every interactive panel inert. */
+function showFatalError(message) {
+  bodyElement.className = 'e';
+  for (const id of ['u', 'lab', 'hud', 'tip', 'map', 'pick', 'evp', 'card', 'touch']) {
+    $(id).inert = true;
+  }
+  $('l').inert = true;
+  $('w').textContent = message;
+  $('w').className = 'on';
+}
+
+/** Abort boot when WebGPU is unavailable; the wrapper reports the message. */
+function failWithoutWebGpu(message) {
+  showFatalError(message);
+  const error = new Error('webgpu unavailable');
+  error.handled = true;
+  throw error;
+}

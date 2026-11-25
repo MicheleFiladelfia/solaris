@@ -1,0 +1,95 @@
+// ============================================================================
+// app-state.js — mutable state shared by the camera, renderer, and UI.
+// Keeping it in one place makes the frame loop's inputs and outputs explicit;
+// nothing here talks to the DOM or the GPU by itself.
+// ============================================================================
+
+/** Camera pose/velocity. Rotation is yaw/pitch; the basis vectors are derived. */
+const camera = {
+  x: 0, y: 0, z: 0,
+  yaw: 0, pitch: 0,
+  forwardX: 0, forwardY: 0, forwardZ: 0,
+  rightX: 0, rightY: 0, rightZ: 0,
+  upX: 0, upY: 0, upZ: 0,
+  velocityX: 0, velocityY: 0, velocityZ: 0,
+};
+
+/** Simulation day (J2000-relative), animation seconds, and HUD refresh timer. */
+const clock = { simDays: 0, animSeconds: 0, hudSeconds: 0 };
+
+/** Digital movement inputs, shared by keyboard and touch pad. */
+const movement = { forward: 0, backward: 0, left: 0, right: 0, up: 0, down: 0, warp: 0 };
+
+/** Raw and smoothed look deltas (pointer movement is integrated across frames). */
+const look = { pendingX: 0, pendingY: 0, accumulatorX: 0, accumulatorY: 0, smoothedX: 0, smoothedY: 0 };
+
+// ---------------------------------------------------------------------------
+// Navigation and view flags
+// ---------------------------------------------------------------------------
+let focus = 6;              // index into BODY
+let travel = null;          // active camera fly-to, or null
+let cinematicOrbitTime = 0; // 0 = off; otherwise phase of the orbit camera
+let menuOpen = true;
+let hud = false;
+let labels = true;
+let orbits = true;
+let minimapVisible = !headlessMode;
+let infoVisible = false;
+let photoMode = false;
+let activePopover = null;   // 'pick' | 'evp' | null
+
+// ---------------------------------------------------------------------------
+// Application lifecycle
+// ---------------------------------------------------------------------------
+let loadProgress = 0;
+let deviceDead = false;
+let experienceBegun = false;
+
+// ---------------------------------------------------------------------------
+// Follow-body bookkeeping. When the focused body moves, the whole camera is
+// translated by the same delta so close-range navigation feels stable.
+// ---------------------------------------------------------------------------
+let lastFocusIndex = -1;
+let worldNeedsUpdate = true;
+let lastSimulatedDay = NaN;
+const lastFocusPosition = new Float64Array(3);
+
+// ---------------------------------------------------------------------------
+// Field of view
+// ---------------------------------------------------------------------------
+let fovDegrees = 50;
+let tanHalfFov = tan(0.5 * 50 * DEG);
+const NEAR = 0.01;
+
+// ---------------------------------------------------------------------------
+// Time controls. The palette is ordered from 200 days/s backwards to 200
+// days/s forwards, with zero in the middle.
+// ---------------------------------------------------------------------------
+const SPEEDS = [
+  -200, -40, -7, -1.5, -0.5, -0.1, -1 / 24, -1 / 1440, -1 / 86400,
+  0,
+  1 / 86400, 1 / 1440, 1 / 48, 1 / 24, 0.1, 0.5, 1.5, 7, 40, 200,
+];
+const SPEED_LABELS = [
+  '-200 d / s', '-40 d / s', '-1 wk / s', '-1.5 d / s', '-12 h / s',
+  '-2.4 h / s', '-1 h / s', '-1 min / s', '-1 s / s', 'paused',
+  'real time', '1 min / s', '30 min / s', '1 h / s', '2.4 h / s',
+  '12 h / s', '1.5 d / s', '1 wk / s', '40 d / s', '200 d / s',
+];
+const PAUSE_INDEX = SPEEDS.indexOf(0);
+const REALTIME_INDEX = SPEEDS.indexOf(1 / 86400);
+let speedIndex = REALTIME_INDEX;
+let simulationSpeed = 0;
+let resumeSpeedIndex = REALTIME_INDEX;
+
+/** Select a time speed; pausing remembers the last non-paused speed. */
+function setSpeed(index) {
+  speedIndex = clamp(index, 0, SPEEDS.length - 1);
+  if (speedIndex !== PAUSE_INDEX) resumeSpeedIndex = speedIndex;
+}
+
+// ---------------------------------------------------------------------------
+// Exposure (auto-adapted each frame)
+// ---------------------------------------------------------------------------
+let exposure = 1;
+let exposureTarget = 1;

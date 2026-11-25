@@ -1,0 +1,197 @@
+// Regression tests for the pure math, ephemeris, and procedural-distribution
+// layer. The browser bundle is a single script, so the test evaluates the pure
+// source files in a VM and exercises the same functions the renderer uses.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const src = path.resolve(here, '../src');
+const pureSources = [
+  'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js',
+  'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
+];
+const code = [
+  ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
+  `globalThis.__m = { PLANETS, MOONS, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, formatDate, formatTime, solveKepler, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG };`,
+].join('\n');
+// shots.js installs its headless API on `window`; the tests only need the pose table.
+const context = vm.createContext({ console, window: {} });
+vm.runInContext(code, context);
+const m = context.__m;
+
+const w2b = (M, v) => [
+  M[0] * v[0] + M[3] * v[1] + M[6] * v[2],
+  M[1] * v[0] + M[4] * v[1] + M[7] * v[2],
+  M[2] * v[0] + M[5] * v[1] + M[8] * v[2],
+];
+
+test('Earth sub-solar longitude is Greenwich-centred at 2026-01-04 12:00 UTC', () => {
+  const days = (Date.parse('2026-01-04T12:00:00Z') - m.EPOCH) / 864e5;
+  const out = new Float64Array(3);
+  m.heliocentricPosition(m.PLANETS[2].el, days / 36525, out);
+  const mat = m.bodyRotationMatrix(m.iauPoleToEcliptic(0, 90), m.earthRotationAngle(days), new Float64Array(9));
+  const local = w2b(mat, [-out[0], -out[1], -out[2]]);
+  const lon = Math.atan2(local[1], local[0]) * 180 / Math.PI;
+  // Equation of time at this instant is under a degree; the old 180-degree
+  // offset gave about -179 degrees here.
+  assert.ok(Math.abs(lon - 0.85) < 1.0, `sub-solar longitude ${lon.toFixed(2)} deg`);
+});
+
+test('Kepler solver converges for a Halley-like eccentricity', () => {
+  const e = 0.967;
+  const [E] = m.solveKepler(0.1, e);
+  const M = ((0.1 + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  assert.ok(Math.abs(E - e * Math.sin(E) - M) < 1e-9);
+});
+
+test('Earth J2000 heliocentric distance is about one AU', () => {
+  const out = new Float64Array(3);
+  const r = m.heliocentricPosition(m.PLANETS[2].el, 0, out);
+  assert.ok(r > 0.98 && r < 1.02, `r=${r}`);
+});
+
+// Geocentric lunar geometry, evaluated the same way world.js does it.
+const GEO = (() => {
+  const au = 149597870.7;
+  return (iso) => {
+    const days = (Date.parse(iso) - m.EPOCH) / 864e5;
+    const T = days / 36525;
+    const E = new Float64Array(3);
+    m.heliocentricPosition(m.PLANETS[2].el, T, E);
+    const mo = m.MOONS.find((x) => x.id === 'moon');
+    const [, nu] = m.solveKepler(mo.phase + 2 * Math.PI * days / mo.P, mo.e);
+    const r = mo.a / au * (1 - mo.e * mo.e) / (1 + mo.e * Math.cos(nu));
+    const node = (mo.node + mo.nodeRate * days) * Math.PI / 180;
+    const w = (mo.w + mo.wRate * days) * Math.PI / 180;
+    const M = m.orbitRotationMatrix([0, 0, 1], mo.inc * Math.PI / 180, node, new Float64Array(9));
+    const u = nu + w, x = r * Math.cos(u), y = r * Math.sin(u);
+    const g = [M[0] * x + M[1] * y, M[3] * x + M[4] * y, M[6] * x + M[7] * y];
+    const gs = [-E[0], -E[1], -E[2]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const gl = Math.hypot(...g), sl = Math.hypot(...gs);
+    return {
+      elongDeg: Math.acos(Math.max(-1, Math.min(1, dot(g, gs) / gl / sl))) * 180 / Math.PI,
+      latDeg: Math.asin(g[2] / gl) * 180 / Math.PI,
+      distKm: gl * au,
+    };
+  };
+})();
+
+test('Moon is new at the 2026 solar eclipse and full at the 2026 lunar eclipse', () => {
+  const solar = GEO('2026-08-12T17:47:00Z');
+  assert.ok(solar.elongDeg < 6, `solar elongation ${solar.elongDeg.toFixed(2)} deg`);
+  assert.ok(Math.abs(solar.latDeg) < 1.6, `solar latitude ${solar.latDeg.toFixed(2)} deg`);
+  const lunar = GEO('2026-03-03T11:33:00Z');
+  assert.ok(lunar.elongDeg > 174, `lunar elongation ${lunar.elongDeg.toFixed(2)} deg`);
+  assert.ok(Math.abs(lunar.latDeg) < 1.6, `lunar latitude ${lunar.latDeg.toFixed(2)} deg`);
+});
+
+test('Moon distance stays in the real perigee/apogee band', () => {
+  for (const iso of ['2026-01-04T12:00:00Z', '2026-08-12T17:47:00Z', '2026-03-03T11:33:00Z']) {
+    const { distKm } = GEO(iso);
+    assert.ok(distKm > 350000 && distKm < 410000, `${iso}: ${distKm.toFixed(0)} km`);
+  }
+});
+
+test('Galilean moons keep the Laplace resonance (L1 - 3L2 + 2L3 = 180 deg)', () => {
+  const ids = ['io', 'europa', 'ganymede'];
+  const days = 5000;
+  const L = ids.map((id) => {
+    const x = m.MOONS.find((y) => y.id === id);
+    const [, nu] = m.solveKepler(x.phase + 2 * Math.PI * days / x.P, x.e);
+    return x.node * Math.PI / 180 + nu;
+  });
+  let res = (L[0] - 3 * L[1] + 2 * L[2]) * 180 / Math.PI;
+  res = ((res + 180) % 360 + 360) % 360 - 180;
+  assert.ok(Math.abs(Math.abs(res) - 180) < 5, `resonance residual ${res.toFixed(2)} deg`);
+});
+
+test('time jumps are clamped to the supported UI range and never throw', () => {
+  assert.equal(m.clampSimulationDays(NaN), 0);
+  assert.equal(m.clampSimulationDays(1e9), m.SIM_MAX);
+  assert.equal(m.clampSimulationDays(-1e9), m.SIM_MIN);
+  assert.equal(m.formatDate(1e9), '—');
+  assert.equal(m.formatTime(1e9), '—');
+  assert.match(m.formatDate(0), /^2000-01-01$/);
+});
+
+test('vis-viva orbital speed and light-time formatting match physical values', () => {
+  const vEarth = m.orbitalSpeedKmS(1.0, 1.0);
+  assert.ok(Math.abs(vEarth - 29.78) < 0.05, `vEarth=${vEarth}`);
+  const vHalleyPeri = m.orbitalSpeedKmS(0.586, 17.834);
+  assert.ok(vHalleyPeri > 53 && vHalleyPeri < 56, `vHalleyPeri=${vHalleyPeri}`);
+  assert.equal(m.orbitalSpeedKmS(0, 1), 0);
+  assert.equal(m.formatLightTime(0), '0s');
+  assert.equal(m.formatLightTime(1.0), '8m 19s');
+  assert.equal(m.formatLightTime(9.54), '1h 19m');
+});
+
+test('Moon aligns for the 2027 century total solar eclipse bookmark', () => {
+  const solar27 = GEO('2027-08-02T10:07:00Z');
+  assert.ok(solar27.elongDeg < 6, `2027 solar elongation ${solar27.elongDeg.toFixed(2)} deg`);
+  assert.ok(Math.abs(solar27.latDeg) < 1.6, `2027 solar latitude ${solar27.latDeg.toFixed(2)} deg`);
+});
+
+test('heliocentric orbit paths are closed and sample every catalogue body', () => {
+  const paths = m.buildHeliocentricOrbitPaths();
+  const bodyCount = 17; // 9 planets (incl. Pluto) + 5 dwarfs/comet + 3 asteroids
+  assert.equal(paths.length, bodyCount * m.ORBIT_N * 4);
+
+  for (let body = 0; body < bodyCount; body++) {
+    const first = body * m.ORBIT_N * 4;
+    const last = first + m.ORBIT_SEG * 4;
+    assert.equal(paths[last], paths[first]);
+    assert.equal(paths[last + 1], paths[first + 1]);
+    assert.equal(paths[last + 2], paths[first + 2]);
+  }
+});
+
+test('belt generation is deterministic and keeps the requested instance count', () => {
+  const a = m.buildBelt(120, 2.06, 3.34, 11 * m.DEG, 3, 30);
+  const b = m.buildBelt(120, 2.06, 3.34, 11 * m.DEG, 3, 30);
+  assert.equal(a.length, 150 * 8);
+  assert.deepEqual(Array.from(a), Array.from(b));
+});
+
+test('star generation is deterministic and respects the count', () => {
+  const a = m.buildStars(500, 47);
+  const b = m.buildStars(500, 47);
+  assert.equal(a.length, 500 * 8);
+  assert.deepEqual(Array.from(a), Array.from(b));
+});
+
+test('ring particles stay inside the ring regions and avoid Saturn gaps', () => {
+  const particles = m.buildRingParticles(2000, 0, 31);
+  assert.equal(particles.length, 2000 * 8);
+  for (let i = 0; i < 2000; i++) {
+    const radius = particles[i * 8];
+    assert.ok(radius >= 1.108 && radius <= 2.330, `radius ${radius}`);
+    assert.ok(Math.abs(radius - 2.2145) >= 0.0028, `Encke gap ${radius}`);
+    assert.ok(Math.abs(radius - 2.2655) >= 0.0009, `Keeler gap ${radius}`);
+    assert.ok(Math.abs(radius - 1.4565) >= 0.0022, `Maxwell gap ${radius}`);
+    assert.ok(Math.abs(radius - 1.2870) >= 0.0030, `Colombo gap ${radius}`);
+  }
+});
+
+test('Saturn ring optics are physical, not a normalised density', () => {
+  const saturn = m.PLANETS.find((planet) => planet.id === 'saturn');
+  const [inner, outer, opacity, period] = saturn.ring;
+  // ringDensity() returns a true optical depth for Saturn, so the per-body
+  // multiplier must be one; the fourth slot is the particle period at 1 Rp.
+  assert.equal(opacity, 1);
+  assert.ok(inner > 1 && inner < 1.2, `inner edge ${inner}`);
+  assert.ok(outer > 2.3 && outer < 2.4, `outer edge ${outer}`);
+  assert.ok(period > 0.1 && period < 0.25, `particle period ${period}`);
+});
+
+test('verification poses stay inside the supported clock range', () => {
+  for (const pose of Object.values(m.SHOT_POSES)) {
+    const day = pose[4];
+    if (day === undefined) continue;
+    assert.ok(day >= m.SIM_MIN && day <= m.SIM_MAX, `${pose[0]} day ${day}`);
+  }
+});

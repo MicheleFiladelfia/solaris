@@ -1,0 +1,180 @@
+// ============================================================================
+// scene-uniforms.js — per-frame uniform block, exposure, and sun visibility.
+// Camera-relative body/marker/caster records are prepared in scene-instances.js;
+// this module turns them into the shared uniform payload and moon-orbit upload.
+// ============================================================================
+
+/** Sun–body–camera phase angle, in degrees. */
+function bodyPhaseAngle() {
+  const body = BODY[focus];
+  const dx = camera.x - body.pos[0];
+  const dy = camera.y - body.pos[1];
+  const dz = camera.z - body.pos[2];
+  const cameraDistance = hypot(dx, dy, dz) || 1;
+  const sunDistance = hypot(body.pos[0], body.pos[1], body.pos[2]) || 1;
+  const cosine = (dx * -body.pos[0] + dy * -body.pos[1] + dz * -body.pos[2]) / (cameraDistance * sunDistance);
+  return acos(clamp(cosine, -1, 1)) / DEG;
+}
+
+/**
+ * Exposure follows the focused body's incident irradiance only. It must never
+ * depend on whether the Sun is inside the frame: that used to stop the whole
+ * scene down whenever the Sun entered the view.
+ */
+function computeExposureTarget() {
+  const body = BODY[focus];
+  const sunDistance = max(hypot(camera.x, camera.y, camera.z), BODY[0].R);
+  const sunAngularRadius = atan(BODY[0].R / sunDistance);
+
+  if (body.kind === 0) return sunAngularRadius > 0.05 ? 0.115 : 1.2;
+
+  let value = clamp(1.12 / pow(max(body.flux, 0.02), 0.96), 0.1, 40);
+  const phase = bodyPhaseAngle();
+  // Dark-side eye adaptation: gently boost exposure when viewing the night side.
+  if (phase > 115) value *= mix(1.0, 1.42, smoothstep(115, 168, phase));
+  return clamp(value, 0.1, 50);
+}
+
+/**
+ * Where the Sun lands on screen, and how much of it is visible after
+ * analytic occlusion by nearer bodies. Sets sunScreenU/V and sunVisible.
+ */
+function computeSunScreenVisibility(sunDistance, tanX) {
+  sunScreenU = -9;
+  sunScreenV = -9;
+  sunVisible = 0;
+  if (sunDistance <= BODY[0].R * 1.05) return;
+
+  const toSunX = -camera.x;
+  const toSunY = -camera.y;
+  const toSunZ = -camera.z;
+  const forwardDistance = toSunX * camera.forwardX + toSunY * camera.forwardY + toSunZ * camera.forwardZ;
+  if (forwardDistance <= 0) return;
+
+  const screenX = (toSunX * camera.rightX + toSunY * camera.rightY + toSunZ * camera.rightZ)
+    / (forwardDistance * tanX);
+  const screenY = (toSunX * camera.upX + toSunY * camera.upY + toSunZ * camera.upZ)
+    / (forwardDistance * tanHalfFov);
+  sunScreenU = screenX * 0.5 + 0.5;
+  sunScreenV = 1 - (screenY * 0.5 + 0.5);
+
+  let visibility = clamp(1.25 - max(abs(screenX), abs(screenY)) * 0.85, 0, 1);
+  if (visibility <= 0) {
+    sunVisible = 0;
+    return;
+  }
+
+  const sunDirX = toSunX / sunDistance;
+  const sunDirY = toSunY / sunDistance;
+  const sunDirZ = toSunZ / sunDistance;
+  const sunAngularRadius = asin(clamp(BODY[0].R / sunDistance, 0, 1));
+
+  for (let i = 1; i < BODY.length; i++) {
+    if (BODY[i].probe || bodyDistances[i] >= sunDistance) continue;
+    const body = BODY[i];
+    const bx = body.pos[0] - camera.x;
+    const by = body.pos[1] - camera.y;
+    const bz = body.pos[2] - camera.z;
+    const separation = acos(clamp(
+      (bx * sunDirX + by * sunDirY + bz * sunDirZ) / max(bodyDistances[i], 1e-6),
+      -1, 1,
+    ));
+    const bodyAngularRadius = asin(clamp(body.R / max(bodyDistances[i], body.R), 0, 1));
+
+    if (separation < bodyAngularRadius - sunAngularRadius * 0.3) {
+      visibility = 0;
+      break;
+    }
+    if (separation < bodyAngularRadius + sunAngularRadius) {
+      visibility *= clamp(
+        (separation - (bodyAngularRadius - sunAngularRadius * 0.3)) / max(sunAngularRadius * 1.3, 1e-5),
+        0, 1,
+      );
+    }
+  }
+
+  sunVisible = visibility;
+}
+
+/** Rebuild the local moon-orbit geometry for the focused planet. */
+function updateMoonOrbitGeometry() {
+  const focused = BODY[focus];
+  const moonParent = focused.el ? focus : focused.parent > 0 ? focused.parent : -1;
+  visibleMoonOrbitCount = (orbits && !isDebugPassEnabled('noorbit') && moonParent > 0)
+    ? buildMoonOrbitPaths(moonParent, moonOrbitData)
+    : 0;
+
+  if (visibleMoonOrbitCount) {
+    gpuQueue.writeBuffer(moonOrbitBuffer, 0, moonOrbitData, 0, visibleMoonOrbitCount * MOON_N * 4);
+  }
+}
+
+/** Prepare the scene, write the uniform block, and upload every instance array. */
+function updateFrameUniforms() {
+  const camX = camera.x;
+  const camY = camera.y;
+  const camZ = camera.z;
+  const aspect = renderWidth / renderHeight;
+  const tanX = tanHalfFov * aspect;
+
+  fillSceneBuffers();
+
+  const sunDistance = hypot(camX, camY, camZ);
+  const uniforms = uniformFloats;
+
+  uniforms[0] = 0;
+  uniforms[1] = 0;
+  uniforms[2] = 0;
+  uniforms[3] = clock.animSeconds;
+  uniforms[4] = camera.forwardX;
+  uniforms[5] = camera.forwardY;
+  uniforms[6] = camera.forwardZ;
+  uniforms[7] = tanHalfFov;
+  uniforms[8] = camera.rightX;
+  uniforms[9] = camera.rightY;
+  uniforms[10] = camera.rightZ;
+  uniforms[11] = tanX;
+  uniforms[12] = camera.upX;
+  uniforms[13] = camera.upY;
+  uniforms[14] = camera.upZ;
+  uniforms[15] = NEAR;
+  uniforms[16] = -camX;
+  uniforms[17] = -camY;
+  uniforms[18] = -camZ;
+  uniforms[19] = atan(BODY[0].R / max(sunDistance, BODY[0].R));
+  uniforms[20] = 1.0;
+  uniforms[21] = 0.955;
+  uniforms[22] = 0.90;
+  uniforms[23] = BODY[0].R;
+  uniforms[24] = renderWidth;
+  uniforms[25] = renderHeight;
+  uniforms[26] = 1 / renderWidth;
+  uniforms[27] = 1 / renderHeight;
+  uniforms[28] = clock.simDays;
+  uniforms[29] = OCT;
+  uniforms[30] = 0;
+  uniforms[31] = qualityLevel > 1 ? 4 : 8;
+
+  computeSunScreenVisibility(sunDistance, tanX);
+
+  const sunGlare = sunVisible * atan(BODY[0].R / max(sunDistance, BODY[0].R));
+  uniforms[32] = drawCounts.caster;
+  uniforms[33] = (1.15 / max(exposure, 0.08)) * clamp(1 - sunGlare * 1.6, 0.35, 1);
+  uniforms[34] = exposure;
+  uniforms[35] = 0;
+  uniforms[36] = sunScreenU;
+  uniforms[37] = sunScreenV;
+  uniforms[38] = sunVisible;
+  uniforms[39] = trueScale ? 1 : 0;
+  uniforms[40] = camX;
+  uniforms[41] = camY;
+  uniforms[42] = camZ;
+  uniforms[43] = 0;
+
+  gpuQueue.writeBuffer(uniformBuffer, 0, uniforms);
+  gpuQueue.writeBuffer(bodyBuffer, 0, bodyFloats);
+  gpuQueue.writeBuffer(casterBuffer, 0, casterFloats);
+  gpuQueue.writeBuffer(markerBuffer, 0, markerFloats);
+
+  updateMoonOrbitGeometry();
+}

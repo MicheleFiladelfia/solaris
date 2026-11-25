@@ -1,0 +1,228 @@
+// ============================================================================
+// scene-instances.js — CPU world state -> per-frame instance records.
+// Builds nearest-first draw order, camera-relative body records, ring-particle
+// uniforms, markers, and shadow casters. Pure CPU/GPU upload, no draw calls.
+// ============================================================================
+
+const drawOrder = new Int32Array(MAX_BODIES);
+const glowIndices = new Int32Array(MAX_BODIES);
+const ringIndices = new Int32Array(MAX_BODIES);
+const casterIndices = new Int32Array(MAX_BODIES);
+const bodySlot = new Int32Array(MAX_BODIES);
+const bodyDistances = new Float64Array(MAX_BODIES);
+const ringParticleParams = new Float32Array(4);
+
+const drawCounts = { opaque: 0, glow: 0, ring: 0, caster: 0, marker: 0 };
+let visibleMoonOrbitCount = 0;
+
+// Sun position in screen space, consumed by the lens-flare / glare shader.
+let sunScreenU = -9;
+let sunScreenV = -9;
+let sunVisible = 0;
+
+/**
+ * Write one 32-float body record.
+ * Positions are already camera-relative: that is what keeps close-range
+ * intersection in float32 without quantisation jitter.
+ */
+function writeBodyRecord(offset, body, parentSlot = -1, originX = 0, originY = 0, originZ = 0) {
+  const data = bodyFloats;
+  const matrix = body.mat;
+  const triaxial = body.kind === 28 || body.kind === 29;
+  const radiusX = triaxial ? body.R * 1.18 : body.R;
+  const radiusY = triaxial ? body.R * 0.96 : body.R;
+
+  data[offset] = body.pos[0] - originX;
+  data[offset + 1] = body.pos[1] - originY;
+  data[offset + 2] = body.pos[2] - originZ;
+  data[offset + 3] = max(radiusX, body.R);
+  data[offset + 4] = radiusX;
+  data[offset + 5] = radiusY;
+  data[offset + 6] = body.pol;
+  data[offset + 7] = body.kind;
+
+  data[offset + 8] = matrix[0];
+  data[offset + 9] = matrix[1];
+  data[offset + 10] = matrix[2];
+  data[offset + 11] = body.seed;
+  data[offset + 12] = matrix[3];
+  data[offset + 13] = matrix[4];
+  data[offset + 14] = matrix[5];
+  data[offset + 15] = parentSlot;
+  data[offset + 16] = matrix[6];
+  data[offset + 17] = matrix[7];
+  data[offset + 18] = matrix[8];
+  data[offset + 19] = body.phase;
+
+  data[offset + 20] = body.atmo ? body.atmo[0] : -1;
+  data[offset + 21] = body.ring ? body.ring[0] : 0;
+  data[offset + 22] = body.ring ? body.ring[1] : 0;
+  data[offset + 23] = body.ring ? body.ring[2] : 0;
+
+  const tint = body.tint;
+  data[offset + 24] = tint[0];
+  data[offset + 25] = tint[1];
+  data[offset + 26] = tint[2];
+  data[offset + 27] = body.id === 'saturn' ? 0 : body.id === 'uranus' ? 1 : body.id === 'jupiter' ? 3 : 2;
+  data[offset + 28] = body.flux;
+  data[offset + 29] = body.atmo ? body.atmo[1] : 0;
+  data[offset + 30] = body.plume != null ? body.plume : 1;
+  data[offset + 31] = body.seed * 13.7 + 3.0;
+}
+
+/** Insertion sort of body indices by camera distance (nearest first). */
+function sortBodiesByDistance(camX, camY, camZ) {
+  for (let i = 0; i < BODY.length; i++) {
+    const body = BODY[i];
+    bodyDistances[i] = hypot(body.pos[0] - camX, body.pos[1] - camY, body.pos[2] - camZ);
+    drawOrder[i] = i;
+  }
+
+  for (let i = 1; i < BODY.length; i++) {
+    const index = drawOrder[i];
+    const distance = bodyDistances[index];
+    let j = i - 1;
+    while (j >= 0 && bodyDistances[drawOrder[j]] > distance) {
+      drawOrder[j + 1] = drawOrder[j];
+      j--;
+    }
+    drawOrder[j + 1] = index;
+  }
+}
+
+/** Opaque body records, nearest-first. Probes are drawn as markers instead. */
+function uploadOpaqueBodies(camX, camY, camZ) {
+  bodySlot.fill(-1);
+  let count = 0;
+  for (let k = 0; k < BODY.length; k++) {
+    const bodyIndex = drawOrder[k];
+    const body = BODY[bodyIndex];
+    if (body.probe) continue;
+    bodySlot[bodyIndex] = count;
+    writeBodyRecord(count * 32, body, -1, camX, camY, camZ);
+    count++;
+  }
+
+  // Parent slots are resolved after all opaque bodies have a slot.
+  for (let bodyIndex = 1; bodyIndex < BODY.length; bodyIndex++) {
+    const slot = bodySlot[bodyIndex];
+    const parent = BODY[bodyIndex].parent;
+    if (slot >= 0 && parent > 0 && bodySlot[parent] >= 0) {
+      bodyFloats[slot * 32 + 15] = bodySlot[parent];
+    }
+  }
+
+  return count;
+}
+
+/** Each ring group receives its body slot, particle count, and period. */
+function uploadRingParticleUniforms() {
+  for (const group of ringGroups) {
+    ringParticleParams[0] = bodySlot[group.bodyIndex];
+    ringParticleParams[1] = 0;
+    ringParticleParams[2] = group.count;
+    ringParticleParams[3] = group.period;
+    gpuQueue.writeBuffer(group.paramsBuffer, 0, ringParticleParams);
+  }
+}
+
+/** Glow and ring passes are drawn far-to-near so additive blending is stable. */
+function collectGlowAndRingBodies() {
+  let glowCount = 0;
+  let ringCount = 0;
+
+  for (let k = BODY.length - 1; k >= 0; k--) {
+    const body = BODY[drawOrder[k]];
+    if (!body.probe && (body.kind === 0 || body.atmo || body.comet)) {
+      glowIndices[glowCount++] = drawOrder[k];
+    }
+  }
+
+  for (let k = BODY.length - 1; k >= 0; k--) {
+    const body = BODY[drawOrder[k]];
+    if (!body.probe && body.ring) ringIndices[ringCount++] = drawOrder[k];
+  }
+
+  return { glowCount, ringCount };
+}
+
+function markerColorFor(body) {
+  if (body.probe) return [0.38, 0.90, 1.0];
+  if (body.comet) return [0.65, 0.88, 1.0];
+  if (body.kind >= 6 && body.kind <= 9) return [1.0, 0.86, 0.62];
+  if (body.kind === 3) return [0.55, 0.78, 1.0];
+  return [0.86, 0.84, 0.80];
+}
+
+/** Screen-space splats for sub-pixel worlds and tracked spacecraft. */
+function uploadMarkers() {
+  let count = 0;
+  for (let i = 0; i < BODY.length && count < MAX_MARKERS; i++) {
+    const body = BODY[i];
+    if (body.kind === 0) continue;
+
+    const angularRadius = body.R / max(bodyDistances[i], 1e-6);
+    if (!body.probe && angularRadius > 0.008) continue;
+
+    const color = markerColorFor(body);
+    const isFocused = i === focus;
+    const offset = count * 8;
+
+    markerFloats[offset] = body.pos[0];
+    markerFloats[offset + 1] = body.pos[1];
+    markerFloats[offset + 2] = body.pos[2];
+    markerFloats[offset + 3] = isFocused ? 3.2 : body.probe ? 2.6 : 2.0;
+    markerFloats[offset + 4] = color[0];
+    markerFloats[offset + 5] = color[1];
+    markerFloats[offset + 6] = color[2];
+    markerFloats[offset + 7] = isFocused ? 0.98 : body.probe ? 0.85 : 0.55;
+    count++;
+  }
+  drawCounts.marker = count;
+}
+
+/** The nearest large bodies that can cast shadows on rings/atmospheres. */
+function uploadShadowCasters(camX, camY, camZ) {
+  let count = 0;
+  for (let k = 0; k < BODY.length && count < MAX_SHADOW_CASTERS; k++) {
+    const body = BODY[drawOrder[k]];
+    if (body.probe || body.R < 30 * KM_TO_EARTH_RADII || body.kind === 0) continue;
+    casterIndices[count++] = drawOrder[k];
+  }
+
+  for (let k = 0; k < count; k++) {
+    const body = BODY[casterIndices[k]];
+    casterFloats[k * 4] = body.pos[0] - camX;
+    casterFloats[k * 4 + 1] = body.pos[1] - camY;
+    casterFloats[k * 4 + 2] = body.pos[2] - camZ;
+    casterFloats[k * 4 + 3] = body.R;
+  }
+
+  drawCounts.caster = count;
+}
+
+/** Build all per-frame instance arrays and their draw counts. */
+function fillSceneBuffers() {
+  const camX = camera.x;
+  const camY = camera.y;
+  const camZ = camera.z;
+
+  sortBodiesByDistance(camX, camY, camZ);
+  const opaqueCount = uploadOpaqueBodies(camX, camY, camZ);
+  uploadRingParticleUniforms();
+
+  const { glowCount, ringCount } = collectGlowAndRingBodies();
+  for (let k = 0; k < glowCount; k++) {
+    writeBodyRecord((opaqueCount + k) * 32, BODY[glowIndices[k]], -1, camX, camY, camZ);
+  }
+  for (let k = 0; k < ringCount; k++) {
+    writeBodyRecord((opaqueCount + glowCount + k) * 32, BODY[ringIndices[k]], -1, camX, camY, camZ);
+  }
+
+  drawCounts.opaque = opaqueCount;
+  drawCounts.glow = glowCount;
+  drawCounts.ring = ringCount;
+
+  uploadMarkers();
+  uploadShadowCasters(camX, camY, camZ);
+}

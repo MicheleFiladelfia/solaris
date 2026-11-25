@@ -1,0 +1,219 @@
+// ============================================================================
+// hud.js — telemetry bar, scientific info card, and static localization.
+// Formatting and DOM updates only; all displayed state comes from app-state.
+// ============================================================================
+
+let lastCardBodyIndex = -1;
+let lastCardLanguage = '';
+
+/** Set the pressed state + class of a toolbar toggle button. */
+function setToggleState(id, active) {
+  const element = $(id);
+  element.className = active ? 'tb on' : 'tb';
+  element.setAttribute('aria-pressed', String(!!active));
+}
+
+function formatDistance(earthRadii) {
+  const kilometers = earthRadii * EARTH_RADIUS_KM;
+  if (kilometers > 1.5e7) return (kilometers / AU_KM).toFixed(2) + ' AU';
+  if (kilometers > 1e4) return round(kilometers).toLocaleString('en-US') + ' km';
+  return kilometers.toFixed(0) + ' km';
+}
+
+function formatVelocity(earthRadiiPerSecond) {
+  const kilometersPerSecond = earthRadiiPerSecond * EARTH_RADIUS_KM;
+  if (kilometersPerSecond > 6e4) return (kilometersPerSecond / SPEED_OF_LIGHT_KMS).toFixed(2) + ' c';
+  return kilometersPerSecond.toFixed(kilometersPerSecond > 100 ? 0 : 1) + ' km/s';
+}
+
+/** Orbital speed for the info card: heliocentric vis-viva or moon circumference / period. */
+function orbitalSpeedLabel(body) {
+  if (body.probe) return '—';
+  if (body.el) return `${orbitalSpeedKmS(body.rAU, body.el[0]).toFixed(1)} km/s`;
+  if (body.orbit) return `${(TAU * (body.orbit.a * EARTH_RADIUS_KM) / (abs(body.orbit.P) * SECONDS_PER_DAY)).toFixed(2)} km/s`;
+  return '—';
+}
+
+function relativeRadiusLabel(body) {
+  if (body.probe) return '—';
+  return body.R >= 10 ? `${body.R.toFixed(1)}×` : `${body.R.toFixed(2)}×`;
+}
+
+function phaseLabel(phaseDegrees) {
+  const illuminatedPercent = round((1 + cos(phaseDegrees * DEG)) * 50);
+  return `${phaseDegrees.toFixed(1)}° (${illuminatedPercent}%)`;
+}
+
+/** Rebuild the parent/moon navigation row under the info card. */
+function renderMoonLinks(body) {
+  const container = $('cmoons');
+  const list = $('cmlist');
+  list.replaceChildren();
+
+  const moonIndices = [];
+  for (let i = 1; i < BODY.length; i++) {
+    if (BODY[i].parent === focus && focus !== 0) moonIndices.push(i);
+  }
+
+  if (moonIndices.length) {
+    $('cmlab').textContent = T('moons');
+    for (const moonIndex of moonIndices) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cmp';
+      button.textContent = BODY[moonIndex].name;
+      button.onclick = () => { ensureAudioStarted(); startTravel(moonIndex); };
+      list.appendChild(button);
+    }
+    container.className = 'cm on';
+    return;
+  }
+
+  if (body.parent > 0) {
+    $('cmlab').textContent = T('parent');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cmp';
+    button.textContent = `↑ ${BODY[body.parent].name}`;
+    button.onclick = () => { ensureAudioStarted(); startTravel(body.parent); };
+    list.appendChild(button);
+    container.className = 'cm on';
+    return;
+  }
+
+  container.className = 'cm';
+}
+
+function informationRows(body, phase, cameraDistance, cameraSpeed) {
+  const metadata = body.meta || ['World', '—', '—', '—', '—', '—'];
+  return [
+    [T('radius'), body.probe ? '—' : `${round(body.R * EARTH_RADIUS_KM).toLocaleString('en-US')} km`],
+    [T('relEarth'), relativeRadiusLabel(body)],
+    [T('mass'), metadata[1]],
+    [T('grav'), metadata[2]],
+    [T('temp'), metadata[3]],
+    [T('day'), metadata[4]],
+    [T('year'), metadata[5]],
+    [T('orbVel'), orbitalSpeedLabel(body)],
+    [T('sunDist'), body.kind === 0 ? '0 AU' : `${(body.rAU || 0).toFixed(2)} AU`],
+    [T('lightTime'), body.kind === 0 ? '0s' : formatLightTime(body.rAU)],
+    [T('dist'), formatDistance(cameraDistance)],
+    [T('phase'), phaseLabel(phase)],
+    [T('speed'), formatVelocity(cameraSpeed)],
+  ];
+}
+
+/** Update (or hide) the scientific info card for the focused body. */
+function updateInfoCard() {
+  const card = $('card');
+  const visible = infoVisible && !activePopover && !photoMode;
+  card.className = visible ? 'pop on' : 'pop';
+  card.inert = menuOpen || !visible;
+  if (!visible) return;
+
+  const body = BODY[focus];
+  const metadata = body.meta || ['World', '—', '—', '—', '—', '—'];
+  $('cn').textContent = body.name;
+  $('ct').textContent = (T('types') || {})[metadata[0]] || metadata[0];
+
+  const cameraDistance = max(
+    hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
+    0,
+  );
+  const cameraSpeed = hypot(camera.velocityX, camera.velocityY, camera.velocityZ);
+  const rows = informationRows(body, bodyPhaseAngle(), cameraDistance, cameraSpeed);
+  $('cg').innerHTML = rows.map(([key, value]) => `<div><label>${key}</label><span>${value}</span></div>`).join('');
+
+  if (lastCardBodyIndex === focus && lastCardLanguage === lang) return;
+  lastCardBodyIndex = focus;
+  lastCardLanguage = lang;
+  renderMoonLinks(body);
+}
+
+/** Apply the current language to every static label and tooltip. */
+function applyLanguage() {
+  document.documentElement.lang = lang;
+  document.title = T('title');
+  $('lk').textContent = T('engine');
+  $('brand').textContent = T('brand');
+  $('b').setAttribute('aria-label', T('loading'));
+  $('usub').textContent = T('sub');
+  $('ql').textContent = T('detail');
+
+  const qualityButtons = $('q').querySelectorAll('button:not(#ulng)');
+  if (qualityButtons.length >= 3) {
+    qualityButtons[0].textContent = T('high');
+    qualityButtons[1].textContent = T('med');
+    qualityButtons[2].textContent = T('low');
+  }
+
+  $('d').innerHTML = `<span></span>${experienceBegun ? T('resume') : T('begin')}`;
+  $('bn').textContent = T('now');
+  $('bev').textContent = T('events');
+  $('to').textContent = T('orbits');
+  $('tl').textContent = T('labels');
+  $('tm').textContent = T('map');
+  $('ti').textContent = T('info');
+  $('tc').textContent = T('orbit');
+  $('tv').textContent = T('scale1');
+  $('tf').textContent = T('photo');
+  $('tk').textContent = T('snap');
+  $('ts').textContent = T('sound');
+  $('tu').textContent = T('menu');
+  $('pks').placeholder = T('search');
+  $('sp').textContent = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
+  $('pks').setAttribute('aria-label', T('searchLabel'));
+  $('map').setAttribute('aria-label', T('mapLabel'));
+  $('keys').innerHTML = (T('keys') || []).map(([key, value]) => `<b>${key}</b><div>${value}</div>`).join('');
+  $('ft').innerHTML = T('footer');
+  $('hint').innerHTML = T('hint');
+
+  for (const [id, text] of Object.entries(T('tips') || {})) {
+    const element = $(id);
+    if (!element) continue;
+    element.title = text;
+    if (id === 'dp') element.setAttribute('aria-label', text);
+  }
+
+  const nextLanguage = lang === 'en' ? 'IT' : 'EN';
+  $('tlang').textContent = nextLanguage;
+  $('ulng').textContent = nextLanguage;
+
+  if (activePopover === 'pick') buildPicker($('pks').value);
+  if (activePopover === 'evp') buildEvents();
+  updateInfoCard();
+}
+
+/** Refresh the top and bottom telemetry bars. */
+function updateHud() {
+  const date = formatDate(clock.simDays);
+  $('dt').textContent = date + '  ' + formatTime(clock.simDays);
+  if (document.activeElement !== $('dp') && $('dp').value !== date) $('dp').value = date;
+  $('sp').textContent = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
+  $('bpause').textContent = speedIndex === PAUSE_INDEX ? '▶' : '❚❚';
+
+  const body = BODY[focus];
+  $('fo').textContent = body.name;
+  $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;
+
+  const cameraDistance = max(
+    hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
+    0,
+  );
+  $('distt').textContent = formatDistance(cameraDistance);
+
+  mapCanvas.className = minimapVisible ? 'on' : '';
+  mapCanvas.inert = menuOpen || !minimapVisible || photoMode;
+
+  setToggleState('to', orbits);
+  setToggleState('tl', labels);
+  setToggleState('tm', minimapVisible);
+  setToggleState('ti', infoVisible);
+  setToggleState('tc', !!cinematicOrbitTime);
+  setToggleState('tv', trueScale);
+  setToggleState('tf', photoMode);
+  setToggleState('ts', !muted);
+
+  updateInfoCard();
+  if (!menuOpen && minimapVisible && !photoMode) drawMinimap();
+}

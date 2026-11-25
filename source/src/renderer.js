@@ -1,0 +1,207 @@
+// ============================================================================
+// renderer.js — frame encoding.
+// Draw order lives in named helpers; render target lifecycle is in
+// render-targets.js. This file only records GPU commands.
+// ============================================================================
+
+/** Debug view: copy cubemap face 0 straight to the canvas. */
+function encodeSkyFacePreview(encoder) {
+  const bindGroup = device.createBindGroup({
+    layout: copyPipeline.getBindGroupLayout(0),
+    entries: [
+      {
+        binding: 0,
+        resource: skyTexture.createView({
+          dimension: '2d', baseArrayLayer: 0, arrayLayerCount: 1,
+          baseMipLevel: 0, mipLevelCount: 1,
+        }),
+      },
+      { binding: 1, resource: blitSampler },
+    ],
+  });
+
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
+  });
+  pass.setPipeline(copyPipeline);
+  pass.setBindGroup(0, bindGroup);
+  pass.draw(3);
+  pass.end();
+}
+
+/** Background sky cubemap + point stars. */
+function encodeSkyAndStars(pass) {
+  pass.setPipeline(skyPipeline);
+  pass.setBindGroup(0, skyBindGroup);
+  if (!isDebugPassEnabled('nosky')) pass.draw(3);
+
+  if (!isDebugPassEnabled('nostars')) {
+    pass.setPipeline(starPipeline);
+    pass.setBindGroup(0, starBindGroup);
+    pass.draw(4, starCount, 0, 0);
+  }
+}
+
+/** Opaque bodies, analytic rings, and ring boulders. */
+function encodeBodiesAndRings(pass) {
+  pass.setBindGroup(0, sceneBindGroup);
+  pass.setPipeline(bodyPipeline);
+  if (!isDebugPassEnabled('nobody')) pass.draw(4, drawCounts.opaque, 0, 0);
+
+  // Transparent rings are depth-writing so orbit lines, belts and glow drawn
+  // afterwards are correctly occluded by the near side of the ring plane.
+  if (drawCounts.ring && !isDebugPassEnabled('noring')) {
+    pass.setPipeline(ringPipeline);
+    pass.setBindGroup(0, sceneBindGroup);
+    pass.draw(4, drawCounts.ring, 0, drawCounts.opaque + drawCounts.glow);
+  }
+
+  if (ringGroups.length && !isDebugPassEnabled('noringpart')) {
+    pass.setPipeline(ringParticlePipeline);
+    for (const group of ringGroups) {
+      pass.setBindGroup(0, group.bindGroup);
+      pass.draw(4, group.count, 0, 0);
+    }
+    pass.setBindGroup(0, sceneBindGroup);
+  }
+}
+
+/** Heliocentric paths in map view; local moon orbits near a planet. */
+function encodeOrbitLines(pass) {
+  if (!orbits || isDebugPassEnabled('noorbit')) return;
+
+  const nearFocus = atan2(BODY[focus].R, max(bodyDistances[focus], BODY[focus].R)) < 0.1;
+  if (nearFocus) {
+    pass.setPipeline(orbitPipeline);
+    pass.setBindGroup(0, orbitDimBindGroup);
+    pass.draw(ORBIT_N, HELIOS.length, 0, 0);
+
+    const orbitIndex = BODY[focus].orbitIdx >= 0 ? BODY[focus].orbitIdx : -1;
+    if (orbitIndex >= 0) {
+      pass.setBindGroup(0, orbitHotBindGroup);
+      pass.draw(ORBIT_N, 1, 0, orbitIndex);
+    }
+  }
+
+  if (visibleMoonOrbitCount && !nearFocus) {
+    pass.setPipeline(orbitPipeline);
+    pass.setBindGroup(0, orbitMoonBindGroup);
+    pass.draw(MOON_N, visibleMoonOrbitCount, 0, 0);
+  }
+}
+
+/** GPU-solved belts and screen-space markers. */
+function encodeBeltsAndMarkers(pass) {
+  if (!isDebugPassEnabled('nobelt')) {
+    pass.setPipeline(beltPipeline);
+    pass.setBindGroup(0, beltBindGroup);
+    pass.draw(4, BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT, 0, 0);
+    pass.setBindGroup(0, kuiperBindGroup);
+    pass.draw(4, KUIPER_INSTANCE_COUNT, 0, 0);
+  }
+
+  if (drawCounts.marker) {
+    pass.setPipeline(markerPipeline);
+    pass.setBindGroup(0, markerBindGroup);
+    pass.draw(4, drawCounts.marker, 0, 0);
+  }
+}
+
+/** Additive glow: the Sun, atmospheres, comet tails. */
+function encodeGlow(pass) {
+  if (!drawCounts.glow || isDebugPassEnabled('noglow')) return;
+  pass.setPipeline(glowPipeline);
+  pass.setBindGroup(0, sceneBindGroup);
+  pass.draw(4, drawCounts.glow, 0, drawCounts.opaque);
+}
+
+/** Main scene pass, in explicit back-to-front draw order. */
+function encodeScenePass(encoder) {
+  const pass = encoder.beginRenderPass(scenePass);
+  encodeSkyAndStars(pass);
+  encodeBodiesAndRings(pass);
+  encodeOrbitLines(pass);
+  encodeBeltsAndMarkers(pass);
+  encodeGlow(pass);
+  pass.end();
+}
+
+/** Bloom: prefilter the scene, then downsample and upsample. */
+function encodeBloomChain(encoder) {
+  let pass = encoder.beginRenderPass(prefilterPass);
+  pass.setPipeline(prefilterPipeline);
+  pass.setBindGroup(0, prefilterBindGroup);
+  pass.draw(3);
+  pass.end();
+
+  for (let i = 0; i < downsamplePasses.length; i++) {
+    pass = encoder.beginRenderPass(downsamplePasses[i]);
+    pass.setPipeline(downsamplePipeline);
+    pass.setBindGroup(0, downsampleGroups[i]);
+    pass.draw(3);
+    pass.end();
+  }
+
+  for (let i = 0; i < upsamplePasses.length; i++) {
+    pass = encoder.beginRenderPass(upsamplePasses[i]);
+    pass.setPipeline(upsamplePipeline);
+    pass.setBindGroup(0, upsampleGroups[i]);
+    pass.draw(3);
+    pass.end();
+  }
+}
+
+/** Final ACES/composite pass to the swap chain. */
+function encodeComposite(encoder) {
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
+  });
+  pass.setPipeline(postPipeline);
+  pass.setBindGroup(0, postBindGroup);
+  pass.draw(3);
+  pass.end();
+}
+
+/** Debug path: copy the HDR scene directly to the canvas, skipping bloom. */
+function encodeNoPostPass(encoder) {
+  const bindGroup = device.createBindGroup({
+    layout: copyPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: sceneTexture.createView() },
+      { binding: 1, resource: blitSampler },
+    ],
+  });
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
+  });
+  pass.setPipeline(copyPipeline);
+  pass.setBindGroup(0, bindGroup);
+  pass.draw(3);
+  pass.end();
+}
+
+/** Render one complete frame. */
+function renderFrame() {
+  updateCameraBasis();
+  updateFrameUniforms();
+
+  const encoder = device.createCommandEncoder();
+
+  if (isDebugPassEnabled('face')) {
+    encodeSkyFacePreview(encoder);
+    gpuQueue.submit([encoder.finish()]);
+    return;
+  }
+
+  encodeScenePass(encoder);
+
+  if (isDebugPassEnabled('nopost')) {
+    encodeNoPostPass(encoder);
+    gpuQueue.submit([encoder.finish()]);
+    return;
+  }
+
+  encodeBloomChain(encoder);
+  encodeComposite(encoder);
+  gpuQueue.submit([encoder.finish()]);
+}

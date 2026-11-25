@@ -1,0 +1,130 @@
+// ============================================================================
+// shader-sky.js — the baked Milky Way cubemap, its runtime sampler,
+// and the native-resolution point-star pass.
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// sky: baked once into a cubemap. Stars are gathered per texel from a hash
+// grid, so they are crisp at any resolution and never clipped at face seams.
+// ---------------------------------------------------------------------------
+const W_SKYBAKE = W_LIB + /*wgsl*/`
+struct SKY { g0: vec4f, g1: vec4f, g2: vec4f, face: f32, res: f32, q: f32 };
+@group(0) @binding(0) var<uniform> sk: SKY;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  var p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  return vec4f(p[i], 0.0, 1.0);
+}
+fn faceDir(uv: vec2f, face: u32) -> vec3f {
+  if (face == 0u) { return normalize(vec3f(1.0, -uv.y, -uv.x)); }
+  if (face == 1u) { return normalize(vec3f(-1.0, -uv.y, uv.x)); }
+  if (face == 2u) { return normalize(vec3f(uv.x, 1.0, uv.y)); }
+  if (face == 3u) { return normalize(vec3f(uv.x, -1.0, -uv.y)); }
+  if (face == 4u) { return normalize(vec3f(uv.x, -uv.y, 1.0)); }
+  return normalize(vec3f(-uv.x, -uv.y, -1.0));
+}
+fn galaxy(dir: vec3f) -> vec3f {
+  let g = vec3f(dot(sk.g0.xyz, dir), dot(sk.g1.xyz, dir), dot(sk.g2.xyz, dir));
+  let lat = asin(clamp(g.z, -1.0, 1.0));
+  let lon = atan2(g.y, g.x);
+  let core = exp(-pow(abs(lat) / 0.072, 1.42));
+  let disk = exp(-pow(abs(lat) / 0.23, 1.9));
+  let halo = exp(-pow(abs(lat) / 0.58, 2.0));
+  let bulge = exp(-pow(length(vec2f(dlon(lon, 0.0), lat * 1.6)) / 0.34, 1.65));
+  let clump = fbm(g * 6.8 + vec3f(2.1, 7.4, 3.2), 5);
+  let clump2 = fbm(g * vec3f(19.0, 19.0, 29.0) + vec3f(9.0, 1.0, 4.0), 4);
+  let clump3 = fbm(g * vec3f(58.0, 58.0, 86.0) + vec3f(1.0, 5.0, 8.0), 3);
+  let starCloud = fbm(g * vec3f(135.0, 135.0, 195.0) + vec3f(4.2, 1.8, 6.7), 3);
+  let cloud = 0.16 + 0.95 * clump + 0.48 * clump2 + 0.24 * clump3 + 0.16 * starCloud;
+  // domain-warped filamentary dust lanes to avoid blobby low-frequency patches
+  let dw = vec3f(fbm(g * vec3f(6.5, 6.5, 11.0) + 1.3, 3), fbm(g * vec3f(6.5, 6.5, 11.0) + 7.9, 3), fbm(g * vec3f(6.5, 6.5, 11.0) + 14.2, 3)) - 0.5;
+  let gw = g + dw * 0.18;
+  let dust = fbm(gw * vec3f(14.0, 14.0, 28.0) + vec3f(4.0, 9.0, 2.0), 5);
+  let dustFine = ridged(gw * vec3f(34.0, 34.0, 62.0) + vec3f(2.0, 5.0, 8.0), 3, 0.004);
+  let lane = pow(clamp01((dust - 0.36) / 0.52), 1.45) * (0.28 + 0.72 * core + 0.35 * disk);
+  let laneFine = smoothstep(0.46, 0.88, dustFine) * (0.22 + 0.78 * core);
+  let rift = exp(-pow(dlon(lon, 0.30) / 0.62, 2.0)) * exp(-pow(lat / 0.055, 2.0));
+  let coal = exp(-pow(length(vec2f(dlon(lon, -0.62) / 0.19, lat / 0.12)), 2.0));
+  let ext = clamp(lane * 0.72 + laneFine * 0.24 + rift * 0.58 + coal * 0.65, 0.0, 0.88);
+  let bright = (core * 0.38 + disk * 0.16 + halo * 0.048) * cloud + bulge * 0.58 + core * 0.075;
+  let vis = bright * (1.0 - ext * 0.92);
+  let warm = mix(vec3f(0.54, 0.68, 1.0), vec3f(1.0, 0.88, 0.70), clamp(core * 0.42 + bulge * 0.72, 0.0, 1.0));
+  let hii = smoothstep(0.68, 0.90, clump2) * exp(-pow(abs(lat) / 0.045, 2.0)) * (0.55 + 0.45 * sin(lon * 7.0 + clump3 * 8.0));
+  let lmc = exp(-pow(length(vec2f(dot(dir, vec3f(-0.45, 0.03, -0.89)), dot(dir, vec3f(0.10, -0.80, -0.42))) - vec2f(0.13, 0.02)) / 0.050, 2.0)) * (0.65 + 0.7 * clump2);
+  let smc = exp(-pow(length(vec2f(dot(dir, vec3f(-0.38, 0.20, -0.90)), dot(dir, vec3f(-0.12, -0.85, -0.50))) - vec2f(-0.20, -0.10)) / 0.038, 2.0)) * (0.65 + 0.7 * clump3);
+  let m31D = normalize(vec3f(0.84, 0.37, 0.39));
+  let m31Off = dir - m31D * dot(dir, m31D);
+  let m31 = exp(-pow(length(vec2f(dot(m31Off, vec3f(-0.4, 0.9, 0.0)), dot(m31Off, vec3f(0.3, 0.1, -0.95)) * 3.1)) / 0.028, 1.7)) * step(0.94, dot(dir, m31D));
+  let m42D = normalize(vec3f(0.15, 0.87, -0.47));
+  let m42 = exp(-pow(length(dir - m42D) / 0.016, 1.7)) * (0.55 + 0.45 * clump2);
+  let m45D = normalize(vec3f(0.51, 0.85, 0.07));
+  let m45 = exp(-pow(length(dir - m45D) / 0.018, 2.0));
+  return warm * vis * 0.0330
+    + vec3f(0.40, 0.55, 0.95) * (disk * 0.085 + halo * 0.045) * cloud * 0.0058
+    + vec3f(0.78, 0.84, 1.0) * (lmc * 0.90 + smc * 0.55) * 0.0032
+    + vec3f(1.0, 0.91, 0.76) * m31 * 0.0055
+    + vec3f(0.95, 0.45, 0.72) * m42 * 0.0065
+    + vec3f(0.58, 0.78, 1.0) * m45 * 0.0050
+    + vec3f(1.0, 0.34, 0.42) * hii * 0.0045;
+}
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let uv = vec2f(pos.x / sk.res * 2.0 - 1.0, pos.y / sk.res * 2.0 - 1.0);
+  let face = u32(sk.face);
+  let dir = faceDir(uv, face);
+  return vec4f(galaxy(dir), 1.0);
+}
+`;
+
+const W_SKY = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var tSky: texture_cube<f32>;
+@group(0) @binding(2) var sSky: sampler;
+struct O { @builtin(position) p: vec4f, @location(0) ndc: vec2f };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> O {
+  var q = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  var o: O; o.p = vec4f(q[i], 0.0, 1.0); o.ndc = q[i]; return o;
+}
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let dir = normalize(U.fwd.xyz + U.rgt.xyz * (in.ndc.x * U.rgt.w) + U.upv.xyz * (in.ndc.y * U.fwd.w));
+  let sunDir = normalize(U.sun.xyz - U.cam.xyz);
+  let zod = exp(-pow(abs(dir.z) / 0.16, 2.0)) * (0.22 + 0.78 * pow(max(dot(dir, sunDir), 0.0), 3.0)) * 0.0012;
+  return vec4f((textureSample(tSky, sSky, dir).rgb + vec3f(0.96, 0.90, 0.80) * zod) * U.misc2.y, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// point stars: analytic native-resolution sprites. Positions are fixed on the
+// celestial sphere; the PSF core is ~1 px and bright stars get a halo and
+// faint diffraction spikes, so the sky stays photographic at every field of view.
+// ---------------------------------------------------------------------------
+const W_STARS = W_LIB + /*wgsl*/`
+struct Star { p: vec4f, c: vec4f };
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> ST: array<Star>;
+struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) spikes: f32 };
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
+  var o: O;
+  let s = ST[ii];
+  let d = s.p.xyz;
+  let zf = dot(d, U.fwd.xyz);
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  if (zf <= 0.02) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.spikes = 0.0; return o; }
+  let ndc = vec2f(dot(d, U.rgt.xyz) / U.rgt.w, dot(d, U.upv.xyz) / U.fwd.w) / zf;
+  let rpx = s.c.w;
+  let size = vec2f(rpx * 2.0 * U.scr.z, rpx * 2.0 * U.scr.w) * 1.18;
+  o.p = vec4f((ndc + corner * size) * zf, 0.0, zf);
+  o.uv = corner;
+  o.col = s.c.rgb * s.p.w;
+  o.spikes = select(0.0, 1.0, s.p.w > 0.28);
+  return o;
+}
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let r2 = dot(in.uv, in.uv);
+  if (r2 > 1.0) { discard; }
+  let win = smoothstep(1.0, 0.55, r2);
+  let core = exp(-r2 * 12.0);
+  let halo = 0.065 / (1.0 + r2 * 12.0) * smoothstep(0.0, 0.12, r2);
+  let sp = (exp(-abs(in.uv.x) * 9.0 - abs(in.uv.y) * 1.8) + exp(-abs(in.uv.y) * 9.0 - abs(in.uv.x) * 1.8)) * in.spikes * 0.035;
+  let a = (core + halo * 0.5 + sp) * win;
+  return vec4f(in.col * a * U.misc2.y, 1.0);
+}
+`;
