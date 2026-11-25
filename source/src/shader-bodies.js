@@ -29,10 +29,15 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
   let uv = vec2f(lon / TAU + 0.5, 0.5 - lat / PI);
-  let warp = (vec2f(fbm(p * 24.0, 3), fbm(p * 24.0 + 31.0, 3)) - 0.5) * 0.0014;
+  let warp = (vec2f(fbm(p * 24.0, 3), fbm(p * 24.0 + 31.0, 3)) - 0.5) * 0.0020;
   let landMip = clamp(log2(max(fp * 326.0, 1.0)), 0.0, 10.0);
   let m = textureSampleLevel(tLand, sLand, uv + warp, landMip);
-  let coastDetail = (fbmL(p * 42.0 + 2.3, max(oct - 1, 2), fp * 42.0) - 0.5) * 0.075;
+  // The mask is a 1:110m raster (~20 km/texel), so a magnified coastline is a
+  // staircase of texels. Two octaves of shoreline noise, faded in only when the
+  // footprint drops to a few texels, break it into a fractal edge on the spot.
+  let coastZoom = 1.0 - smoothstep(0.4, 2.6, landMip);
+  let coastDetail = (fbmL(p * 42.0 + 2.3, max(oct - 1, 2), fp * 42.0) - 0.5) * (0.055 + 0.20 * coastZoom)
+    + (fbmL(p * 150.0 + 7.1, 2, fp * 150.0) - 0.5) * 0.14 * coastZoom;
   let land = smoothstep(0.47, 0.53, m.r + coastDetail);
   let relief = m.g;
   let shelfDist = m.b;
@@ -48,21 +53,40 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let desert = desertBelt * smoothstep(0.28, 0.58, n + 0.14 * sin(lon * 1.3 - 0.5));
   let polar = smoothstep(1.12, 1.30, alat + (n - 0.5) * 0.14);
   let seaIce = smoothstep(1.28, 1.42, alat + (n - 0.5) * 0.14 + (n2 - 0.5) * 0.06);
-  // Open ocean is very dark blue; shelves carry a restrained turquoise.
+  // Ocean: depth from the mask, a shelf ramp, sediment plumes near the coast and
+  // a two-stage sea-ice cover (marginal ice with leads, then solid pack).
   let shelfMod = shelfDist * (0.65 + 0.7 * n);
   let shallow = 1.0 - smoothstep(0.02, 0.34, shelfMod);
-  let deepCol = mix(vec3f(0.0040, 0.0140, 0.0560), vec3f(0.0075, 0.0265, 0.0790), smoothstep(0.35, 0.72, n));
-  var sea = mix(deepCol, vec3f(0.014, 0.078, 0.150), shallow * (1.0 - land) * 0.92);
-  sea = mix(sea, vec3f(0.70, 0.79, 0.87), seaIce * 0.92);
-  // Land: olive and khaki, not emerald; deserts pale ochre with darker rock.
-  var ground = mix(vec3f(0.048, 0.098, 0.032), vec3f(0.098, 0.130, 0.052), n2 * 0.65 + n3 * 0.35);
-  ground = mix(ground, vec3f(0.026, 0.060, 0.021), tropical * 0.64);
-  ground = mix(ground, vec3f(0.105, 0.102, 0.046), temperate * smoothstep(0.42, 0.75, n) * 0.55);
-  ground = mix(ground, mix(vec3f(0.35, 0.27, 0.155), vec3f(0.26, 0.18, 0.10), n3), desert * 0.88);
-  ground = mix(ground, vec3f(0.21, 0.18, 0.145), smoothstep(0.56, 0.88, ridge * relief) * 0.55);
-  ground = mix(ground, vec3f(0.58, 0.61, 0.65), smoothstep(0.82, 0.96, ridge * relief) * smoothstep(0.38, 0.75, alat) * 0.75);
-  ground = mix(ground, vec3f(0.56, 0.60, 0.64), polar * 0.85);
-  ground = mix(ground, vec3f(0.76, 0.80, 0.85), smoothstep(1.36, 1.48, alat + (n - 0.5) * 0.1));
+  let deepMix = smoothstep(0.30, 0.72, n) * 0.62 + n2 * 0.38;
+  let deepCol = mix(vec3f(0.0032, 0.0120, 0.0500), vec3f(0.0068, 0.0230, 0.0760), deepMix);
+  var sea = mix(deepCol, vec3f(0.013, 0.074, 0.145), shallow * (1.0 - land) * 0.92);
+  // Turbid coastal water: river plumes and resuspended sediment within a few
+  // tens of kilometres of the shore.
+  let turbid = (1.0 - smoothstep(0.08, 0.52, shelfDist)) * (1.0 - land);
+  sea = mix(sea, vec3f(0.040, 0.130, 0.150), turbid * 0.34 * (0.55 + 0.9 * n2));
+  let iceEdge = smoothstep(1.16, 1.31, alat + (n - 0.5) * 0.12);
+  let leads = smoothstep(0.50, 0.80, n3);
+  sea = mix(sea, vec3f(0.60, 0.70, 0.81), iceEdge * (1.0 - seaIce) * (0.32 + 0.60 * leads));
+  sea = mix(sea, vec3f(0.74, 0.80, 0.87), seaIce * (0.86 + 0.14 * leads));
+  // Land biomes: tropical rainforest, savanna and steppe, hot desert, temperate
+  // forest, boreal taiga, tundra. Moisture is a noise proxy, the latitude
+  // windows are the real Köppen bands; the mask relief decides bare rock and
+  // the alpine snow line.
+  let moisture = n2 * 0.50 + n3 * 0.30 + n * 0.20;
+  var ground = mix(vec3f(0.016, 0.038, 0.017), vec3f(0.052, 0.088, 0.033), smoothstep(0.28, 0.72, moisture));
+  ground = mix(ground, vec3f(0.022, 0.055, 0.021), tropical * 0.55);
+  let savanna = (1.0 - smoothstep(0.46, 0.78, moisture)) * (1.0 - smoothstep(0.86, 1.02, alat));
+  ground = mix(ground, vec3f(0.150, 0.122, 0.052), savanna * 0.65);
+  ground = mix(ground, mix(vec3f(0.33, 0.25, 0.140), vec3f(0.24, 0.175, 0.105), n3), desert * 0.90);
+  let taiga = smoothstep(0.92, 1.10, alat);
+  ground = mix(ground, vec3f(0.030, 0.049, 0.030), taiga * 0.85);
+  ground = mix(ground, vec3f(0.108, 0.098, 0.076), smoothstep(1.14, 1.30, alat) * 0.85);
+  ground = mix(ground, vec3f(0.20, 0.175, 0.145), smoothstep(0.60, 0.90, ridge * relief) * 0.60);
+  ground = mix(ground, vec3f(0.52, 0.55, 0.60), smoothstep(0.82, 0.97, ridge * relief) * (0.65 + 0.35 * taiga) * 0.80);
+  // Alpine snow: high ground stays white well below the polar circle.
+  let alpine = smoothstep(0.74, 0.95, relief * (0.55 + 0.45 * ridge)) * smoothstep(0.22, 0.55, alat);
+  ground = mix(ground, vec3f(0.72, 0.76, 0.81), polar * 0.88 + alpine * 0.70);
+  ground = mix(ground, vec3f(0.78, 0.82, 0.86), smoothstep(1.34, 1.46, alat + (n - 0.5) * 0.10));
   s.spec = (1.0 - land) * (1.0 - seaIce);
   // Clouds: elevated parallax deck, domain-warped cyclonic fronts, broken ITCZ
   // convection, wispy cirrus, and a matched directional ground shadow.
@@ -73,47 +97,63 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let cpw0 = normalize(cp + swirl1 * 0.34);
   let swirl2 = vec3f(fbmL(cpw0 * 6.4 + 4.2, 3, fp * 6.4), fbmL(cpw0 * 6.4 + 11.7, 3, fp * 6.4), 0.0) - 0.5;
   let cpw = normalize(cpw0 + swirl2 * 0.14);
-  let cn = fbmL(cpw * 3.4 + vec3f(0.0, 0.0, 2.0), min(oct, 4), fp * 3.4);
-  let cn2 = fbmL(cpw * 9.8 + 5.0, min(max(oct - 1, 2), 3), fp * 9.8);
-  let cn3 = fbmL(cpw * 26.0 + 1.3, 2, fp * 26.0);
+  let cn = fbmL(cpw * 3.2 + vec3f(0.0, 0.0, 2.0), min(oct, 4), fp * 3.2);
+  // Baroclinic eddies are 3-5x longer in longitude than in latitude: sampling
+  // the same field with a compressed latitude axis stretches every front.
+  let cn2 = fbmL(cpw * vec3f(9.0, 9.0, 15.0) + 5.0, min(max(oct - 1, 2), 3), fp * 15.0);
+  let cn3 = fbmL(cpw * vec3f(27.0, 27.0, 40.0) + 1.3, 2, fp * 40.0);
   let wisp = ridged(cpw * vec3f(7.5, 7.5, 13.0) + 3.2, 3, fp * 13.0);
-  // Broken convective ITCZ clusters + mid-latitude baroclinic storm tracks - dry subtropics
-  let itcz = exp(-pow(lat / 0.13, 2.0)) * 0.13 * smoothstep(0.28, 0.68, cn2);
-  let storm = exp(-pow((alat - 0.80) / 0.28, 2.0)) * 0.19;
-  let dryBelt = exp(-pow((alat - 0.38) / 0.16, 2.0)) * 0.15;
-  let rawCloud = cn * 0.44 + cn2 * 0.30 + cn3 * 0.14 + wisp * 0.12 + itcz + storm - dryBelt;
-  var cov = smoothstep(0.43, 0.70, rawCloud);
-  // Subtle high-altitude wispy cirrus veils around weather fronts
-  let cirrus = smoothstep(0.52, 0.82, wisp * 0.65 + cn2 * 0.35) * smoothstep(0.32, 0.48, rawCloud) * 0.34;
-  cov = clamp01(cov + cirrus);
-  // tropical cyclones: log-spiral rain bands with a clear eye
-  for (var i = 0; i < 4; i++) {
+  // Broken convective ITCZ just north of the equator, the clear subtropical
+  // belts at 25-30 deg, and the mid-latitude storm tracks at 50-60 deg.
+  let itcz = exp(-pow((lat - 0.10) / 0.15, 2.0)) * 0.24 * smoothstep(0.26, 0.66, cn2);
+  let storm = exp(-pow((alat - 0.94) / 0.30, 2.0)) * 0.27;
+  let dryBelt = exp(-pow((alat - 0.48) / 0.15, 2.0)) * 0.23;
+  let rawCloud = cn * 0.50 + cn2 * 0.34 + cn3 * 0.14 + wisp * 0.10 + itcz + storm - dryBelt;
+  var cov = smoothstep(0.42, 0.66, rawCloud);
+  // tropical cyclones: log-spiral rain bands around a clear, calm eye
+  for (var i = 0; i < 5; i++) {
     let h = hash33(vec3f(f32(i) * 3.71 + 1.0, 2.0, 5.0));
     let clon = (h.x - 0.5) * TAU + U.misc.x * 0.006 * (h.z - 0.5);
-    let clat = select(-1.0, 1.0, h.y > 0.5) * (0.28 + 0.24 * h.z);
+    let clat = select(-1.0, 1.0, h.y > 0.5) * (0.24 + 0.26 * h.z);
     let dv = vec2f(dlon(lon, clon) * cos(clat), lat - clat);
-    let rr = length(dv / vec2f(0.085, 0.040));
+    let rr = length(dv / vec2f(0.090, 0.048));
     let ang = atan2(dv.y * 2.2, dv.x);
-    let spiral = 0.5 + 0.5 * sin(ang - log(max(rr, 0.05)) * 6.5);
-    let cyc = smoothstep(1.25, 0.10, rr) * smoothstep(0.20, 0.80, spiral) * (1.0 - smoothstep(0.10, 0.28, rr) * 0.85);
-    cov = max(cov, cyc * 0.76);
+    let spiral = smoothstep(0.35, 0.85, 0.5 + 0.5 * sin(ang - log(max(rr, 0.05)) * 5.2 + h.y * 3.1));
+    let eye = smoothstep(0.05, 0.14, rr);
+    let disc = smoothstep(1.55, 0.30, rr);
+    let cyc = spiral * eye * disc * (0.72 + 0.28 * h.z);
+    cov = max(cov, cyc);
   }
   let cn4 = fbmL(cpw * 70.0 + 2.0, 2, fp * 70.0);
   let cn5 = fbmL(cpw * 190.0 + 7.0, 2, fp * 190.0);
   let cn6 = fbmL(cpw * 540.0 + 11.0, 2, fp * 540.0);
-  let cn7 = fbmL(cpw * 1450.0 + 19.0, 2, fp * 1450.0);
-  let covMask = smoothstep(0.0, 0.05, cov);
-  s.cloud = clamp01(cov + (cn4 - 0.5) * 0.18 * covMask + (cn5 - 0.5) * 0.12 * smoothstep(0.0, 0.04, cov) + (cn6 - 0.5) * 0.07 * smoothstep(0.0, 0.03, cov) + (cn7 - 0.5) * 0.05 * smoothstep(0.0, 0.02, cov)) * 0.92;
-  // directional cloud shadow projected along the sun tangent onto the surface (matched frequencies)
+  // Erode the cloud edge with the finer octaves: real edges are ragged, the
+  // core stays solid. The weight peaks at the 50% contour (cov(1-cov)*4).
+  let edgeW = cov * (1.0 - cov) * 4.0;
+  cov = clamp01(cov + (cn4 - 0.5) * 0.42 * edgeW + (cn5 - 0.5) * 0.26 * edgeW + (cn6 - 0.5) * 0.14 * edgeW);
+  // High, thin cirrus veils streaming off the jet streams and frontal cirrus
+  // shields: much more translucent than the water-cloud deck below them.
+  let cirLat = 0.30 + 0.70 * exp(-pow((alat - 1.02) / 0.36, 2.0));
+  let cirrus = smoothstep(0.52, 0.88, wisp * 0.58 + cn2 * 0.42) * cirLat
+    * (1.0 - smoothstep(0.45, 0.92, cov)) * 0.85;
+  // Thin cloud is translucent, deep convection is nearly opaque. The finest
+  // octaves also drive convective top relief, so an overcast field still reads
+  // as cloud tops instead of a flat grey plate.
+  let convTex = 0.90 + 0.24 * (cn4 - 0.5) + 0.14 * (cn5 - 0.5);
+  s.cloud = clamp01((pow(cov, 1.15) * 0.92 + cirrus * 0.30) * convTex);
+  // directional cloud shadow projected along the sun tangent onto the surface
   let sunTang = sunObj - p * dot(sunObj, p);
-  let cpSh = normalize(cpw + sunTang * 0.0052);
-  let cnSh = fbmL(cpSh * 3.4 + vec3f(0.0, 0.0, 2.0), min(oct, 3), fp * 3.4);
-  let cn2Sh = fbmL(cpSh * 9.8 + 5.0, 2, fp * 9.8);
-  let covSh = smoothstep(0.43, 0.70, cnSh * 0.44 + cn2Sh * 0.30 + cn3 * 0.14 + wisp * 0.12 + itcz + storm - dryBelt);
-  let cloudShadow = clamp01(covSh * 0.65);
+  let cpSh = normalize(cpw + sunTang * 0.0068);
+  let cnSh = fbmL(cpSh * vec3f(3.2, 3.2, 5.2) + vec3f(0.0, 0.0, 2.0), min(oct, 3), fp * 3.2);
+  let cn2Sh = fbmL(cpSh * vec3f(9.0, 9.0, 15.0) + 5.0, 2, fp * 15.0);
+  let covSh = smoothstep(0.42, 0.66, cnSh * 0.50 + cn2Sh * 0.34 + cn3 * 0.14 + wisp * 0.10 + itcz + storm - dryBelt);
+  let cloudShadow = clamp01(covSh * 0.70);
   let oceantex = fbmL(p * vec3f(260.0, 260.0, 190.0) + 17.0, 3, fp * 260.0);
   let seawave = ridged(p * vec3f(620.0, 620.0, 340.0) + 5.0, 2, fp * 620.0);
-  sea *= 0.90 + 0.14 * oceantex + 0.10 * seawave;
+  // Sea-surface texture: plankton blooms and swell. Faded out once one pixel
+  // covers many cells, so the open ocean stays a clean depth gradient.
+  let seaTex = 1.0 - smoothstep(0.0006, 0.0045, fp);
+  sea *= mix(1.0, 0.90 + 0.14 * oceantex + 0.10 * seawave, seaTex);
   s.cloud = clamp01(s.cloud);
   s.alb = mix(sea, ground, land) * (1.0 - cloudShadow * 0.44) * (1.0 - s.cloud * 0.14);
   if (land > 0.01 && relief > 0.01 && fp < 0.06) {
@@ -124,17 +164,25 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let bumpFade = smoothstep(0.06, 0.015, fp);
     s.bump = vec3f(rX - ridge, rY - ridge, rZ - ridge) * (relief * land * 0.056 * bumpFade / eps) * (1.0 - s.cloud * 0.85);
   }
-  // night-side city lights: clustered settlements, warm sodium/vapour colour
-  let popField = fbmL(p * 38.0 + 21.0, 4, fp * 38.0) * smoothstep(0.28, 0.60, fbmL(p * 11.0 + 5.0, 3, fp * 11.0));
-  let popLat = smoothstep(1.12, 0.62, alat) * smoothstep(0.02, 0.16, alat + 0.10);
-  let city = smoothstep(0.32, 0.64, popField + coast * 0.12) * land * popLat * (1.0 - desert * 0.55);
-  let cityCore = smoothstep(0.52, 0.84, fbmL(p * 130.0 + 13.0, 3, fp * 130.0)) * city;
-  // polar aurora: a thin, striated oval just equatorward of the geomagnetic pole
-  let aurBand = exp(-pow((alat - (1.14 + 0.02 * sin(lon * 2.0))) / 0.042, 2.0));
-  let aurWave = smoothstep(0.38, 0.80, fbm(vec3f(lon * 6.0 + U.cam.w * 0.05, alat * 22.0, U.cam.w * 0.03), 4));
-  let aurCol = mix(vec3f(0.10, 0.96, 0.45), vec3f(0.65, 0.22, 0.52), smoothstep(1.16, 1.32, alat));
+  // night-side city lights: clustered settlements on coasts and rivers, warm
+  // sodium/vapour colour, absent from the deep deserts and the high Arctic.
+  let popField = fbmL(p * 38.0 + 21.0, 4, fp * 38.0) * smoothstep(0.26, 0.58, fbmL(p * 11.0 + 5.0, 3, fp * 11.0));
+  let popLat = smoothstep(1.16, 0.66, alat) * smoothstep(0.02, 0.16, alat + 0.10);
+  let city = smoothstep(0.30, 0.62, popField + coast * 0.20) * land * popLat
+    * (1.0 - desert * 0.65) * smoothstep(0.24, 0.60, moisture + 0.26);
+  let cityCore = smoothstep(0.50, 0.82, fbmL(p * 130.0 + 13.0, 3, fp * 130.0)) * city;
+  // Polar aurora: a frayed oval curtain a few degrees equatorward of the
+  // geomagnetic pole. The green 557.7 nm edge sits below the red 630 nm fringe,
+  // and along the oval the emission breaks into field-aligned rays.
+  let aurLat = 1.14 + 0.045 * sin(lon + 0.7) + 0.020 * sin(lon * 3.0 + 2.1) + 0.035 * (wisp - 0.5);
+  let aurD = alat - aurLat;
+  let aurEdge = exp(-pow(aurD / 0.026, 2.0));
+  let aurRays = smoothstep(0.40, 0.86, fbm(vec3f(lon * 26.0, alat * 150.0, U.cam.w * 0.04), 3));
+  let aurCurtain = smoothstep(0.30, 0.74, fbm(vec3f(lon * 7.0 + U.cam.w * 0.03, alat * 20.0, 3.1), 3));
+  let aurCol = mix(vec3f(0.16, 1.0, 0.46), vec3f(0.90, 0.24, 0.30), smoothstep(-0.010, 0.045, aurD));
   let aurView = clamp(dot(normalize(p), vObj) * 0.92 + 0.08, 0.0, 1.0);
-  s.emis = vec3f(1.0, 0.74, 0.36) * (city * 0.56 + cityCore * 0.82) + aurCol * aurBand * aurWave * 0.40 * aurView;
+  s.emis = vec3f(1.0, 0.72, 0.34) * (city * 0.90 + cityCore * 1.05)
+    + aurCol * aurEdge * aurRays * aurCurtain * 0.55 * aurView;
   return s;
 }
 // Saturn's cloud deck. Zones and belts are a function of latitude only, taken
@@ -839,16 +887,30 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let H = normalize(L + V);
     let nh = max(dot(n, H), 0.0);
     let nv = max(dot(n, V), 0.0);
-    let fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-    let spec = (pow(nh, 64.0) * 0.09 * (0.35 + 0.65 * fres) + pow(nh, 420.0) * 1.45 * (0.25 + 0.75 * fres)) * s.spec * (1.0 - s.cloud * 0.90);
-    col += vec3f(1.0, 0.94, 0.84) * spec * b.s.x * shade * smoothstep(-0.02, 0.10, ndl);
+    let fres = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+    // Ocean sun glint: the sea is never a mirror, so the highlight is a wide,
+    // soft glare path (surface roughness ~0.15) with a sharper glitter core
+    // riding on it, unlike the pinpoint specular of a smooth body.
+    let spec = (pow(nh, 20.0) * 0.050 + pow(nh, 150.0) * 0.30 + pow(nh, 1200.0) * 2.10)
+      * (0.30 + 0.70 * fres);
+    col += vec3f(1.0, 0.95, 0.86) * spec * s.spec * b.s.x * shade
+      * smoothstep(-0.02, 0.10, ndl) * (1.0 - s.cloud * 0.92);
   }
   if (s.cloud > 0.0) {
-    let cloudTerm = smoothstep(-0.08, 0.20, ndl);
-    let fwd = 1.0 + 0.25 * pow(clamp(cosPhase, 0.0, 1.0), 2.0);
-    let cVar = mix(0.80, 1.04, smoothstep(0.15, 0.95, s.cloud));
-    let cloudLit = vec3f(0.96, 0.97, 0.99) * cVar * b.s.x * max(ndl * 0.92 + 0.08 * cloudTerm, 0.0) * shade * fwd;
-    col = mix(col * (1.0 - s.cloud * 0.25), cloudLit, min(s.cloud, 0.95));
+    let cloudTerm = smoothstep(-0.10, 0.22, ndl);
+    let fwd = 0.86 + 0.52 * pow(clamp(cosPhase, 0.0, 1.0), 3.0);
+    // Optical thickness: thin cloud lets the dark surface through, thick
+    // convective tops are bright. Multiple scattering lifts the cores.
+    let thick = smoothstep(0.15, 0.92, s.cloud);
+    let cVar = mix(0.60, 1.00, thick);
+    // Low sun: the light crosses a long slant path, so the deck reddens.
+    let twilight = smoothstep(0.0, 0.24, ndl) * (1.0 - smoothstep(0.24, 0.60, ndl));
+    var cloudLit = mix(vec3f(0.80, 0.85, 0.93), vec3f(1.0, 0.99, 0.97), thick * thick) * cVar;
+    // Curvature: the deck darkens toward the limb of the globe's sphere.
+    cloudLit *= 0.84 + 0.16 * clamp(mu, 0.0, 1.0);
+    cloudLit *= mix(vec3f(1.0), vec3f(1.14, 0.84, 0.64), twilight * 0.80);
+    cloudLit *= b.s.x * max(ndl * 0.96 + 0.04 * cloudTerm, 0.0) * shade * fwd;
+    col = mix(col * (1.0 - s.cloud * 0.30), cloudLit, min(s.cloud, 0.96));
   }
   let night = smoothstep(0.18, -0.30, ndl);
   if (b.g.w > 0.08) {
@@ -1029,7 +1091,9 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   // (vertical tau ~0.03/0.10/0.30 in R/G/B).
   let tintSq = b.k.xyz * b.k.xyz;
   let betaR = tintSq * (0.22 * dens / H);
-  let betaM = vec3f(0.105 * dens / H);
+  // Earth carries less grey aerosol than the hazy giants: without this the limb
+  // washes out to white instead of holding its blue.
+  let betaM = vec3f(select(0.105, 0.070, kind == 3u) * dens / H);
   for (var i = 0; i < steps; i++) {
     let s = s0 + ds * (f32(i) + 0.5);
     let local = ro + rdn * s;
@@ -1067,8 +1131,12 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   // faint night-side airglow so the limb never goes perfectly black
   let upV = normalize(ro);
   let nightSky = smoothstep(0.10, -0.25, dot(upV, sunDirB)) * exp(-max(length(ro) - 1.0, 0.0) / max(H * 2.6, 0.004));
-  acc += vec3f(0.16, 0.55, 0.30) * nightSky * 0.004;
-  o.col = vec4f(acc * b.s.x * 7.0, 1.0);
+  acc += vec3f(0.18, 0.62, 0.34) * nightSky * 0.012;
+  // Earth's limb reads slightly brighter than the generic shell: the same
+  // integration, a little more exposure to make the blue crescent hold up
+  // against the sunlit disc without touching the other atmospheres.
+  let gain = select(7.0, 6.6, kind == 3u);
+  o.col = vec4f(acc * b.s.x * gain, 1.0);
   o.d = depthOf(s0 / rdl, rd);
   return o;
 }
