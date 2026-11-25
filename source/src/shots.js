@@ -21,6 +21,11 @@ const SHOT_POSES = {
   // falls across the northern hemisphere and its gaps show as bright arcs.
   saturnshadow: ['saturn', 0.95, 0.60, 0.55, 10579],
   saturnshadowtop: ['saturn', 0.95, 0.95, 0.85, 10579],
+  // Neptune: the full disc, a close pass over the Great Dark Spot, and the
+  // night hemisphere where the HST aurora shows.
+  neptuneclose: ['neptune', 0.8, 0.18, 0.62],
+  neptunegds: ['neptune', 0.05, 0.10, 0.52],
+  neptunenight: ['neptune', 3.94, 0.18, 0.8],
   moonclose: ['moon', 0.9, 0.14, 0.28], jupiterclose: ['jupiter', 0.85, 0.20, 0.26], jupiterwide: ['jupiter', 0.85, 0.20, 0.72], marsclose: ['mars', 0.8, 0.18, 0.26],
   // Jupiter's polar caps: the circumpolar cyclones only read from high elevation.
   jupiterpolar: ['jupiter', 0.85, 1.15, 0.42],
