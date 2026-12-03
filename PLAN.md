@@ -1395,4 +1395,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 4. Earth night-lights Black Marble e cloud map.
 5. Grand Tour/photo EV e accessibilità completa.
 
-Il commit corrente è `67574b9`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `2b72372`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
