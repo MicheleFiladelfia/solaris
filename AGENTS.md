@@ -360,7 +360,7 @@ Checklist:
 - Target in `render-targets.js`; `resizeRenderer(force)` ricrea texture e pass descriptor.
 - `resizeRenderer(true)` è costoso: non chiamarlo ogni frame; il piano P3 chiede una scala a gradini/prealloc.
 - Buffer in `gpu-buffers.js`; upload in `scene-uniforms.js`/`scene-instances.js`; bind group in `gpu-bindings.js`; pipeline in `gpu-pipelines.js`.
-- `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=12`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
+- `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=8`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
 - `ringGroups` creati una volta per pianeta con anelli; `initRingParticleGroups`.
 - `bakeSkyCubemap()` al boot; `skyTexture` cubemap 6 facce; mip manuali.
 - `gpuQueue.writeBuffer` per frame; evita allocazioni per frame.
@@ -369,8 +369,8 @@ Checklist:
 
 ## 11. Performance e qualità
 
-- Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low; `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
-- `pixelBudget` in `render-targets.js`; `updateAdaptiveResolution()` in `main.js` ogni 1,5 s.
+- Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low (1× + FXAA); `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
+- `pixelBudget` in `render-targets.js` è fisso per preset (1600×900 high). La risoluzione dinamica è **opt-in** con `?adaptive=1`: distruggere/ricreare i target HDR mentre la GPU lavora causava un lampo nero. Con `?adaptive=1` c'è un cooldown di 5 s e solo downshift.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
 - I belt/ring particle sono vertex-heavy; usa LOD/culling prima di aumentare i conteggi.

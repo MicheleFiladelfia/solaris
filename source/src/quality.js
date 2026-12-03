@@ -49,10 +49,11 @@ const headlessMode = queryParams.has('shot');
 
 // Derived feature budgets. Every GPU allocation reads these instead of
 // hard-coding its own thresholds.
+// WebGPU only guarantees 1×/4× MSAA for these HDR targets on all adapters.
 const AA = qualityLevel > 1 ? 1 : 4;                 // MSAA sample count
 const OCT = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 6; // octaves for procedural detail
 const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
-const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.25 : 1.5;
+const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.2 : 1.35;
 const PIXMIN = qualityLevel > 1 ? 40e4 : 70e4;       // adaptive-resolution floor
 const RING_PART_N = qualityLevel > 1 ? 12000 : qualityLevel ? 28000 : 60000;
 const BLOOM_N = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 5;

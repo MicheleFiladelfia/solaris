@@ -709,6 +709,10 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // erases the residual contrast
     let muV = clamp(abs(dot(p, vObj)), 0.0, 1.0);
     c = mix(c, vec3f(0.832, 0.778, 0.642), pow(1.0 - muV, 3.0) * 0.45);
+    // Venus' visible cloud deck is nearly featureless. A tiny dark procedural
+    // knot read as a black speck on the disc at moderate distance; clamp the
+    // continuum so the deck never collapses to a hole-like spot.
+    c = max(c, vec3f(0.54, 0.49, 0.40));
     s.alb = c; return s;
   }
   if (kind == 11u) {
@@ -1107,19 +1111,14 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   // meteorological/geological layers, but this screen-space octave is what
   // keeps a 2,000 km flyby from turning into a flat gouache patch.
   let detailMask = smoothstep(0.035, 0.0010, fp);
-  let solidDetail = kind != 0u && kind != 6u && kind != 7u && kind != 8u && kind != 9u;
+  let solidDetail = kind != 0u && kind != 2u && kind != 6u && kind != 7u && kind != 8u && kind != 9u;
   if (detailMask > 0.0 && solidDetail) {
     let detail = fbmC(nObj * 260.0 + b.m0.w * 3.7, 4, fp * 260.0);
     let detailFine = fbmC(nObj * 720.0 + b.m0.w * 7.1, 3, fp * 720.0);
     s.alb *= 1.0 + (detail * 0.30 + detailFine * 0.18) * detailMask;
-    // Small-scale normal perturbation from the same detail field: craters,
-    // regolith, cloud knots and ice fractures all gain shading relief instead
-    // of a flat airbrushed albedo patch.
-    let eps = 1.1e-4;
-    let dx = fbmC(normalize(nObj + vec3f(eps, 0.0, 0.0)) * 260.0 + b.m0.w * 3.7, 3, fp * 260.0);
-    let dy = fbmC(normalize(nObj + vec3f(0.0, eps, 0.0)) * 260.0 + b.m0.w * 3.7, 3, fp * 260.0);
-    let dz = fbmC(normalize(nObj + vec3f(0.0, 0.0, eps)) * 260.0 + b.m0.w * 3.7, 3, fp * 260.0);
-    s.bump += vec3f(dx - detail, dy - detail, dz - detail) * (0.0032 / eps) * detailMask;
+    // The albedo layers are cheap enough to keep at every close-up; the
+    // three-gradient normal field was the dominant fill-rate cost and is left
+    // to the class-specific crater/cloud bump fields below.
   }
   if (length(s.bump) > 1e-6) {
     let bt = s.bump - nObj * dot(s.bump, nObj);

@@ -1030,43 +1030,48 @@ Ogni popolazione ha un proprio `densityMap`/distribuzione e LOD.
 - Tooltip "perché è strano"; dati.
 - Localizzazione completa.
 
-### 5.10 Data pack e strategia asset
+### 5.10 Strategia asset: **vincolo zero-texture**
 
 #### D1 — Decisione
 
-Il vincolo "zero asset / single file" è parte dell'identità. Il realismo massimo richiede dati reali. Raccomandazione:
+Il progetto deve restare **single-file e senza file di texture**. Il data pack con immagini reali (Blue Marble, Black Marble, MOLA, Cassini, Gaia) **non è una direzione accettata** in questa versione: tutte le superfici, le nubi, le luci notturne, le stelle e gli anelli devono restare generati da codice.
 
-- **Base**: single-file, procedurale, zero asset; migliorare molto il procedurale.
-- **Realism pack opzionale**: texture/mappe compresse (Earth, Moon, Mars, giants, stars) incorporate nel file o caricate da `assets/` con fallback; `?pack=real`.
-- Se il file supera un budget (es. 8 MB), usare `assets/` e un service worker/cache; il file resta giocabile offline dopo il primo load.
-- Documentare licenze e fonti; usare pubblico dominio/CC.
+Conseguenze:
 
-#### D2 — Earth
+- niente `assets/` runtime, niente `fetch` di immagini, niente base64 di mappe;
+- la qualità si ottiene con **modelli procedurali multi-scala**, non con texture reali;
+- i limiti (coastline 1:110m, crateri procedurali, nubi sintetiche) restano dichiarati nel README;
+- un eventuale data pack futuro richiederebbe una decisione esplicita e non fa parte del lavoro corrente.
 
-- Blue Marble/Black Marble/GEBCO/Natural Earth; 4K/8K; WebP/AVIF; mip; maschere.
-- Topografia, batimetria, land cover, night lights, clouds, ice.
+#### D2 — Earth procedurale
 
-#### D3 — Luna/Marte/Mercurio
+- Aumentare la risoluzione del land mask e il dettaglio costiero (Natural Earth 1:50m/1:10m generato in `landmap.js`, non una texture runtime).
+- Topografia/land cover/night lights restano procedurali, ma con cluster di città, biomi e nubi migliori.
+- Aggiungere un modello di nubi multi-scala con shear e evoluzione temporale.
 
-- LRO/LOLA, MOLA, MESSENGER; albedo + height; 2K/4K.
+#### D3 — Luna/Marte/Mercurio procedurali
+
+- Crateri a legge di potenza, bacini, ejecta e self-shadow; mari lunari e feature marziane (Valles Marineris, Olympus, Hellas) come campi procedurali guidati da coordinate reali.
+- Niente MOLA/LOLA/MESSENGER come file: solo formule.
 
 #### D4 — Giganti e lune
 
-- Cassini/Juno/Voyager/Hubble/New Horizons; 2K/4K; ring LUT.
+- Bande/storm/aurora procedurali; ring optics analitica; niente texture.
+- LUT ring generata a runtime da una funzione JS/WGSL, non da un file.
 
 #### D5 — Stelle
 
-- Gaia DR3 subset; Milky Way panorama (ESO) o procedurale calibrato.
+- Catalogo nominato + cielo sintetico procedurale; Via Lattea come cubemap generata.
+- Un catalogo Gaia completo sarebbe un asset dati, quindi resta fuori dal vincolo.
 
 #### D6 — Cometa/asteroidi
 
-- Modelli shapefile USGS/NASA; texture; opzionale.
+- Forme procedurali triassiali; niente shapefile.
 
-#### D7 — Build pipeline
+#### D7 — Build
 
-- `tools/pack-data.mjs`: scarica/ottimizza/comprime; genera `source/src/data-pack.js` o asset; checksum; test size.
-- Non modificare a mano i dataset; generare.
-- CI controlla dimensioni/licenze? almeno checksum.
+- Nessun `pack-data.mjs`.
+- `tools/land.mjs` può rigenerare il land mask da GeoJSON (dato di build, non texture runtime).
 
 ---
 
@@ -1094,8 +1099,8 @@ Il vincolo "zero asset / single file" è parte dell'identità. Il realismo massi
 | 1.3 | VSOP87/ELP2000 | accuratezza vs Horizons |
 | 1.4 | IAU rotations | W0/Wdot; GRS |
 | 1.5 | Ombre lune/eclissi | eventi 2026/2027/2032 visibili |
-| 1.6 | Earth data pack | topografia/night lights/clouds |
-| 1.7 | Marte/Luna/Mercurio | feature reali |
+| 1.6 | Earth procedurale high-detail | topografia/night lights/clouds senza texture file |
+| 1.7 | Marte/Luna/Mercurio | feature procedurali guidate da coordinate reali |
 | 1.8 | Giganti | GRS/GDS/bande |
 | 1.9 | Anelli | self-shadow/LUT/particelle |
 | 1.10 | Atmosfere | ozone/multiple scattering |
@@ -1372,27 +1377,29 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Corpi:** Giove con contrasto/GRS più leggibile, Saturno con ring shadow floor, Urano con bande/polar hood, Nettuno con south belt + seconda dark oval, Encelado con albedo e tiger stripes più contrastati, Europa/Io/Titano con superfici migliorate.
 - **Cielo:** Via Lattea più luminosa/strutturata, stelle meno spente.
 - **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB.
+- **Venere:** clamp del continuum del cloud deck; il piccolo punto nero procedurale che compariva a distanza è stato rimosso, e il dettaglio close-up non usa più il layer di bump universale (che creava rughe poco credibili).
+- **Frame pacing:** AA 4× high / FXAA low, `?adaptive=1` opt-in con cooldown 5 s, budget fisso 1600×900 high; niente più pump di risoluzione e niente ricreazione dei target HDR nel percorso predefinito.
 - **Test:** 22 test verdi; nuova copertura per assi, rotazioni IAU, epoca orbite, tutte le pose; build/check verdi; screenshot di tutte le 43 pose.
 
 ### 14.2 Parziale / da rifinire
 
-- **Earth reale:** topografia/land cover/night lights/clouds restano procedurali; il data pack Black Marble/Blue Marble non è incluso.
+- **Earth reale:** topografia/land cover/night lights/clouds restano procedurali; il data pack Black Marble/Blue Marble è **escluso per vincolo** (niente file di texture).
 - **Marte/Mercurio/Luna:** feature principali procedurali; mancano MOLA/LOLA/MESSENGER ad alta risoluzione.
 - **Giganti:** GRS/GDS/bande migliorati ma non a livello di mappe Cassini/Juno.
 - **Anelli:** self-shadowing completo, multiple scattering e LUT 1D non ancora implementati; ring particle e ombre sono migliorati ma non definitivi.
 - **Effemeridi:** pianeti ancora JPL approximate; VSOP87 completo e lune non-lunari non implementati.
 - **Eclissi solari:** il modello lunare è migliorato (~1° di elongazione), ma la penombra/umbra è visibile solo con camera e geometria favorevoli; non è ancora eclipse-grade.
-- **Performance:** 60 fps nei casi normali; close-up 20–50 fps a 1600×900 high (misura headless variabile); FXAA è implementato per il preset low, ma TAA, GPU timestamp e adaptive ladder non sono ancora implementati. Su hardware reale l'adaptive resolution aiuta ma non è stato misurato con timestamp GPU.
-- **Data pack:** nessun asset esterno; la modalità base resta procedurale.
+- **Performance:** 60 fps nei casi normali; close-up 30–50 fps a 1600×900 high su questa macchina, con misura headless variabile. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. TAA, GPU timestamp e una LUT anelli non sono ancora implementati.
+- **Vincolo texture:** nessun file di texture, nessun fetch di immagini, nessun data pack; Earth/Luna/Marte/giganti/stelle restano integralmente procedurali.
 - **Grand Tour/photo EV/audio feedback:** non implementati in questa passata.
-- **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale.
+- **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale (coerente con il vincolo zero texture).
 
 ### 14.3 Prossimi tagli consigliati
 
-1. Data pack Earth/Moon/Mars e LUT anelli (impatto visivo massimo).
-2. TAA/FXAA + GPU timestamp + adaptive ladder.
+1. LUT procedurali per gli anelli generati a runtime (nessun file texture).
+2. TAA software + GPU timestamp e adaptive ladder più raffinata.
 3. VSOP87 completo + lune principali reali.
-4. Earth night-lights Black Marble e cloud map.
+4. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
 5. Grand Tour/photo EV e accessibilità completa.
 
-Il commit corrente è `2b72372`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `0416235`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.

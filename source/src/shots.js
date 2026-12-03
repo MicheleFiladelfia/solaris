@@ -197,6 +197,11 @@ window.__cast = () => ({
   ids: Array.from(casterIndices.slice(0, drawCounts.caster), (index) => BODY[index].id),
 });
 window.__bodies = () => BODY.map((body) => ({ id: body.id, pos: Array.from(body.pos), R: body.R, flux: body.flux }));
+window.__project = (id) => {
+  const body = BODY.find((entry) => entry.id === id);
+  if (!body) return null;
+  return { id, point: project(body.pos[0], body.pos[1], body.pos[2]), distance: bodyDistances[BODY.indexOf(body)] };
+};
 
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],

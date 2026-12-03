@@ -8,7 +8,7 @@ let renderWidth = 0;
 let renderHeight = 0;
 let displayWidth = 0;
 let displayHeight = 0;
-let pixelBudget = headlessMode ? 1600 * 900 : qualityLevel > 1 ? 90e4 : 2304 * 1296;
+let pixelBudget = headlessMode ? 1600 * 900 : qualityLevel > 1 ? 90e4 : 1600 * 900;
 
 let msaaTexture;
 let depthTexture;

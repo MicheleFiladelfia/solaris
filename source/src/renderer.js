@@ -109,7 +109,7 @@ function encodeBeltsAndMarkers(pass) {
     pass.draw(4, KUIPER_INSTANCE_COUNT, 0, 0);
   }
 
-  if (drawCounts.marker) {
+  if (drawCounts.marker && !isDebugPassEnabled('nomarker')) {
     pass.setPipeline(markerPipeline);
     pass.setBindGroup(0, markerBindGroup);
     pass.draw(4, drawCounts.marker, 0, 0);

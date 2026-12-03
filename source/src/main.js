@@ -15,6 +15,7 @@ let fpsFrames = 0;
 let fpsSeconds = 0;
 let adaptiveSeconds = 0;
 let adaptiveFrames = 0;
+let adaptiveCooldown = 0;
 let orbitEpochDays = 0;
 
 /** Re-sample heliocentric paths when the clock has moved far from their epoch. */
@@ -127,7 +128,11 @@ function updateTelemetry(dt) {
 
 /** Hold 60 fps by nudging the render scale, with hysteresis to avoid churn. */
 function updateAdaptiveResolution(dt) {
-  if (headlessMode || dt <= 0 || document.hidden) return;
+  // Dynamic resolution is opt-in: destroying/recreating every HDR target was
+  // visible as a black flash on slower GPUs. `?adaptive=1` restores it for
+  // users who prefer a steadier frame rate over a stable native image.
+  if (!queryParams.has('adaptive') || headlessMode || dt <= 0 || document.hidden) return;
+  adaptiveCooldown = max(0, adaptiveCooldown - dt);
   adaptiveSeconds += dt;
   adaptiveFrames++;
   if (adaptiveSeconds <= 1.5) return;
@@ -135,11 +140,16 @@ function updateAdaptiveResolution(dt) {
   const averageFrameSeconds = adaptiveSeconds / max(adaptiveFrames, 1);
   const maximumPixels = min(2560 * 1440, displayWidth * displayHeight);
 
-  if (averageFrameSeconds > 0.021 && pixelBudget > PIXMIN) {
-    pixelBudget = max(PIXMIN, pixelBudget * 0.90);
+  // Only downshift, with a long cooldown. The old 90% step every 1.5 s
+  // destroyed/recreated every HDR target while the GPU still had work in
+  // flight, producing the black flash and the visible resolution pumping.
+  if (averageFrameSeconds > 0.024 && pixelBudget > PIXMIN && adaptiveCooldown <= 0) {
+    pixelBudget = max(PIXMIN, pixelBudget * 0.82);
+    adaptiveCooldown = 5.0;
     resizeRenderer(true);
-  } else if (averageFrameSeconds < 0.011 && pixelBudget < maximumPixels) {
-    pixelBudget = min(maximumPixels, pixelBudget * 1.05);
+  } else if (averageFrameSeconds < 0.009 && pixelBudget < maximumPixels && adaptiveCooldown <= 0) {
+    pixelBudget = min(maximumPixels, pixelBudget * 1.04);
+    adaptiveCooldown = 12.0;
     resizeRenderer(true);
   }
 

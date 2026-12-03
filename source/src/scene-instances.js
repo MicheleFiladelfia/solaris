@@ -203,6 +203,10 @@ function uploadMarkers() {
 /** The nearest large bodies that can cast shadows on rings/atmospheres. */
 function uploadShadowCasters(camX, camY, camZ) {
   let count = 0;
+  if (isDebugPassEnabled('nocaster')) {
+    drawCounts.caster = 0;
+    return;
+  }
   for (let k = 0; k < BODY.length && count < MAX_SHADOW_CASTERS; k++) {
     const body = BODY[drawOrder[k]];
     if (body.probe || body.kind === 0) continue;
