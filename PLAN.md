@@ -1402,4 +1402,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 4. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
 5. Grand Tour/photo EV e accessibilità completa.
 
-Il commit corrente è `0416235`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `8f14c37`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
