@@ -29,6 +29,8 @@ const look = { pendingX: 0, pendingY: 0, accumulatorX: 0, accumulatorY: 0, smoot
 let focus = 6;              // index into BODY
 let travel = null;          // active camera fly-to, or null
 let cinematicOrbitTime = 0; // 0 = off; otherwise phase of the orbit camera
+let followFocus = true;     // translate the camera with the focused body
+let orbitDrag = null;       // active right-drag orbit gesture
 let menuOpen = true;
 let hud = false;
 let labels = true;

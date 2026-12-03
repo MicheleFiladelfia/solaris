@@ -15,6 +15,15 @@ let fpsFrames = 0;
 let fpsSeconds = 0;
 let adaptiveSeconds = 0;
 let adaptiveFrames = 0;
+let orbitEpochDays = 0;
+
+/** Re-sample heliocentric paths when the clock has moved far from their epoch. */
+function refreshOrbitEpochIfNeeded() {
+  if (abs(clock.simDays - orbitEpochDays) < 3650) return;
+  orbitEpochDays = clock.simDays;
+  orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays);
+  gpuQueue.writeBuffer(orbitPathBuffer, 0, orbitPathData);
+}
 
 /** Recompute the world only when the simulation clock actually moved. */
 function updateWorldIfNeeded() {
@@ -22,6 +31,7 @@ function updateWorldIfNeeded() {
   updateWorld(clock.simDays);
   lastSimulatedDay = clock.simDays;
   worldNeedsUpdate = false;
+  refreshOrbitEpochIfNeeded();
 }
 
 /**
@@ -30,6 +40,14 @@ function updateWorldIfNeeded() {
  */
 function followFocusedBody() {
   const body = BODY[focus];
+
+  if (!followFocus) {
+    lastFocusIndex = focus;
+    lastFocusPosition[0] = body.pos[0];
+    lastFocusPosition[1] = body.pos[1];
+    lastFocusPosition[2] = body.pos[2];
+    return;
+  }
 
   if (focus !== lastFocusIndex) {
     lastFocusIndex = focus;
@@ -158,6 +176,9 @@ function frame(now) {
 // ---------------------------------------------------------------------------
 await setLoadingProgress(T('loadingRead'), 0.10, 500);
 buildBodies();
+// Scale is a first-class view mode: ?scale=true opens in real 1:1 distances,
+// while the default cinematic scale remains friendly for navigation.
+if (queryParams.get('scale') === 'true' || queryParams.get('scale') === '1') trueScale = true;
 applyHashFocus();
 
 await setLoadingProgress(T('loadingChart'), 0.22, 900);
@@ -173,6 +194,9 @@ bakeSkyCubemap();
 // place the camera on a lit three-quarter view of the focused world.
 const dateFromQuery = headlessMode ? null : parseDateQuery(queryParams.get('date'));
 clock.simDays = headlessMode ? 9500 : (dateFromQuery ?? currentSimulationDay());
+orbitEpochDays = clock.simDays;
+orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays);
+gpuQueue.writeBuffer(orbitPathBuffer, 0, orbitPathData);
 updateWorld(clock.simDays);
 lastSimulatedDay = clock.simDays;
 worldNeedsUpdate = false;

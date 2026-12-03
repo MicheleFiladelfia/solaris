@@ -1,0 +1,524 @@
+# AGENTS.md — Guida per l'agente che costruisce Solaris
+
+> **Leggi prima `PLAN.md`.** Questo file spiega *come* muoversi nel codice e *come* verificare le modifiche. Il piano spiega *cosa* fare e in che ordine.
+>
+> Repository: `.`
+> Baseline di rollback: commit `0b9cd85`.
+> Stack: JavaScript puro + WebGPU/WGSL, build single-file con esbuild, test con `node:test`.
+> Target: Chrome/Edge 113+, Safari 26+, Firefox con WebGPU. Node >= 22.
+
+---
+
+## 1. TL;DR per iniziare
+
+```sh
+cd source
+npm ci
+npm test
+npm run build          # rigenera ../index.html
+npm run check          # fallisce se index.html è stale
+
+# Screenshot headless (Chrome deve essere installato)
+node ../tools/shoot.mjs \
+  --url "file://$(pwd)/../index.html?shot=1" \
+  --out ../shots \
+  --poses saturn,earth,jupiter,belt,neptunenight,orrery \
+  --w 1600 --h 900 --wait 500
+```
+
+Regole d'oro:
+
+1. **Mai modificare `index.html` a mano.** È un artefatto generato da `source/build.mjs`.
+2. **Mai modificare `source/src/landmap.js` a mano.** È generato da `tools/land.mjs`.
+3. Dopo ogni modifica: `npm test && npm run build && npm run check`.
+4. Se aggiungi stringhe UI, aggiorna **entrambe** le lingue in `source/src/i18n.js`.
+5. Se aggiungi un corpo, aggiorna catalogo, shader, pose, picker, README e test.
+6. Se cambi la scala o i dati fisici, aggiorna `PLAN.md`, `README.md` e i test di accuratezza.
+7. Non introdurre dipendenze runtime. Solo `esbuild` è una devDependency.
+8. Non fare refactor giganteschi non richiesti: il progetto è deliberatamente a file piccoli.
+
+---
+
+## 2. Mappa del repository
+
+```text
+index.html                  build single-file (NON editare)
+README.md                   documentazione utente
+assets/                     immagini di showcase (non runtime)
+.github/workflows/pages.yml CI + deploy GitHub Pages
+shots/                      screenshot locali (gitignored)
+tools/
+  shoot.mjs                 harness screenshot headless via CDP
+  check.mjs                 verifica staleness di index.html
+  land.mjs                  rigenera landmap.js da GeoJSON
+  data/land.geojson         sorgente Natural Earth
+source/
+  build.mjs                 concatena src/*.js + template.html
+  template.html             shell HTML, CSS, markup HUD
+  package.json              script build/test/check/shoot
+  src/                      moduli (condividono uno scope)
+  test/regression.test.mjs  test puri in VM
+```
+
+### 2.1 Ordine di build (importante)
+
+`source/build.mjs` concatena i file in questo ordine; ogni file può usare le funzioni/const dichiarate prima:
+
+```text
+quality.js → constants.js → math.js → time.js → kepler.js → lunar.js → data.js →
+events.js → i18n.js → app-state.js → dom.js → gpu.js →
+landmap.js → shader-lib.js → shader-sky.js → shader-bodies.js →
+shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js →
+body-pose.js → orbits.js → belts.js → stars.js → rings.js → audio.js →
+gpu-buffers.js → gpu-textures.js → gpu-bindings.js → gpu-pipelines.js →
+sky.js → camera.js → scene-instances.js → scene-uniforms.js →
+render-targets.js → renderer.js → labels.js → minimap.js → hud.js →
+panels.js → actions.js → keyboard.js → pointer.js → menu.js → input.js →
+shots.js → main.js
+```
+
+Se aggiungi un file, aggiungilo **nell'ordine giusto** in `FILES` di `build.mjs`. I file non sono moduli ES: condividono lo stesso scope. Evita nomi duplicati e variabili globali inutili.
+
+---
+
+## 3. Flusso dei dati (dove guardare)
+
+```text
+data.js (PLANETS/DWARFS/ASTEROIDS/MOONS/PROBES/ATMO)
+   ↓ buildBodies() in bodies.js
+BODY[] + HELIOS[]
+   ↓ updateWorld(days) in ephemeris.js
+pos[], mat[], phase, rAU, flux, locked
+   ↓ fillSceneBuffers() in scene-instances.js
+bodyFloats[], drawOrder, markerFloats, casterFloats
+   ↓ updateFrameUniforms() in scene-uniforms.js
+uniformFloats[], moonOrbitData[]
+   ↓ renderFrame() in renderer.js
+scene pass → bloom → composite
+```
+
+Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody()` → `updateCamera()` → `updateExposure()` → `renderFrame()` → UI/audio → adaptive resolution.
+
+### 3.1 File chiave
+
+| File | Responsabilità |
+|---|---|
+| `lunar.js` | teoria lunare ELP2000/Meeus troncata (longitudine/latitudine/distanza) |
+| `data.js` | costanti, elementi orbitali, poli IAU, radii/assi, metadati, ATMO |
+| `bodies.js` | costruzione BODY/HELIOS, gruppi, orbitIdx, tint, assi triassiali |
+| `ephemeris.js` | posizioni eliocentriche, lune, sonde, rotazioni IAU, flux `1/r²` |
+| `body-pose.js` | posa di presentazione (distanza in R, elevazione, azimuth) |
+| `orbits.js` | polilinee orbite eliocentriche e lunari |
+| `belts.js` | distribuzioni main belt/Trojan/Kuiper |
+| `rings.js` | ring particle data (regioni, gap, size, albedo) |
+| `stars.js` | catalogo stelle + cielo sintetico |
+| `scene-instances.js` | record GPU per corpo/marker/caster, draw order |
+| `scene-uniforms.js` | uniform block, esposizione, sun visibility, moon orbit upload |
+| `renderer.js` | ordine dei draw pass |
+| `render-targets.js` | HDR/MSAA/depth/bloom, risoluzione adattiva |
+| `quality.js` | preset, budget, capability |
+| `camera.js` | pose, collisioni, travel, free flight, proiezione |
+| `pointer.js` / `keyboard.js` / `menu.js` | input |
+| `labels.js` / `minimap.js` / `hud.js` / `panels.js` | UI |
+| `actions.js` | comandi multi-sistema (scale, photo, share, snap) |
+| `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt` |
+| `shader-lib.js` | W_LIB, W_RINGS, W_BIND, W_QUAD |
+| `shader-bodies.js` | W_BODY, W_GLOW, W_RING, W_RINGPART |
+| `shader-scene.js` | W_ORBIT, W_BELT, W_MARK |
+| `shader-sky.js` | bake galassia, sky runtime, stelle |
+| `shader-post.js` | bloom, mip, composite |
+| `gpu-buffers.js` / `gpu-textures.js` / `gpu-bindings.js` / `gpu-pipelines.js` | risorse GPU |
+| `sky.js` | bake cubemap + mip |
+
+---
+
+## 4. Sistemi di coordinate e convenzioni numeriche
+
+- **Unità:** 1 world unit = 1 raggio terrestre = 6371 km. `KM_TO_EARTH_RADII = 1/6371`.
+- **Frame eliocentrico:** eclittica J2000, `z` = nord eclittico. Le posizioni planetarie sono in AU, poi compresse in display.
+- **Poli IAU:** `iauPoleToEcliptic(raDeg, decDeg)` converte il polo equatoriale in vettore eclittico. `bodyRotationMatrix(pole, spin, out)` produce la matrice body→world.
+- **Corpo locale:** unit sphere; l'ellissoide è `p / axes`; il raggio `b.e` è in world units.
+- **Camera-relative:** le posizioni dei corpi sono scritte come `body.pos - camera` in float32; la posizione assoluta della camera è `U.origin.xyz` per orbit/belt/marker. Non violare questa regola: è ciò che evita il jitter vicino alle superfici.
+- **Depth:** `depthOf(t, rd) = NEAR / (t * dot(rd, fwd))`, clamp 0..0.99999; `depthCompare: 'greater'` (valori più grandi = più vicini).
+- **Display scale:** `compressHeliocentricRadius(rAU)` (`ORBIT_SCALE * rAU^ORBIT_EXPONENT`, oppure 1:1 con `trueScale`). Le distanze lunari sono in unità reali rispetto al pianeta. Il Sole è `SUN_DISPLAY_SCALE = 0.5` in cinematic, 1 in true scale.
+- **Raggi:** attualmente `body.R` è il raggio di bounding/medio e `body.pol` il polare. Il piano R2 introduce `axes = [a,b,c]`; se lo implementi, aggiorna **tutti** i punti che leggono `R`, `pol`, `b.e`, ring shadow, collisioni e marker.
+- **Flux:** attualmente `1.75 / rAU^0.8` (non fisico). Il piano B0.2 lo porta a `1/r²`. Se lo cambi, ricalibra esposizione e materiali.
+
+---
+
+## 5. Convenzioni WGSL
+
+### 5.1 Struttura
+
+- I file shader sono stringhe JS `W_*` che vengono concatenate nel build.
+- `W_LIB` contiene costanti, hash/noise, `Uni`, funzioni comuni.
+- `W_BIND` contiene `Body`, i binding `@group(0)` della scena e `shadowCast`/`ringShadow`.
+- Le pipeline usano `createScenePipeline` (layout `scenePipelineLayout`) o `createFullscreenPipeline` (layout auto).
+- I nomi degli entry point sono quasi sempre `vs`/`fs`.
+- Il quad fullscreen è un triangolo con UV fuori schermo (`W_QUAD`).
+
+### 5.2 Uniform `Uni` (44 float)
+
+| Slot | Contenuto |
+|---|---|
+| `cam.xyz` | camera assoluta (world) |
+| `cam.w` | `clock.animSeconds` |
+| `fwd.xyz` | forward |
+| `fwd.w` | `tanHalfFov` |
+| `rgt.xyz` | right |
+| `rgt.w` | `tanX = tanHalfFov * aspect` |
+| `upv.xyz` | up |
+| `upv.w` | `NEAR` |
+| `sun.xyz` | centro Sole (camera-relativo) |
+| `sun.w` | angular radius del Sole |
+| `sunc.rgb` | colore/irradianza solare |
+| `sunc.w` | raggio display del Sole |
+| `scr` | width, height, 1/width, 1/height |
+| `misc.x` | `simDays` |
+| `misc.y` | `OCT` |
+| `misc.z` | raggio angolare VERO del Sole (rad) per ombre/penombre; non sovrascriverlo |
+| `misc.w` | atmosphere steps |
+| `misc2.x` | numero shadow caster |
+| `misc2.y` | star brightness |
+| `misc2.z` | exposure |
+| `misc2.w` | riservato |
+| `misc3.xy` | sun screen UV |
+| `misc3.z` | sun flare visibility |
+| `misc3.w` | trueScale flag |
+| `origin.xyz` | camera assoluta in float (per pass assoluti) |
+| `origin.w` | riservato |
+
+Se aggiungi un uniform, aggiorna `uniformFloats` in `gpu-buffers.js`, `updateFrameUniforms()` e il commento in `Uni`.
+
+### 5.3 Body record (32 float)
+
+Vedi `writeBodyRecord()` in `scene-instances.js`:
+
+```text
+0-3   centro camera-relativo + bounding radius
+4-7   ellipsoid radii x,y,z + kind
+8-19  matrice body→world 3×3 + seed + parentSlot + phase
+20-23 atmosfera thickness, ring inner/outer/opacity
+24-27 tint rgb + ring style
+28-31 flux, atmo density, plume, seed
+```
+
+Non cambiare l'ordine senza aggiornare **sia** `writeBodyRecord` **sia** lo struct `Body` in `shader-lib.js` e tutti gli shader che lo leggono.
+
+### 5.4 Kind
+
+| kind | Corpo |
+|---|---|
+| 0 | Sun |
+| 1 | Mercury |
+| 2 | Venus |
+| 3 | Earth |
+| 4 | Moon |
+| 5 | Mars |
+| 6 | Jupiter |
+| 7 | Saturn |
+| 8 | Uranus |
+| 9 | Neptune |
+| 10 | Pluto |
+| 11 | Io |
+| 12 | Europa |
+| 13 | Ganymede |
+| 14 | Callisto |
+| 15 | Titan |
+| 16 | Enceladus |
+| 17 | Triton |
+| 18 | Charon |
+| 21 | Tethys |
+| 22 | Iapetus |
+| 23 | Titania |
+| 24 | Oberon |
+| 25 | Ariel |
+| 26 | Umbriel |
+| 27 | Ceres/Haumea/Makemake/Eris |
+| 28 | Phobos/Deimos/Mimas (triaxial) |
+| 29 | Halley (triaxial) |
+| 30 | Probe |
+| 31 | Vesta/Pallas/Hygiea |
+
+La mappatura è in `data.js`/`shader-bodies.js`. Se aggiungi un corpo, assegna un kind e gestiscilo in `surf()`, `W_GLOW` e, se ha anelli, in `W_RING`.
+
+### 5.5 Ring style
+
+`body.ring[2]` e `b.k.w`: `0` Saturn, `1` Uranus, `2` Neptune, `3` Jupiter. `RING_OCCLUSION_OPACITY = 0.5`: solo Saturn scrive depth.
+
+### 5.6 Blend/depth
+
+- Body: opaque, depth write.
+- Glow/atmosfere: additive, `noWrite`.
+- Ring thick: premultiplied, depth write.
+- Ring thin: premultiplied, `noWrite`.
+- Ring particles: additive, `noWrite`.
+- Orbit/belt/marker: additive, depth greater, `noWrite` (orbit lines usano `greater`).
+- Sky/stars: depth `always`.
+- Attenzione: `createFullscreenPipeline` con `ms` usa `AA`; le pipeline del pass scena con MSAA 4 devono dichiarare `ms`/`multisample` coerente.
+
+### 5.7 Errori tipici
+
+- `fwidth`/derivative in control flow non uniforme → risultati undefined. Calcola prima del `discard`.
+- Loop con `discard` e derivate: valuta le derivate prima delle branch.
+- `textureSample` in fragment va bene; nei vertex usare `textureSampleLevel`.
+- `select(a,b,cond)` per booleani; niente `if` con tipi misti.
+- Evita `pow(negative, ...)` e `normalize(0)`; usa `max(...,1e-6)`.
+- I nomi `g`, `f`, `b` possono collidere con variabili locali; controlla.
+
+---
+
+## 6. Come aggiungere un corpo celeste
+
+Checklist:
+
+1. **Dati** in `data.js`:
+   - `PLANETS`/`DWARFS`/`ASTEROIDS`/`MOONS`/`PROBES`;
+   - `r`, `axes` (se R2), `pole`, `spin`/W0/Wdot, `el` o `orbit`, `seed`, `meta`;
+   - `ATMO[kind]` se ha atmosfera;
+   - `ring` se ha anelli;
+   - `VIEW_DISTANCE_IN_RADII[kind]` se è una nuova classe.
+2. **BODY** in `bodies.js`: l'ordine di inserimento determina gli indici; `buildBodies()` deve restare coerente.
+3. **Shader**:
+   - `surf()` in `shader-bodies.js` per il nuovo `kind`;
+   - `W_GLOW` per atmosfera/plume;
+   - `W_RING` per anelli;
+   - eventuale `writeBodyRecord` per triaxial.
+4. **UI/Picker**: `group` corretto; `i18n` (nome/tipo); `search` placeholder se cambi il conteggio.
+5. **Pose**: aggiungi una voce in `SHOT_POSES` (`shots.js`) per test/screenshot.
+6. **Test**: elementi, determinismo, pose range, i18n; eventuale accuratezza.
+7. **README**: tabella 43 mondi, features, limiti.
+8. **Minimap**: `body.el`/`tint`/`group`.
+9. **Audio**: se il corpo è un gigante/ghiacciato, `updateSceneAudio` usa `kind`; verifica.
+10. **Performance**: nuovo corpo = nuovo draw/record; resta sotto `MAX_BODIES` (128).
+
+---
+
+## 7. Come modificare la UI
+
+- Markup e CSS stanno in `source/template.html`; gli ID sono usati da `dom.js`/`hud.js`/`keyboard.js`.
+- Le stringhe vanno in `i18n.js` per `en` e `it`; il test controlla la parità.
+- I bottoni HUD hanno `bindButton(id, handler)` in `keyboard.js`; i tooltip in `tips`.
+- Il picker è costruito da `panels.js`; i gruppi in `pickerGroups()`.
+- La minimappa è `minimap.js` (canvas 2D); non mischiare con il canvas WebGPU.
+- La card info è `hud.js`; aggiorna `informationRows` e `renderMoonLinks`.
+- Le label sono `labels.js`; collisioni/occlusione e click.
+- `template.html` contiene il menu (`#u`), il picker (`#pick`), gli eventi (`#evp`), la card (`#card`), la mappa (`#map`), il touch pad (`#touch`).
+- Non usare `innerHTML` con dati non fidati; i nomi dei corpi sono statici, ma resta prudente.
+- Accessibilità: `aria-label`, `aria-pressed`, `aria-expanded`, focus visibile, target ≥44 px su touch, `prefers-reduced-motion`.
+
+---
+
+## 8. Come modificare gli shader
+
+1. Individua il pass e il file:
+   - superficie: `W_BODY` in `shader-bodies.js`;
+   - atmosfere/Sole/cometa: `W_GLOW`;
+   - anelli: `W_RING`;
+   - particelle anelli: `W_RINGPART`;
+   - orbite: `W_ORBIT`;
+   - belt/marker: `W_BELT`/`W_MARK`;
+   - cielo/stelle: `shader-sky.js`;
+   - post: `shader-post.js`.
+2. Aggiungi le funzioni in `W_LIB` solo se condivise; altrimenti locali.
+3. Se aggiungi un binding: aggiorna layout in `gpu-bindings.js`, bind group, pipeline layout e `sceneBindGroup`.
+4. Se aggiungi una pipeline: `initGpuPipelines` e `renderer.js` draw order.
+5. Se aggiungi una texture: `gpu-textures.js`, sampler, bind group, `render-targets` se è un target.
+6. Se cambi un uniform: `gpu-buffers.js`, `scene-uniforms.js`, `Uni`.
+7. Verifica con `?dbg=`:
+   - `nosky`, `nostars`, `nobody`, `noglow`, `noring`, `noringpart`, `noorbit`, `nobelt`, `nopost`, `face`.
+8. Controlla il console: `createShaderModule` logga errori/warning. Non ignorare.
+
+### 8.1 LOD e `fp`
+
+- `fp` è il footprint del pixel in unità di raggio del corpo (o in radii per ring).
+- `fbmL`/`fbmC`/`ridged` usano `fp` per spegnere le ottave.
+- Non inserire `if` che saltano `fwidth`/derivate in modo non uniforme.
+- Per i primi piani, aggiungi frequenze più alte **solo** quando `fp` è piccolo, non aumentare il costo a tutti i pixel.
+- Per i giganti, il `viewMu` gonfia `fpe` sul lembo; attenzione a non perdere le bande.
+
+---
+
+## 9. Camera, input, navigazione
+
+- Stato camera in `app-state.js` (`camera` yaw/pitch, velocity, look, `followFocus`, `orbitDrag`).
+- `camera.js`: `lookAt`, `updateCameraBasis`, `snapPose`, `startTravel`, `pushCameraOutOfBodies`, `updateTravelCamera`, `updateFreeFlightCamera`, `orbitCameraBy`, `project`, `zoomTowardFocus`.
+- `pointer.js`: pointer lock, left-drag look, right-drag orbit, two-finger pinch, wheel; `keyboard.js`: comandi, `G` follow/free camera.
+- `followFocusedBody()` in `main.js` trasla la camera con il corpo focalizzato solo se `followFocus`; `G` la disaccoppia per il volo libero.
+- `travel` è un oggetto transitorio; la durata dipende dalla distanza e il target può essere annullato con input. Non lasciarlo attivo dopo `startTravel`.
+- `pushCameraOutOfBodies` usa sfere e include `body.atmo[0]` come clearance, così non si entra nell'atmosfera; gli anelli non hanno ancora una collisione dedicata.
+- `zoomTowardFocus` fa dolly verso il centro del corpo, non lungo il forward.
+- `project()` usa CSS pixels; label/minimap usano `clientWidth/Height`.
+- `fovDegrees` 1–65; `tanHalfFov` va aggiornato con `setFov`.
+- La scala è dichiarata in HUD (`CINEMATIC` / `1:1`); `?scale=true` imposta le distanze reali. `toggleTrueScale` rigenera le orbite all'epoca corrente.
+
+---
+
+## 10. GPU: risorse e pipeline
+
+- Device: `gpu.js`; `HDR_FORMAT = rgba16float`; `DEPTH_FORMAT = depth32float`.
+- Target in `render-targets.js`; `resizeRenderer(force)` ricrea texture e pass descriptor.
+- `resizeRenderer(true)` è costoso: non chiamarlo ogni frame; il piano P3 chiede una scala a gradini/prealloc.
+- Buffer in `gpu-buffers.js`; upload in `scene-uniforms.js`/`scene-instances.js`; bind group in `gpu-bindings.js`; pipeline in `gpu-pipelines.js`.
+- `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=12`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
+- `ringGroups` creati una volta per pianeta con anelli; `initRingParticleGroups`.
+- `bakeSkyCubemap()` al boot; `skyTexture` cubemap 6 facce; mip manuali.
+- `gpuQueue.writeBuffer` per frame; evita allocazioni per frame.
+
+---
+
+## 11. Performance e qualità
+
+- Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low; `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
+- `pixelBudget` in `render-targets.js`; `updateAdaptiveResolution()` in `main.js` ogni 1,5 s.
+- Non aggiungere `createTexture`/`createBuffer` nel frame loop.
+- Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
+- I belt/ring particle sono vertex-heavy; usa LOD/culling prima di aumentare i conteggi.
+- Le atmosfere fanno raymarch + shadowCast + ringShadow; riduci step/loop prima di aggiungere altri effetti.
+- `BLOOM_N=5`; il bloom è a metà risoluzione; non aggiungere pass full-res senza budget.
+- Misura con timestamp GPU (da implementare) e con `?perf=1`; non fidarti di rAF in tab in background.
+
+---
+
+## 12. Test e verifica
+
+### 12.1 Test puri
+
+`source/test/regression.test.mjs` carica i file puri in una VM. Se aggiungi un modulo puro, aggiungilo a `pureSources` e esporta le funzioni in `globalThis.__m`.
+
+Copre: tempo, Keplero, effemeridi, i18n, orbite, belt, stelle, ring, eventi, pose.
+
+### 12.2 Screenshot
+
+```sh
+node ../tools/shoot.mjs \
+  --url "file://$(pwd)/../index.html?shot=1" \
+  --out ../shots \
+  --poses saturn,earth,jupiter,mars,venus,mercury,sun,moon,uranus,neptune,pluto,vesta,pallas,hygiea,belt,orrery,neptunenight,saturnshadow \
+  --w 1600 --h 900 --wait 500
+```
+
+Pose speciali in `shots.js`: `saturnwide`, `saturnshadow`, `earthnight`, `earthlimb`, `neptunenight`, `jupitergrs`, `jupiterpolar`, `ringclose`, `belt`, `beltfield`, `orrery`, `milky`.
+
+Per una posa arbitraria:
+
+```sh
+node ../tools/shoot.mjs --url "file://.../index.html?shot=1" --out ../shots \
+  --eval "window.__pose('enceladus',0.9,0.15,0.8)" --w 1600 --h 900 --wait 300
+```
+
+Debug:
+
+```text
+?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,face
+?q=high|medium|low
+?shot=1
+?date=2026-08-12T17:47:00Z
+```
+
+`window.__info()` → risoluzione/focus/bodies/lv/aa.
+`window.__dbg()` → camera, near, fov, trueScale, counts, exposure, flags.
+`window.__belt()` → statistiche belt.
+
+### 12.3 Browser manuale
+
+```sh
+python3 -m http.server 8080
+# http://localhost:8080/
+```
+
+Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingua, mobile (DevTools), tastiera, wheel, pointer lock.
+
+### 12.4 CI
+
+`.github/workflows/pages.yml` esegue `npm ci`, `npm test`, `npm run check` su Ubuntu. Le screenshot WebGPU non sono in CI: se le aggiungi, assicurati che il runner abbia Chrome/WebGPU o degrada a smoke test.
+
+---
+
+## 13. Errori da non fare
+
+1. **Non editare `index.html`.** Il build lo sovrascrive; `check.mjs` confronta e ripristina.
+2. **Non rompere il determinismo.** Usa `createRandom(seed)`, non `Math.random()`, per belt/stelle/ring.
+3. **Non cambiare l'ordine di `BODY` senza aggiornare gli indici hard-coded** (es. `BODY[5]`, `BODY[6]`, `focus=6`, `focus=9`, `__dbg`).
+4. **Non usare `performance.now()` per la simulazione.** Usa `clock.simDays`/`simulationSpeed`.
+5. **Non fare `textureSample` in vertex shader.**
+6. **Non usare derivate in branch non uniformi.**
+7. **Non mischiare camera-relative e world-space.** Se scrivi una posizione assoluta in un body record, il jitter tornerà.
+8. **Non introdurre dipendenze runtime** o fetch esterni nella modalità base.
+9. **Non cambiare i dati fisici senza test/accuracy**; se lo fai, aggiorna README e badge.
+10. **Non lasciare `console.log` nel frame loop.**
+11. **Non aggiungere stringhe solo in inglese.**
+12. **Non ignorare gli errori WGSL**: un warning può diventare un artefatto.
+13. **Non usare `resizeRenderer(true)` per animare la risoluzione.**
+14. **Non mettere `discard` prima di `fwidth` in shader con derivati.**
+15. **Non assumere che `body.R` sia il raggio equatoriale**: è il raggio di bounding (max degli assi); `body.axes` contiene i tre semiassi effettivi. `body.pol` resta solo come fallback.
+16. **Non cambiare `body.flux` senza ricalibrare l'esposizione**: ora è `1/r²` fisico e `computeExposureTarget()` lo compensa. Un'esposizione duplicata brucia i giganti o rende Nettuno nero.
+17. **Non usare `U.sun.w` per le ombre**: è il raggio del Sole *display*; le ombre usano `U.misc.z`, il raggio angolare vero, altrimenti un'eclissi solare non è più possibile.
+18. **Il modello lunare è ELP2000 troncato**: se cambi i termini, aggiorna i test di eclissi; non tornare a `phase + TAU*d/P` senza node/perigee.
+
+---
+
+## 14. Priorità correnti (allineate a PLAN.md)
+
+### P0 — fai subito
+
+- `B0.1` muro Kuiper/belt: `shader-scene.js` `W_BELT`, `belts.js`, `gpu-buffers.js`.
+- `B0.2` flusso `1/r²` e LOD particelle.
+- `B0.3` tone mapping/color management; Encelado/Nettuno/Giove.
+- `B1.5` alone verde di Plutone: `W_GLOW` default green.
+- `B1.3` scheggia bianca di Saturno (debug `noring`/`noringpart`/`nobody`).
+
+### P1 — subito dopo
+
+- `B1.1` dettaglio multi-scala close-up.
+- `B1.2` Earth night lights.
+- `B1.3` ring shadows/ringlets.
+- `B1.4` Venere scanline.
+- `B1.8`/`B1.7` Giove/Nettuno.
+- `N1–N5` camera/travel/collision.
+- `P2–P4` profiling/adaptive.
+
+### P2/P3
+
+- Data pack reali, Gaia, tour, photo mode, audio, accessibilità, educational.
+
+---
+
+## 15. Convenzioni di commit e PR
+
+- Un commit = un concetto; messaggio in inglese, imperativo: `fix(belt): ...`, `feat(scale): ...`, `perf(post): ...`, `docs: ...`.
+- Prima del commit: `npm test && npm run build && npm run check`.
+- Aggiorna `index.html` nel commit **solo** se il build lo cambia (deve essere committato perché il sito serve quello).
+- Non committare `shots/`, `verify/`, `node_modules/`, `.DS_Store`.
+- Se cambi screenshot di riferimento, spiega perché.
+- Se aggiungi un data pack, includi checksum e licenza.
+- Mantieni il commit di rollback `0b9cd85` intatto.
+
+---
+
+## 16. Checklist di fine task
+
+- [ ] Ho letto `PLAN.md` e la sezione pertinente.
+- [ ] Ho modificato i sorgenti, non `index.html`.
+- [ ] `npm test` passa.
+- [ ] `npm run build` e `npm run check` passano.
+- [ ] Ho verificato la scena con almeno 2 pose headless e, se UI, nel browser.
+- [ ] Nessun errore/warning WGSL nuovo.
+- [ ] Nessuna nuova allocazione per frame.
+- [ ] Ho aggiornato i18n (EN+IT), README, AGENTS se serve.
+- [ ] Ho aggiunto/aggiornato i test.
+- [ ] Ho misurato la performance se ho toccato shader/particelle.
+- [ ] Ho aggiornato il piano se ho scoperto un nuovo bug o cambiato una decisione.
+- [ ] Il commit è piccolo e descrittivo.
+
+---
+
+## 17. Riferimenti rapidi
+
+- Build: `source/build.mjs`; entry point: `source/src/main.js`.
+- Test: `source/test/regression.test.mjs`; screenshot: `tools/shoot.mjs`.
+- Debug: `?dbg=...`; performance: `?perf=1` (da implementare).
+- Fonti dati consigliate: JPL Horizons/DE440, IAU WGCCRE 2015, NASA/GSFC, USGS Astrogeology, Cassini UVIS/RSS, Gaia DR3, Natural Earth, NASA Blue/Black Marble, MOLA/LOLA, ESO Milky Way.
+- Baseline: `0b9cd85`.
+
+> Se qualcosa non è chiaro, **non indovinare**: apri il file, cerca la funzione con `grep`, riproduci con una posa headless, isola con `?dbg=`, e aggiorna il piano.

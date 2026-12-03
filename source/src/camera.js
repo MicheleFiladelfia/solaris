@@ -89,9 +89,12 @@ function startTravel(index, instant) {
   const sp = sin(camera.pitch);
   const sy = sin(camera.yaw);
   const cy = cos(camera.yaw);
+  const destination = bodyPose(index, 0.82, 0.30);
+  const travelDistance = hypot(destination[0] - camera.x, destination[1] - camera.y, destination[2] - camera.z);
+  // A nearby moon should not take as long as a trip from the Sun to Neptune.
   travel = {
     t: 0,
-    dur: 2.9,
+    dur: clamp(0.85 + Math.log10(1 + travelDistance / max(BODY[index].R, 0.1)) * 0.72, 1.05, 4.2),
     sx: camera.x, sy: camera.y, sz: camera.z,
     fx0: cp * cy, fy0: cp * sy, fz0: sp,
   };
@@ -104,7 +107,10 @@ function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
     const dy = camera.y - body.pos[1];
     const dz = camera.z - body.pos[2];
     const distance = hypot(dx, dy, dz);
-    const minimumDistance = body.R * clearanceScale + 0.02;
+    // Atmospheres are part of the collision volume: a 1.035 R sphere let the
+    // camera glide inside Earth's blue limb and through Venus' haze.
+    const atmosphereClearance = body.atmo ? 1 + body.atmo[0] + 0.02 : 1;
+    const minimumDistance = body.R * max(clearanceScale, atmosphereClearance) + 0.02;
     if (distance >= minimumDistance || distance <= 1e-9) continue;
 
     const nx = dx / distance;
@@ -175,6 +181,38 @@ function updateCinematicCamera(dt, body) {
   const elevation = (body.ring ? 0.42 : 0.24) + 0.10 * cos(cinematicOrbitTime * 0.7);
   const position = bodyPose(focus, azimuth, elevation);
   lookAt(position[0], position[1], position[2], body.pos[0], body.pos[1], body.pos[2]);
+}
+
+/** Right-drag orbit around the focused body, preserving the orbit radius. */
+function orbitCameraBy(dx, dy) {
+  const body = BODY[focus];
+  const pole = bodyPole(body);
+  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const ox = camera.x - body.pos[0];
+  const oy = camera.y - body.pos[1];
+  const oz = camera.z - body.pos[2];
+  const distance = max(hypot(ox, oy, oz), body.R * 1.08);
+  const wx = ox * ax + oy * ay + oz * az;
+  const wy = ox * bx + oy * by + oz * bz;
+  const wz = ox * pole[0] + oy * pole[1] + oz * pole[2];
+  let azimuth = atan2(wy, wx) - dx * 0.006;
+  let elevation = clamp(asin(clamp(wz / distance, -1, 1)) + dy * 0.006, -1.38, 1.38);
+  const ce = cos(elevation);
+  const se = sin(elevation);
+  const ca = cos(azimuth);
+  const sa = sin(azimuth);
+  const nx = (ax * ca + bx * sa) * ce + pole[0] * se;
+  const ny = (ay * ca + by * sa) * ce + pole[1] * se;
+  const nz = (az * ca + bz * sa) * ce + pole[2] * se;
+  lookAt(
+    body.pos[0] + nx * distance,
+    body.pos[1] + ny * distance,
+    body.pos[2] + nz * distance,
+    body.pos[0], body.pos[1], body.pos[2],
+  );
+  travel = null;
+  cinematicOrbitTime = 0;
+  camera.velocityX = camera.velocityY = camera.velocityZ = 0;
 }
 
 /** Distance from the camera to the nearest surface, clamped at zero. */
@@ -269,15 +307,17 @@ function project(x, y, z) {
   ];
 }
 
-/** Zoom toward/away from the focused body, proportional to its distance. */
+/** Dolly toward the focused body's centre, not along the current view. */
 function zoomTowardFocus(fraction) {
   const body = BODY[focus];
-  const distance = max(
-    hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
-    body.R * 0.2,
-  );
-  const step = clamp(fraction, -0.35, 0.35) * distance;
-  camera.x += camera.forwardX * step;
-  camera.y += camera.forwardY * step;
-  camera.z += camera.forwardZ * step;
+  const dx = body.pos[0] - camera.x;
+  const dy = body.pos[1] - camera.y;
+  const dz = body.pos[2] - camera.z;
+  const distance = max(hypot(dx, dy, dz), body.R * 1.05);
+  const step = clamp(fraction, -0.35, 0.35) * max(distance - body.R, body.R * 0.15);
+  camera.x += dx / distance * step;
+  camera.y += dy / distance * step;
+  camera.z += dz / distance * step;
+  travel = null;
+  cinematicOrbitTime = 0;
 }

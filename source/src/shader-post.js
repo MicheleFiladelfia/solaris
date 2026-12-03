@@ -12,8 +12,11 @@ const W_PRE = W_LIB + W_QUAD + /*wgsl*/`
 @group(0) @binding(2) var<uniform> U: Uni;
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let c = textureSampleLevel(tSrc, sSrc, in.uv, 0.0).rgb;
+  // Bloom only the genuinely HDR emitters (Sun, glints, city lights). Planet
+  // discs are bright but should not be veiled by their own bloom: the old
+  // 0.95 threshold bloomed the whole Enceladus/Neptune disc and erased detail.
   let lum = max(max(c.r, c.g), c.b) * U.misc2.z;
-  let s = smoothstep(0.0, 0.65, lum - 0.95);
+  let s = smoothstep(0.0, 1.10, lum - 2.20);
   return vec4f(c * s, 1.0);
 }
 `;
@@ -89,7 +92,7 @@ fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43
   let b = textureSampleLevel(tSrc, sSrc, uv + ca * 0.00035, 0.0).b;
   var col = vec3f(r, g, b);
   let bl = textureSampleLevel(tBloom, sSrc, uv, 0.0).rgb;
-  col += bl * 0.075;
+  col += bl * 0.050;
   let sunUV = U.misc3.xy;
   let sv = U.misc3.z;
   if (sv > 0.001) {
@@ -102,7 +105,9 @@ fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43
   }
   col *= U.misc2.z;
   col = aces(col);
-  col = pow(col, vec3f(1.0 / 2.2));
+  let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
+  col = mix(vec3f(luma), col, 1.08);
+  col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));
   let v = length((uv - 0.5) * vec2f(1.06, 1.0)) * 1.32;
   col *= 1.0 - 0.34 * pow(v, 2.3);
   col += (hash(uv * U.scr.xy + U.cam.w) - 0.5) / 255.0;

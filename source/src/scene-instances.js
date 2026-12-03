@@ -29,16 +29,20 @@ function writeBodyRecord(offset, body, parentSlot = -1, originX = 0, originY = 0
   const data = bodyFloats;
   const matrix = body.mat;
   const triaxial = body.kind === 28 || body.kind === 29;
-  const radiusX = triaxial ? body.R * 1.18 : body.R;
-  const radiusY = triaxial ? body.R * 0.96 : body.R;
+  // Prefer explicit triaxial axes (Vesta, Haumea, Halley, Phobos, ...). The
+  // old path used an oblate sphere for every asteroid and a generic 1.18/0.96
+  // scale for the two irregular moon kinds.
+  const radiusX = body.axes ? body.axes[0] : triaxial ? body.R * 1.18 : body.R;
+  const radiusY = body.axes ? body.axes[1] : triaxial ? body.R * 0.96 : body.R;
+  const radiusZ = body.axes ? body.axes[2] : body.pol;
 
   data[offset] = body.pos[0] - originX;
   data[offset + 1] = body.pos[1] - originY;
   data[offset + 2] = body.pos[2] - originZ;
-  data[offset + 3] = max(radiusX, body.R);
+  data[offset + 3] = body.R;
   data[offset + 4] = radiusX;
   data[offset + 5] = radiusY;
-  data[offset + 6] = body.pol;
+  data[offset + 6] = radiusZ;
   data[offset + 7] = body.kind;
 
   data[offset + 8] = matrix[0];
@@ -201,7 +205,7 @@ function uploadShadowCasters(camX, camY, camZ) {
   let count = 0;
   for (let k = 0; k < BODY.length && count < MAX_SHADOW_CASTERS; k++) {
     const body = BODY[drawOrder[k]];
-    if (body.probe || body.R < 30 * KM_TO_EARTH_RADII || body.kind === 0) continue;
+    if (body.probe || body.kind === 0) continue;
     casterIndices[count++] = drawOrder[k];
   }
 

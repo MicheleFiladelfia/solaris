@@ -19,9 +19,20 @@ function createSunBody() {
   };
 }
 
+/** Resolve the triaxial axes in world units; fall back to mean radius + flat. */
+function bodyAxesFor(record, meanRadiusKm) {
+  if (record.axes) {
+    const axes = record.axes.map((axis) => axis * KM_TO_EARTH_RADII);
+    return { axes, R: max(axes[0], axes[1], axes[2]), pol: axes[2] };
+  }
+  const radius = meanRadiusKm * KM_TO_EARTH_RADII;
+  return { axes: null, R: radius, pol: radius * (1 - (record.flat || 0)) };
+}
+
 function appendHeliocentricBody(planet, group, idToIndex) {
   const index = BODY.length;
   idToIndex[planet.id] = index;
+  const shape = bodyAxesFor(planet, planet.r);
 
   const body = {
     id: planet.id, name: planet.name, kind: planet.kind, parent: 0,
@@ -29,10 +40,14 @@ function appendHeliocentricBody(planet, group, idToIndex) {
     // and the minimap group it with the dwarf planets.
     group: planet.id === 'pluto' ? 'dwarf' : group,
     orbitIdx: HELIOS.length,
-    R: planet.r * KM_TO_EARTH_RADII,
-    pol: planet.r * KM_TO_EARTH_RADII * (1 - (planet.flat || 0)),
+    R: shape.R,
+    pol: shape.pol,
+    axes: shape.axes,
     pole: iauPoleToEcliptic(planet.pole[0], planet.pole[1]),
-    spin: planet.spin, seed: planet.seed, flux: 0, rAU: planet.el[0],
+    spin: planet.spin,
+    w0: planet.w0 != null ? planet.w0 : null,
+    wdot: planet.wdot != null ? planet.wdot : null,
+    seed: planet.seed, flux: 0, rAU: planet.el[0],
     el: planet.el, comet: !!planet.comet,
     atmo: ATMO[planet.kind] || null,
     ring: planet.ring || null,
@@ -53,11 +68,15 @@ function appendMoonBody(moon, idToIndex) {
   const referencePole = moon.frame === 'ecl' ? [0, 0, 1] : parent.pole;
   const orientation = orbitRotationMatrix(referencePole, moon.inc * DEG, moon.node * DEG, identityMatrix3());
   const orbitalRadius = moon.r * KM_TO_EARTH_RADII;
+  const shape = moon.axes
+    ? bodyAxesFor(moon, moon.r)
+    : { axes: null, R: orbitalRadius, pol: orbitalRadius * (moon.kind === 28 ? 0.82 : 1) };
 
   BODY.push({
     id: moon.id, name: moon.name, kind: moon.kind, parent: parentIndex, group: 'moon',
-    R: orbitalRadius,
-    pol: orbitalRadius * (moon.kind === 28 ? 0.82 : 1),
+    R: shape.R,
+    pol: shape.pol,
+    axes: shape.axes,
     pole: [orientation[2], orientation[5], orientation[8]],
     spin: moon.P, seed: moon.seed, flux: 0, rAU: parent.rAU,
     orbit: {

@@ -20,6 +20,7 @@ const FILES = [
   'math.js',          // scalar + 3x3 orientation helpers
   'time.js',          // simulation clock and date formatting
   'kepler.js',        // Kepler solver and JPL element evaluator
+  'lunar.js',         // truncated ELP2000/Meeus lunar theory
   'data.js',          // physical constants and the world catalogue
   'events.js',        // astronomical event bookmarks
   'i18n.js',          // EN/IT dictionary

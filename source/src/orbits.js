@@ -9,12 +9,15 @@
  * Precompute the in-plane constants of an osculating heliocentric ellipse.
  * Keeping this out of the sampling loop avoids 4097 redundant trig calls.
  */
-function orbitSampleContext(elements) {
-  const a = elements[0];
-  const e = elements[1];
-  const inclination = elements[2] * DEG;
-  const longitudeOfPerihelion = elements[4] * DEG;
-  const ascendingNode = elements[5] * DEG;
+function orbitSampleContext(elements, centuries = 0) {
+  // Sample the osculating ellipse at the current epoch, not at J2000: JPL's
+  // secular rates otherwise leave the line visibly offset from the planet
+  // after a jump to 1800 or 2100.
+  const a = elements[0] + (elements[6] || 0) * centuries;
+  const e = elements[1] + (elements[7] || 0) * centuries;
+  const inclination = (elements[2] + (elements[8] || 0) * centuries) * DEG;
+  const longitudeOfPerihelion = (elements[4] + (elements[10] || 0) * centuries) * DEG;
+  const ascendingNode = (elements[5] + (elements[11] || 0) * centuries) * DEG;
   return {
     a, e,
     argumentOfPerihelion: longitudeOfPerihelion - ascendingNode,
@@ -42,12 +45,13 @@ function orbitPoint(context, trueAnomaly) {
  * Sample every heliocentric orbit into a packed Float32Array of vec4f
  * (x, y, z, 1). ORBIT_N points per body; the last point closes the loop.
  */
-function buildHeliocentricOrbitPaths() {
+function buildHeliocentricOrbitPaths(epochDays = 0) {
   const bodies = [...PLANETS, ...DWARFS, ...ASTEROIDS];
   const packed = new Float32Array(bodies.length * ORBIT_N * 4);
+  const centuries = epochDays / JULIAN_CENTURY_DAYS;
 
   bodies.forEach((planet, orbitIndex) => {
-    const context = orbitSampleContext(planet.el);
+    const context = orbitSampleContext(planet.el, centuries);
     const base = orbitIndex * ORBIT_N * 4;
 
     for (let sample = 0; sample < ORBIT_N; sample++) {
@@ -95,6 +99,17 @@ function buildMoonOrbitPaths(parentIndex, out) {
     const plane = orbitRotationMatrix(orbit.ref || parent.pole, orbit.inc, node, identityMatrix3());
 
     for (let sample = 0; sample < MOON_N; sample++) {
+      // The Moon's path follows the ELP2000 model over one sidereal month;
+      // the other moons keep their osculating ellipse.
+      if (body.id === 'moon') {
+        const lunar = lunarGeocentricPosition(simDaysNow + (sample / MOON_SEG) * 27.321661);
+        const offset = (moonCount * MOON_N + sample) * 4;
+        out[offset] = parent.pos[0] + lunar.x * KM_TO_EARTH_RADII;
+        out[offset + 1] = parent.pos[1] + lunar.y * KM_TO_EARTH_RADII;
+        out[offset + 2] = parent.pos[2] + lunar.z * KM_TO_EARTH_RADII;
+        out[offset + 3] = 1;
+        continue;
+      }
       // As with the heliocentric paths, the last point repeats the first.
       const trueAnomaly = (sample === MOON_SEG ? 0 : sample / MOON_SEG) * TAU;
       const radius = orbit.a * (1 - orbit.e * orbit.e) / (1 + orbit.e * cos(trueAnomaly));

@@ -30,7 +30,11 @@ function updateHeliocentricBodies(centuriesSinceJ2000) {
     body.pos[1] = tmpPosition[1] / eclipticRadius * displayRadius;
     body.pos[2] = tmpPosition[2] / eclipticRadius * displayRadius;
     body.rAU = distanceAU;
-    body.flux = 1.75 * pow(1 / max(distanceAU, 0.05), 0.8);
+    // Physical inverse-square solar irradiance, normalised to 1 at 1 AU.
+    // Exposure adaptation below turns this into a usable image while keeping
+    // the relative brightness of bodies at different heliocentric distances
+    // honest (the old 1/r^0.8 expression compressed the outer system).
+    body.flux = 1.0 / max(distanceAU * distanceAU, 1e-6);
   }
 }
 
@@ -41,12 +45,26 @@ function updateHeliocentricBodies(centuriesSinceJ2000) {
  */
 function updateMoonBodies(days) {
   let charon = null;
+  const lunar = lunarGeocentricPosition(days);
 
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
     if (!body.orbit) continue;
 
     const parent = BODY[body.parent];
+
+    // The Moon gets the truncated ELP2000 model; mean elements alone put the
+    // 2026 eclipse umbra several degrees away from the Earth.
+    if (body.id === 'moon') {
+      body.pos[0] = parent.pos[0] + lunar.x * KM_TO_EARTH_RADII;
+      body.pos[1] = parent.pos[1] + lunar.y * KM_TO_EARTH_RADII;
+      body.pos[2] = parent.pos[2] + lunar.z * KM_TO_EARTH_RADII;
+      body.flux = parent.flux;
+      body.rAU = parent.rAU;
+      body.locked = atan2(lunar.y, lunar.x);
+      continue;
+    }
+
     const orbit = body.orbit;
     const meanAnomaly = orbit.phase + TAU * days / orbit.P;
     const [, trueAnomaly] = orbit.e > 1e-4
@@ -127,7 +145,7 @@ function positionProbeOnDeepSpaceTrack(body, probe, days) {
   body.pos[1] = direction[1] * displayRadius;
   body.pos[2] = direction[2] * displayRadius;
   body.rAU = distanceAU;
-  body.flux = 1.75 * pow(1 / distanceAU, 0.8);
+  body.flux = 1.0 / max(distanceAU * distanceAU, 1e-6);
 }
 
 function updateSpacecraft(days) {
@@ -151,7 +169,10 @@ function updateBodyOrientations(days) {
     // else is a simple sidereal period around its IAU pole.
     if (body.kind === 3) spin = earthRotationAngle(days);
     else if (body.orbit) spin = body.locked;
-    else spin = TAU * days / body.spin + 2.1;
+    else if (body.w0 != null && body.wdot != null) {
+      // IAU WGCCRE prime meridian: W = W0 + Wdot * d (degrees).
+      spin = (body.w0 + body.wdot * days) * DEG;
+    } else spin = TAU * days / body.spin + 2.1;
     body.phase = spin;
     bodyRotationMatrix(body.pole, spin, body.mat);
   }

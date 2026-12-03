@@ -7,12 +7,20 @@
 /** Toggle compressed vs 1:1 heliocentric distances. */
 function toggleTrueScale() {
   trueScale = !trueScale;
-  orbitPathData = buildHeliocentricOrbitPaths();
+  orbitEpochDays = clock.simDays;
+  orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays);
   gpuQueue.writeBuffer(orbitPathBuffer, 0, orbitPathData);
   updateWorld(clock.simDays);
   worldNeedsUpdate = true;
   snapPose(focus, 0.82, 0.30);
   travel = null;
+  try {
+    const url = new URL(location.href);
+    if (trueScale) url.searchParams.set('scale', 'true');
+    else url.searchParams.delete('scale');
+    history.replaceState(null, '', url.toString());
+  } catch { /* file:// can refuse */ }
+  showToast(trueScale ? T('scaleTrueTip') : T('scaleCompressedTip'), 2600);
   updateHud();
 }
 

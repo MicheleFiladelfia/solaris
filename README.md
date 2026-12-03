@@ -2,7 +2,7 @@
 
 ![WebGPU](https://img.shields.io/badge/WebGPU-Procedural-ffb765?style=flat-square&labelColor=08090c)
 ![Zero Assets](https://img.shields.io/badge/Assets-Zero_External_Files-6ee7ff?style=flat-square&labelColor=08090c)
-![Single File](https://img.shields.io/badge/Build-Single_HTML_(228_kB)-eae6df?style=flat-square&labelColor=08090c)
+![Single File](https://img.shields.io/badge/Build-Single_HTML_(238_kB)-eae6df?style=flat-square&labelColor=08090c)
 ![License: MIT](https://img.shields.io/badge/License-MIT-9b948a?style=flat-square&labelColor=08090c)
 
 An ultrarealistic, zero-asset procedural solar system rendered in WebGPU and shipped as a single self-contained HTML file ([index.html](index.html)).
@@ -48,17 +48,18 @@ Solaris requires **WebGPU**:
 - **Rayleigh + Mie atmospheres**: the raymarched atmosphere integrates per-channel extinction derived from each world's tint (`1/lambda^4` scaling gives Earth the real vertical optical depths, ~0.03/0.10/0.30 in R/G/B), with a Henyey–Greenstein aerosol lobe, a Chapman-style airmass on the sun ray (so the terminator reddens from first principles), solar-disc penumbrae, ring shadowing, night-side airglow, and a flux-conserving exponential scale height. Results: a bright blue Earth limb, an orange Titan haze, a thin Mars limb, and no faint haze washing out the day side.
 - **A living star**: the Sun is shaded with two-term limb darkening, jittered-cell granulation, and an 11-year activity cycle — sunspots appear in active regions, migrate equatorward (butterfly diagram) and vanish at minimum — plus a streamer corona. Planetary cloud decks advect with latitude-dependent zonal winds (Jupiter and Saturn shear, Venus super-rotates retrograde in 4.2 days), and named features such as the Great Red Spot drift relative to System III. Saturn gets its own deck: a latitude profile built from the Cassini belt/zone nomenclature (EB, TZ, TropB, NTB, NPB, NPZ at 10/20/30/38/47/55/65/75°) tinted in true colour, sheared by twenty jets, and textured by three shear-aligned filament layers whose contrast is preserved at every zoom by `fbmC` (a zero-mean filtered fbm that does not bias a faded octave into a flat offset).
 - **Physically inspired lighting details**: volumetric raymarched atmospheres with eclipse and ring shadowing, analytical ring planes (Saturn, Uranus, Neptune, Jupiter gossamer) with forward/backscatter, directional planetshine & ringshine, a twilight haze that softens the terminator of every giant instead of clipping it to black, class-appropriate limb darkening (Saturn is the most strongly darkened), copper-red lunar eclipse shadows, exposure-aware HDR bloom (`W_PRE`), ACES filmic tone mapping, zodiacal light, and a Milky Way + Deep Sky (Andromeda M31, Orion M42, Pleiades M45) cubemap (`W_SKYBAKE`). The galaxy is baked at low frequency; the 60 brightest catalogue stars plus a magnitude-limited synthetic sky are drawn as native-resolution, spectrally coloured PSFs with diffraction spikes (`W_STARS`), so stars stay crisp without a giant sky texture.
-- **Ring and belt particles**: An instanced Keplerian particle pass (`W_RINGPART`) adds shadowed, lit ring boulders to Saturn, Uranus, Neptune and Jupiter's gossamer rings; the main belt, Jupiter Trojans and Kuiper belt are GPU-solved with spectral-class colours, Kirkwood gaps and collisional families (`W_BELT`). Belt members are deliberately drawn as screen-space splats; resolved splats are shaded as lit spheres. The three named asteroids (Vesta, Pallas, Hygiea) are full ellipsoid bodies. Trojan clouds are clustered tightly around L4/L5 and main-belt eccentricities are capped so the swarm stays between Mars and Jupiter.
-- **Stable brightness at every range**: exposure is driven only by the focused body's incident irradiance, never by whether the Sun happens to be inside the frame, and sub-pixel ring particles / belt members conserve flux, so rings no longer grow brighter as the camera pulls back.
-- **Ephemeris-anchored moons**: the Moon uses its anomalistic period plus the real regression of its node (18.6 y) and perigee (8.85 y) and a true tidally-locked rotation, so the solar and lunar eclipse bookmarks actually line up (regression tests check both 2026 eclipses); the Galilean mean longitudes satisfy the Laplace resonance and produce real mutual events; Enceladus' plume peaks at apoapsis.
+- **Ring and belt particles**: An instanced Keplerian particle pass (`W_RINGPART`) adds shadowed, lit ring boulders to Saturn, Uranus, Neptune and Jupiter's gossamer rings; the main belt, Jupiter Trojans and Kuiper belt are GPU-solved with spectral-class colours, Kirkwood gaps and collisional families (`W_BELT`). Belt members use inverse-square solar irradiance and flux-conserving sub-pixel splats: the Kuiper belt fades instead of accumulating into a bright rectangular wall, while the main belt keeps a deliberately faint unresolved-dust component. The three named asteroids (Vesta, Pallas, Hygiea) are triaxial ellipsoid bodies with real axis ratios, as are Phobos, Deimos, Haumea and Halley. Trojan clouds are clustered around L4/L5 and main-belt eccentricities are capped so the swarm stays between Mars and Jupiter.
+- **Stable brightness at every range**: exposure is driven only by the focused body's physical incident irradiance, never by whether the Sun happens to be inside the frame. Auto-exposure is the inverse of the inverse-square solar flux, so inner and outer worlds share a usable photographic range without pretending that Neptune receives as much light as Mercury. Sub-pixel ring particles and belt members conserve flux.
+- **Ephemeris-anchored moons**: the Moon uses a truncated ELP2000-82B/Meeus lunar theory (40 longitude, 30 latitude and 30 distance terms), a true tidally-locked rotation and the real node/perigee regression, so the solar and lunar eclipse bookmarks actually line up (regression tests check both 2026 eclipses). The Galilean mean longitudes satisfy the Laplace resonance and produce real mutual events; Enceladus' plume peaks at apoapsis.
 - **Precision-safe close approach**: Planet, ring, atmosphere, shadow-caster and sun uniforms are uploaded in camera-relative space, with the absolute camera origin supplied separately to orbit/belt/marker shaders. This removes float32 quantisation jitter when skimming a planet surface.
-- **Planetarium tools & reactive audio**: Searchable 43-world picker (`Tab`), scientific info card (`I`), astronomical event bookmarks, date jump & reverse time, telescopic variable FOV (`Z`/`X`/`C`), 1:1 true scale toggle (`V`), Photo Mode (`F`), PNG snapshot (`K`), one-click shareable view links (`Share`), interactive 2D orrery minimap (`N`), automatic EN/IT localization with toggle, URL `?date=` + `#world` deep-linking, and context-reactive procedural Web Audio ambience.
+- **Planetarium tools & reactive audio**: Searchable 43-world picker (`Tab`), scientific info card (`I`), astronomical event bookmarks (chronological), date jump & reverse time, telescopic variable FOV (`Z`/`X`/`C`), 1:1 true scale mode (`V` or `?scale=true`) with a persistent scale badge, right-drag orbit and `G` follow/free-camera toggle, distance-aware travel, Photo Mode (`F`), PNG snapshot (`K`), one-click shareable view links (`Share`), interactive 2D orrery minimap (`N`), automatic EN/IT localization with toggle, URL `?date=` + `#world` deep-linking, and context-reactive procedural Web Audio ambience.
 
 ## Scale & Ephemeris Model
 
 - **Unit scale**: `1` world unit = `1` Earth radius (`6371 km`).
-- **Body & moon scale**: Planet radii, planetary flattening, and moon orbital radii are to true relative scale. The Sun is drawn at `0.5×` its true relative radius (`SUN_SCALE = 0.5`) so inner orbits remain cleanly separable.
-- **Heliocentric radial compression**: Planetary distances follow `1300 × r_AU^0.6`, compressing outer-system distances to keep the solar system navigable while preserving heliocentric directions, orbital inclinations, axial tilts and planetary phases; shadows/eclipses are analytic approximations.
+- **Body & moon scale**: Planet radii use triaxial `[equatorial, equatorial, polar]` axes (equatorial for the gas giants), and moon orbital radii are to true relative scale. The Sun is drawn at `0.5×` its true relative radius in cinematic mode so inner orbits remain separable.
+- **Cinematic scale**: Heliocentric distances follow `1300 × r_AU^0.6`, compressing outer-system distances to keep the solar system navigable while preserving heliocentric directions, orbital inclinations, axial tilts and planetary phases. This is a navigation mode, not a 1:1 physical view; the HUD says `CINEMATIC`.
+- **True scale**: `V` (or `?scale=true`) switches to real heliocentric distances with a `1:1` HUD badge and a true-size Sun. Use the target picker, `Z/X` telescope FOV and right-drag orbit to navigate the real geometry.
 
 ## Controls
 
@@ -68,12 +69,14 @@ Solaris requires **WebGPU**:
 | `E` / `Q` | Ascend / descend |
 | `Shift` | Warp speed boost |
 | Mouse / Touch drag | Look around (click canvas on desktop for pointer lock, or drag) |
+| Right-drag | Orbit around the focused world |
 | Touch fly pad | On coarse pointers: forward/back/left/right and ascend/descend |
-| `Scroll` / Two-finger pinch | Zoom toward / away from focused world |
+| `Scroll` / Two-finger pinch | Dolly toward / away from the focused world |
 | `1` – `9`, `0` | Travel to Sun, Mercury … Neptune, Pluto (repeat key to cycle through moons) |
 | `Tab` | Open searchable picker for all 43 worlds & spacecraft |
 | `[` / `]` | Travel to previous / next world |
 | `R` | Recenter camera on focused world |
+| `G` | Toggle follow-target / free camera |
 | Click label / minimap | Travel to clicked world |
 | `Space` | Toggle smooth cinematic orbit of focused world |
 | `,` / `.` / `P` / `T` | Reverse / speed up / pause / jump to real-time Now |
@@ -84,7 +87,7 @@ Solaris requires **WebGPU**:
 | `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / open or close menu |
 | Language button | Switch EN / IT (auto-detected from browser locale, also persisted) |
 | URL hash (`#saturn`, `#vesta`) | Deep-link directly to any planet, dwarf planet, asteroid, comet, moon, or probe |
-| URL query | `?date=2026-08-12T17:47:00Z` simulation date, `?q=high` (`medium`, `low`) detail preset, `?dbg=nosky,nobody,…` debug passes, `?shot=1` headless verification mode |
+| URL query | `?date=2026-08-12T17:47:00Z` simulation date, `?q=high` (`medium`, `low`) detail preset, `?scale=true` true 1:1 distances, `?dbg=nosky,nobody,…` debug passes, `?shot=1` headless verification mode |
 
 ## Repository Structure
 
@@ -109,6 +112,7 @@ source/
     math.js            Scalars, RNG, 3x3 orientation math, display scale
     time.js            Simulation clock, clamping, date/time parsing & formatting
     kepler.js          Kepler solver, JPL elements, vis-viva speed
+    lunar.js           Truncated ELP2000/Meeus lunar theory
     data.js            Physical constants, planets, moons, probes, metadata
     events.js          Astronomical event bookmarks
     i18n.js            EN/IT dictionary, locale detection, and persistence
@@ -206,10 +210,10 @@ Poses can carry an optional fifth entry that jumps the clock, so a shot can show
 - The JPL approximate planetary elements are intended for roughly **1800–2050**; the UI clamps the clock to **1800–2100** so the 2061 Halley bookmark still works. Long time-accelerated runs therefore stay inside a safe Date range but are extrapolations.
 - Moon phases and spacecraft tracks are deliberately simplified/illustrative; they are not real-time ephemerides.
 - Eclipses, planet shadows and planetshine are analytic approximations: ellipsoid casters with a solar-disc penumbra for the ring shadows, analytic ringshine, no full multiple-scattering solution for the ring slab (a single-scattering reflectance plus an empirical multiple-scattering gain for optically thick rings at grazing solar elevation), and no ring self-shadowing (which only matters within a few hundredths of a degree of a ring-plane crossing).
-- The Moon is a mean-element model (anomalistic period + node/perigee regression): its elongation is good to a degree or two, enough for the eclipse bookmarks to line up, but it is not an eclipse-grade ephemeris.
-- The asteroid belt is a 26k-instance visualisation with a deliberately stylised sub-pixel size floor; only the tracked asteroids are actual bodies. Spacecraft are placeholders drawn as markers.
-- Heliocentric distances are radially compressed by default; use `V` for 1:1 scale. The galaxy cubemap is deliberately low-resolution and the stars are separate PSF sprites.
-- Earth's land mask is Natural Earth 1:110m, so coastlines are approximate at extreme close range.
+- The Moon uses a truncated ELP2000-82B/Meeus series (the largest 40/30/30 longitude/latitude/distance terms): its elongation is good to roughly a degree or two, enough for the eclipse bookmarks to line up, but it is not an eclipse-grade ephemeris. The other moons and spacecraft remain illustrative.
+- The asteroid belt is a 26k-instance visualisation with a deliberately stylised unresolved-dust floor for the main belt; the Kuiper belt has no such floor and fades with the inverse-square flux. Only the tracked asteroids are actual bodies. Spacecraft are placeholders drawn as markers.
+- Heliocentric distances are radially compressed by default; use `V`/`?scale=true` for 1:1 scale. The true-scale mode uses real distances but the same camera-relative float32 pipeline. The galaxy cubemap is deliberately low-resolution and the stars are separate PSF sprites.
+- Earth's land mask is Natural Earth 1:110m, so coastlines are approximate at extreme close range; the night-lights and cloud decks are procedural approximations rather than Black Marble/weather data.
 
 ## License & Credits
 

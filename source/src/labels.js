@@ -30,6 +30,7 @@ function initLabels() {
 
 function hideLabelElement(element) {
   element.disabled = true;
+  element.tabIndex = -1;
   if (!element.classList.contains('hide')) element.classList.add('hide');
   if (element.style.opacity) element.style.opacity = '0';
 }
@@ -123,8 +124,9 @@ function updateLabels() {
 
     placedLabels.push(labelX, point[1], labelWidth);
     element.disabled = false;
+    element.tabIndex = 0;
     if (element.classList.contains('hide')) element.classList.remove('hide');
     element.style.transform = `translate(${labelX.toFixed(1)}px,${point[1].toFixed(1)}px) translate(0,-50%)`;
-    element.style.opacity = index === focus ? '0.95' : '0.5';
+    element.style.opacity = index === focus ? '1.0' : '0.78';
   }
 }

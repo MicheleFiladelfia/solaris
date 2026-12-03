@@ -29,6 +29,13 @@ function bindPointerDown() {
   canvas.addEventListener('pointerdown', (event) => {
     if (menuOpen || document.pointerLockElement === canvas) return;
     if (activePopover) openPopover(null);
+    if (event.button === 2) {
+      orbitDrag = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      travel = null;
+      cinematicOrbitTime = 0;
+      canvas.setPointerCapture?.(event.pointerId);
+      return;
+    }
     if (activePointers.size === 0) pointerDragged = false;
     activePointers.set(event.pointerId, {
       x: event.clientX, y: event.clientY,
@@ -36,12 +43,26 @@ function bindPointerDown() {
     });
     if (activePointers.size === 2) previousPinchDistance = 0;
   });
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 }
 
 /** Drag to look, two-finger pinch to zoom. */
 function bindPointerMove() {
   addEventListener('pointermove', (event) => {
-    if (document.pointerLockElement === canvas || !activePointers.has(event.pointerId) || menuOpen) return;
+    if (menuOpen) return;
+
+    // Right-drag orbits the focused body. This is the missing third control
+    // axis: left-drag looks, wheel dollies, right-drag orbits.
+    if (orbitDrag && (event.buttons & 2) !== 0) {
+      const dx = event.clientX - orbitDrag.x;
+      const dy = event.clientY - orbitDrag.y;
+      orbitDrag.x = event.clientX;
+      orbitDrag.y = event.clientY;
+      orbitCameraBy(dx, dy);
+      return;
+    }
+
+    if (document.pointerLockElement === canvas || !activePointers.has(event.pointerId)) return;
 
     const pointer = activePointers.get(event.pointerId);
     const dx = event.clientX - pointer.x;
@@ -76,6 +97,7 @@ function bindPointerMove() {
   });
 
   const endPointer = (event) => {
+    if (orbitDrag && orbitDrag.pointerId === event.pointerId) orbitDrag = null;
     activePointers.delete(event.pointerId);
     if (activePointers.size < 2) previousPinchDistance = 0;
   };
@@ -88,6 +110,7 @@ function bindPointerReset() {
   addEventListener('blur', () => {
     releaseMovementKeys();
     activePointers.clear();
+    orbitDrag = null;
     previousPinchDistance = 0;
     for (const button of touchPadElement?.querySelectorAll('button.on') || []) button.classList.remove('on');
   });

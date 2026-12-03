@@ -111,6 +111,10 @@ function handleCommandKey(event) {
     case 'KeyC': setFov(50); break;
     case 'KeyT': clock.simDays = currentSimulationDay(); break;
     case 'KeyM': toggleMute(); break;
+    case 'KeyG':
+      followFocus = !followFocus;
+      showToast(followFocus ? T('followOn') : T('followOff'));
+      break;
     case 'Escape': handleEscape(); break;
     case 'Space': travel = null; toggleCinematicOrbit(); break;
     case 'KeyR': travel = null; startTravel(focus); break;

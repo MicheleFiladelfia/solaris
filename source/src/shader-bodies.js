@@ -127,10 +127,12 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let cn4 = fbmL(cpw * 70.0 + 2.0, 2, fp * 70.0);
   let cn5 = fbmL(cpw * 190.0 + 7.0, 2, fp * 190.0);
   let cn6 = fbmL(cpw * 540.0 + 11.0, 2, fp * 540.0);
+  let cn7 = fbmL(cpw * 1500.0 + 19.0, 2, fp * 1500.0);
   // Erode the cloud edge with the finer octaves: real edges are ragged, the
   // core stays solid. The weight peaks at the 50% contour (cov(1-cov)*4).
   let edgeW = cov * (1.0 - cov) * 4.0;
-  cov = clamp01(cov + (cn4 - 0.5) * 0.42 * edgeW + (cn5 - 0.5) * 0.26 * edgeW + (cn6 - 0.5) * 0.14 * edgeW);
+  cov = clamp01(cov + (cn4 - 0.5) * 0.42 * edgeW + (cn5 - 0.5) * 0.26 * edgeW
+    + (cn6 - 0.5) * 0.14 * edgeW + (cn7 - 0.5) * 0.08 * edgeW);
   // High, thin cirrus veils streaming off the jet streams and frontal cirrus
   // shields: much more translucent than the water-cloud deck below them.
   let cirLat = 0.30 + 0.70 * exp(-pow((alat - 1.02) / 0.36, 2.0));
@@ -164,13 +166,18 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let bumpFade = smoothstep(0.06, 0.015, fp);
     s.bump = vec3f(rX - ridge, rY - ridge, rZ - ridge) * (relief * land * 0.056 * bumpFade / eps) * (1.0 - s.cloud * 0.85);
   }
-  // night-side city lights: clustered settlements on coasts and rivers, warm
+  // Night-side city lights: clustered settlements on coasts and rivers, warm
   // sodium/vapour colour, absent from the deep deserts and the high Arctic.
-  let popField = fbmL(p * 38.0 + 21.0, 4, fp * 38.0) * smoothstep(0.26, 0.58, fbmL(p * 11.0 + 5.0, 3, fp * 11.0));
+  // The city field is domain-warped and thresholded high so it reads as sparse
+  // metropolitan clusters, not as a rectangular stipple or a glowing coastline.
+  let popP = warpP(p, 5.0, 0.060);
+  let popField = fbmL(popP * 31.0 + 21.0, 4, fp * 31.0)
+    * smoothstep(0.34, 0.64, fbmL(popP * 9.0 + 5.0, 3, fp * 9.0));
   let popLat = smoothstep(1.16, 0.66, alat) * smoothstep(0.02, 0.16, alat + 0.10);
-  let city = smoothstep(0.30, 0.62, popField + coast * 0.20) * land * popLat
-    * (1.0 - desert * 0.65) * smoothstep(0.24, 0.60, moisture + 0.26);
-  let cityCore = smoothstep(0.50, 0.82, fbmL(p * 130.0 + 13.0, 3, fp * 130.0)) * city;
+  let city = smoothstep(0.33, 0.60, popField + coast * 0.060) * land * popLat
+    * (1.0 - desert * 0.72) * smoothstep(0.22, 0.58, moisture + 0.26);
+  let cityCore = smoothstep(0.48, 0.78, fbmL(popP * 92.0 + 13.0, 3, fp * 92.0)) * city;
+  let towns = smoothstep(0.58, 0.82, fbmL(popP * 310.0 + 41.0, 3, fp * 310.0)) * city;
   // Polar aurora: a frayed oval curtain a few degrees equatorward of the
   // geomagnetic pole. The green 557.7 nm edge sits below the red 630 nm fringe,
   // and along the oval the emission breaks into field-aligned rays.
@@ -181,8 +188,8 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let aurCurtain = smoothstep(0.30, 0.74, fbm(vec3f(lon * 7.0 + U.cam.w * 0.03, alat * 20.0, 3.1), 3));
   let aurCol = mix(vec3f(0.16, 1.0, 0.46), vec3f(0.90, 0.24, 0.30), smoothstep(-0.010, 0.045, aurD));
   let aurView = clamp(dot(normalize(p), vObj) * 0.92 + 0.08, 0.0, 1.0);
-  s.emis = vec3f(1.0, 0.72, 0.34) * (city * 0.90 + cityCore * 1.05)
-    + aurCol * aurEdge * aurRays * aurCurtain * 0.55 * aurView;
+  s.emis = vec3f(1.0, 0.72, 0.34) * (city * 1.15 + cityCore * 1.35 + towns * 0.95)
+    + aurCol * aurEdge * aurRays * aurCurtain * 0.58 * aurView;
   return s;
 }
 // Saturn's cloud deck. Zones and belts are a function of latitude only, taken
@@ -487,8 +494,11 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     // Display grade: the jovian deck sits well below the saturation knee of the
     // tone curve. Pulling it down and re-saturating keeps the belts rust rather
     // than washing them to cream once the highlights are compressed.
-    c *= 0.80;
-    c = mix(vec3f(dot(c, vec3f(0.30, 0.55, 0.15))), c, 1.26);
+    c *= 0.86;
+    c = mix(vec3f(dot(c, vec3f(0.30, 0.55, 0.15))), c, 1.38);
+    // The belts are not the same colour as the zones: push the NEB/SEB toward
+    // a deeper rust without turning the cream zones pink.
+    c *= 1.0 - 0.10 * clamp01(beltN) * (1.0 - turb2 * 0.35);
   } else if (kind == 8u) {
     let belt = vec3f(0.395, 0.655, 0.705);
     let zon = vec3f(0.600, 0.825, 0.855);
@@ -522,6 +532,11 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     let gdy = lat + 0.32;
     let ge = length(vec2f(gdx / 0.235, gdy / 0.100));
     let ds = exp(-ge * ge * 1.55);
+    // A second, weaker dark oval on the opposite hemisphere keeps the Voyager
+    // "dark spots" visible from the standard three-quarter presentation.
+    let gdx2 = dlon(lonF, 1.20);
+    let ge2 = length(vec2f(gdx2 / 0.150, (lat + 0.30) / 0.075));
+    let ds2 = exp(-ge2 * ge2 * 1.8) * 0.55;
     let rimG = exp(-pow((ge - 1.05) / 0.22, 2.0));
     let rim = smoothstep(0.30, 0.72, turb2) * 0.55 + 0.45;
     // the companion cirrus is a bright, thin east-west band hugging the south rim
@@ -530,9 +545,11 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     let cirrE = exp(-pow(length(vec2f(dlon(lonF, -1.40) / 0.13, (lat + 0.400) / 0.016)), 2.0));
     // a second dark spot in the northern hemisphere and the bright "scooters"
     let spot2 = exp(-pow(length(vec2f(dlon(lonF, 1.55) / 0.150, (lat - 0.42) / 0.068)), 2.0));
-    c = mix(c, vec3f(0.007, 0.019, 0.062), clamp01(ds * 0.94 + spot2 * 0.62) * aaS);
-    c = mix(c, c * 0.84 + vec3f(0.004, 0.008, 0.012), rimG * rim * 0.35 * aaS);
-    c = mix(c, vec3f(0.400, 0.430, 0.470), clamp01((companion + cirrE * 0.7) * 0.92) * aaS);
+    // Voyager's Great Dark Spot needs a genuinely dark core and a bright
+    // methane-cirrus collar; the old 0.94 mix disappeared under exposure.
+    c = mix(c, vec3f(0.0025, 0.008, 0.038), clamp01(ds * 1.08 + ds2 + spot2 * 0.70) * aaS);
+    c = mix(c, c * 0.72 + vec3f(0.003, 0.006, 0.010), rimG * rim * 0.48 * aaS);
+    c = mix(c, vec3f(0.46, 0.52, 0.60), clamp01((companion + cirrE * 0.7) * 0.92) * aaS);
     // small dark ovals in the temperate belts and bright white ovals between them
     for (var i = 0; i < 4; i++) {
       let h = hash33(vec3f(f32(i) * 5.7 + 1.0, 4.0, 2.0));
@@ -564,6 +581,16 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
   // silky zonal streaks and smooth turbulent shear filaments (no grainy speckle)
   let streak = fbmL(sph * vec3f(6.0, 6.0, 22.0) + seed, 3, fpe * 22.0);
   c *= 0.95 + (0.055 * streak + 0.08 * (meso - 0.5) + 0.05 * (turb2 - 0.5)) * calm;
+  // Close-range micro-turbulence. The orbit-scale bands are deliberately
+  // smooth, but a flyby must reveal the small eddies and filament knots that
+  // make a gas-giant deck read as fluid rather than painted airbrush.
+  let microMask = clamp(1.0 - fpe * 42.0, 0.0, 1.0);
+  if (microMask > 0.0) {
+    let micro = fbmC(sph * vec3f(13.0, 13.0, 48.0) + seed * 5.3, 4, fpe * 48.0);
+    let micro2 = fbmC(sph * vec3f(27.0, 27.0, 86.0) + seed * 7.1, 3, fpe * 86.0);
+    let micro3 = fbmC(sph * vec3f(55.0, 55.0, 170.0) + seed * 9.2, 3, fpe * 170.0);
+    c *= 1.0 + (micro * 0.18 + micro2 * 0.11 + micro3 * 0.075) * microMask;
+  }
   let fineAA = clamp(1.0 - fpe * 28.0, 0.0, 1.0);
   let eddy = fbmL(sph * vec3f(5.5, 5.5, 24.0) + seed * 1.7, 3, fpe * 24.0);
   c = mix(c, c * 1.07 + vec3f(0.018, 0.013, 0.008), smoothstep(0.54, 0.82, eddy) * 0.22 * calm * fineAA);
@@ -603,7 +630,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let lon = atan2(p.y, p.x);
       let oval = exp(-pow((alat - 1.32) / 0.055, 2.0));
       let wave = smoothstep(0.42, 0.84, fbm(vec3f(lon * 3.5 + U.cam.w * 0.06, alat * 12.0, seed), 3));
-      s.emis = vec3f(0.24, 0.68, 1.0) * oval * wave * 0.14;
+      s.emis = vec3f(0.22, 0.56, 1.0) * oval * wave * 0.070;
     }
     if (kind == 9u) {
       // Neptune's aurora (HST 2011) sits on the 55-70 deg ovals and is patchy
@@ -613,7 +640,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let lon = atan2(p.y, p.x);
       let oval = exp(-pow((alat - 1.09) / 0.085, 2.0));
       let wave = smoothstep(0.44, 0.86, fbm(vec3f(lon * 5.0 + U.cam.w * 0.05, alat * 14.0, seed), 3));
-      s.emis = vec3f(0.26, 0.86, 0.76) * oval * wave * 0.13;
+      s.emis = vec3f(0.18, 0.55, 1.0) * oval * wave * 0.040;
     }
     return s;
   }
@@ -652,10 +679,11 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let stem = exp(-pow(dlon(lonS, 0.0) / 0.85, 2.0)) * exp(-pow(lat / 0.34, 2.0));
     let arm = exp(-pow((abs(lat) - 0.98) / 0.42, 2.0)) * smoothstep(0.30, 0.95, cos(dlon(lonS, 0.55)));
     c = mix(c, vec3f(0.740, 0.694, 0.580), clamp01(stem + arm * 0.8) * 0.55);
-    // gravity waves: quasi-horizontal wave trains radiating away from the
-    // equator, phase-locked to the advected deck
-    let wave = sin(lat * 46.0 + mott * 7.0 + lon * 2.0) * smoothstep(0.95, 0.10, abs(lat));
-    c *= 1.0 + 0.014 * wave * aaF;
+    // Gravity waves are phase-locked to the advected deck; keep them as a
+    // faint irregular modulation rather than a fixed horizontal scanline.
+    let wave = sin(lat * 23.0 + mott * 11.0 + lon * 3.0 + fbmL(q * 14.0 + seed, 2, fp * 14.0) * 5.0)
+      * smoothstep(0.95, 0.10, abs(lat));
+    c *= 1.0 + 0.007 * wave * aaF;
     // polar hoods: a darker, warmer cap with a bright circumpolar collar around
     // the cold vortex that sits over each pole
     let rho = length(q.xy);
@@ -746,9 +774,12 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   }
   if (kind == 16u) {
     let n = fbmL(p * 8.0 + seed, oct, fp);
-    s.alb = mix(vec3f(0.86, 0.90, 0.94), vec3f(0.99, 0.99, 1.0), n);
-    let stripe = smoothstep(0.94, 0.998, ridged(p * vec3f(8.0, 8.0, 26.0) + 2.0, 3, fp * 10.0)) * smoothstep(-0.5, -0.85, p.z);
-    s.alb = mix(s.alb, vec3f(0.38, 0.62, 0.78), stripe * 0.8);
+    // Enceladus is the most reflective body in the solar system, but a 0.99
+    // albedo fed straight into ACES clips to pure white. Keep the icy blue
+    // tint and let the plumes carry the highlight.
+    s.alb = mix(vec3f(0.30, 0.38, 0.48), vec3f(0.54, 0.64, 0.74), n);
+    let stripe = smoothstep(0.90, 0.998, ridged(p * vec3f(8.0, 8.0, 26.0) + 2.0, 3, fp * 10.0)) * smoothstep(-0.45, -0.85, p.z);
+    s.alb = mix(s.alb, vec3f(0.16, 0.30, 0.44), stripe * 0.86);
     return s;
   }
   if (kind == 17u) {
@@ -1014,7 +1045,11 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   let hitW = b.c.xyz + b2w(b, pobj);
   let kind = u32(b.e.w + 0.5);
   let fp = max(t * 2.0 * U.fwd.w / U.scr.y / b.e.x, 1e-7);
-  let oct = max(i32(U.misc.y), 2);
+  // Close-up detail budget: when one pixel covers only a tiny fraction of the
+  // body, spend the extra octaves that are invisible from orbit. This is what
+  // prevents a 25,000 km Jupiter view from collapsing into a smooth gradient.
+  let closeDetail = smoothstep(0.040, 0.0025, fp);
+  let oct = i32(clamp(f32(max(i32(U.misc.y), 2)) + 3.0 * closeDetail, 2.0, 8.0));
   let L = normalize(U.sun.xyz - hitW);
   let sunObj = w2b(b, L);
   let sunA = max(U.sun.w, 0.0006);
@@ -1060,6 +1095,24 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     return o;
   }
   var s = surf(nObj, normalize(w2b(b, -rd)), sunObj, kind, b.m0.w, fp, max(oct - select(0, 2, fp > 0.02), 2));
+  // Universal close-range albedo detail. Each class already has its own
+  // meteorological/geological layers, but this screen-space octave is what
+  // keeps a 2,000 km flyby from turning into a flat gouache patch.
+  let detailMask = smoothstep(0.035, 0.0010, fp);
+  let solidDetail = kind != 0u && kind != 6u && kind != 7u && kind != 8u && kind != 9u;
+  if (detailMask > 0.0 && solidDetail) {
+    let detail = fbmC(nObj * 260.0 + b.m0.w * 3.7, 4, fp * 260.0);
+    let detailFine = fbmC(nObj * 720.0 + b.m0.w * 7.1, 3, fp * 720.0);
+    s.alb *= 1.0 + (detail * 0.30 + detailFine * 0.18) * detailMask;
+    // Small-scale normal perturbation from the same detail field: craters,
+    // regolith, cloud knots and ice fractures all gain shading relief instead
+    // of a flat airbrushed albedo patch.
+    let eps = 1.1e-4;
+    let dx = fbmC(normalize(nObj + vec3f(eps, 0.0, 0.0)) * 260.0 + b.m0.w * 3.7, 3, fp * 260.0);
+    let dy = fbmC(normalize(nObj + vec3f(0.0, eps, 0.0)) * 260.0 + b.m0.w * 3.7, 3, fp * 260.0);
+    let dz = fbmC(normalize(nObj + vec3f(0.0, 0.0, eps)) * 260.0 + b.m0.w * 3.7, 3, fp * 260.0);
+    s.bump += vec3f(dx - detail, dy - detail, dz - detail) * (0.0032 / eps) * detailMask;
+  }
   if (length(s.bump) > 1e-6) {
     let bt = s.bump - nObj * dot(s.bump, nObj);
     let bl = length(bt);
@@ -1070,7 +1123,10 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   let ndl = dot(n, L);
   let mu0 = max(ndl, 0.0);
   let mu = max(dot(n, -rd), 0.0);  let shade0 = smoothstep(-sunA, sunA, ndl) * shadowCast(hitW + n * 0.0002, L, kind);
-  let ringT = select(1.0, ringShadow(b, pobj, sunObj), b.g.w > 0.0);
+  // A ring shadow is dark, not a black hole: light scattered inside the ring
+  // slab and ringshine keep a small residual floor on the planet.
+  var ringT = select(1.0, ringShadow(b, pobj, sunObj), b.g.w > 0.0);
+  ringT = mix(0.060, 1.0, ringT);
   let shade = shade0 * ringT;
   // Scattering law by body class. Airless regolith is strongly backscattering:
   // Lommel-Seeliger keeps the full Moon flat and turns a crescent into a thin
@@ -1354,6 +1410,9 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   // extinction rises toward the blue, so its limb and terminator turn cream.
   let betaM = vec3f(select(select(0.105, 0.070, kind == 3u), 0.16, kind == 2u) * dens / H)
     * select(vec3f(1.0), vec3f(1.0, 0.93, 0.78), kind == 2u);
+  // Earth's ozone layer: a thin UV-absorbing Chapmann layer that also gives
+  // the twilight its characteristic deep-blue zenith and warm horizon.
+  let betaO = select(vec3f(0.0), vec3f(0.0012, 0.0048, 0.0008) * dens / H, kind == 3u);
   for (var i = 0; i < steps; i++) {
     let s = s0 + ds * (f32(i) + 0.5);
     let local = ro + rdn * s;
@@ -1382,17 +1441,20 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     // sun transmittance along the light ray: a Chapman-like airmass is enough to
     // produce the whole blue-to-red terminator gradient
     let am = min(1.0 / max(muS, 0.022), 45.0);
-    let odSun = (betaR + betaM) * H * am * densH;
+    let odSun = (betaR + betaM + betaO) * H * am * densH;
     let sunT = exp(-odSun);
     let sunSide = smoothstep(select(-0.16, -0.22, kind == 2u), select(0.10, 0.12, kind == 2u), muS);
     acc += (sigR * phR + sigM * phM) * sunT * sunSide * sh * tr * ds;
-    tr *= exp(-(sigR + sigM * 1.12) * ds);
+    tr *= exp(-(sigR + sigM * 1.12 + betaO * densH) * ds);
   }
   // faint night-side airglow so the limb never goes perfectly black
   let upV = normalize(ro);
   let nightSky = smoothstep(0.10, -0.25, dot(upV, sunDirB)) * exp(-max(length(ro) - 1.0, 0.0) / max(H * 2.6, 0.004));
-  var glowColor = vec3f(0.16, 0.55, 0.30);
-  var glowAmp = 0.004;
+  // Airglow is a per-world colour, not a generic green rim: Pluto's tenuous
+  // methane atmosphere is blue, Titan's organic haze is amber, Triton's thin
+  // N2 atmosphere is cyan, and the giants carry their own methane/ammonia hue.
+  var glowColor = vec3f(0.18, 0.42, 0.82);
+  var glowAmp = 0.0035;
   var gain = 7.0;
   if (kind == 3u) {
     // Earth's limb reads slightly brighter than the generic shell so the blue
@@ -1404,6 +1466,34 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     glowColor = vec3f(0.20, 0.60, 0.32);
     glowAmp = 0.006;
     gain = 4.0;
+  } else if (kind == 10u) {
+    glowColor = vec3f(0.20, 0.42, 0.90);
+    glowAmp = 0.0050;
+    gain = 5.2;
+  } else if (kind == 15u) {
+    glowColor = vec3f(0.92, 0.52, 0.20);
+    glowAmp = 0.0055;
+    gain = 4.8;
+  } else if (kind == 17u) {
+    glowColor = vec3f(0.18, 0.62, 0.82);
+    glowAmp = 0.0045;
+    gain = 5.0;
+  } else if (kind == 6u) {
+    glowColor = vec3f(0.24, 0.55, 0.92);
+    glowAmp = 0.0030;
+    gain = 5.5;
+  } else if (kind == 7u) {
+    glowColor = vec3f(0.62, 0.62, 0.56);
+    glowAmp = 0.0025;
+    gain = 4.5;
+  } else if (kind == 8u) {
+    glowColor = vec3f(0.22, 0.72, 0.86);
+    glowAmp = 0.0032;
+    gain = 4.8;
+  } else if (kind == 9u) {
+    glowColor = vec3f(0.18, 0.52, 0.94);
+    glowAmp = 0.0038;
+    gain = 4.8;
   }
   acc += glowColor * nightSky * glowAmp;
   o.col = vec4f(acc * b.s.x * gain, 1.0);
@@ -1461,6 +1551,8 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
     let perp = sqrt(max(dot(pe, pe) - dAlong * dAlong, 0.0));
     let pen = clamp(0.0012 + (-dAlong) * 0.0016, 0.0012, 0.020) + fp * 1.2;
     shadow = smoothstep(1.0 - pen, 1.0 + pen * 0.4, perp);
+    // Ring particles scatter a little light even inside the planet's shadow.
+    shadow = mix(0.045, 1.0, shadow);
   }
   let viewDir = normalize(w2b(b, rd));
   let cosT = dot(viewDir, sd);
@@ -1662,7 +1754,9 @@ struct O {
   hue = mix(hue, vec3f(1.0, 0.95, 0.86), q1.y * 0.35);
   let L = normalize(U.sun.xyz - wp);
   let toCam = normalize(U.cam.xyz - wp);
-  let phase = 0.55 + 0.45 * clamp(dot(L, toCam), 0.0, 1.0);
+  // Backlit ring boulders must go dark; the old 0.55 floor kept every particle
+  // half-lit on the unlit face of the rings.
+  let phase = 0.045 + 0.955 * pow(clamp(dot(L, toCam), 0.0, 1.0), 1.4);
   let bigFrac = smoothstep(0.8, 6.0, q.w / KM_W);
   let energy = mix(0.006, 0.62, bigFrac) * clamp(px / 1.5, 0.0, 1.0) * cover * cover;
   o.light = vec3f(dot(L, U.rgt.xyz), dot(L, U.upv.xyz), -dot(L, U.fwd.xyz));

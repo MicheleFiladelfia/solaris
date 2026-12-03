@@ -44,9 +44,10 @@ fn galaxy(dir: vec3f) -> vec3f {
   let laneFine = smoothstep(0.46, 0.88, dustFine) * (0.22 + 0.78 * core);
   let rift = exp(-pow(dlon(lon, 0.30) / 0.62, 2.0)) * exp(-pow(lat / 0.055, 2.0));
   let coal = exp(-pow(length(vec2f(dlon(lon, -0.62) / 0.19, lat / 0.12)), 2.0));
-  let ext = clamp(lane * 0.72 + laneFine * 0.24 + rift * 0.58 + coal * 0.65, 0.0, 0.88);
-  let bright = (core * 0.38 + disk * 0.16 + halo * 0.048) * cloud + bulge * 0.58 + core * 0.075;
-  let vis = bright * (1.0 - ext * 0.92);
+  let ext = clamp(lane * 0.58 + laneFine * 0.20 + rift * 0.48 + coal * 0.54, 0.0, 0.82);
+  let bright = (core * 0.46 + disk * 0.22 + halo * 0.060) * cloud
+    + bulge * 0.70 + core * 0.11 + starCloud * 0.030 * disk;
+  let vis = bright * (1.0 - ext * 0.82);
   let warm = mix(vec3f(0.54, 0.68, 1.0), vec3f(1.0, 0.88, 0.70), clamp(core * 0.42 + bulge * 0.72, 0.0, 1.0));
   let hii = smoothstep(0.68, 0.90, clump2) * exp(-pow(abs(lat) / 0.045, 2.0)) * (0.55 + 0.45 * sin(lon * 7.0 + clump3 * 8.0));
   let lmc = exp(-pow(length(vec2f(dot(dir, vec3f(-0.45, 0.03, -0.89)), dot(dir, vec3f(0.10, -0.80, -0.42))) - vec2f(0.13, 0.02)) / 0.050, 2.0)) * (0.65 + 0.7 * clump2);
@@ -58,8 +59,8 @@ fn galaxy(dir: vec3f) -> vec3f {
   let m42 = exp(-pow(length(dir - m42D) / 0.016, 1.7)) * (0.55 + 0.45 * clump2);
   let m45D = normalize(vec3f(0.51, 0.85, 0.07));
   let m45 = exp(-pow(length(dir - m45D) / 0.018, 2.0));
-  return warm * vis * 0.0330
-    + vec3f(0.40, 0.55, 0.95) * (disk * 0.085 + halo * 0.045) * cloud * 0.0058
+  return warm * vis * 0.0460
+    + vec3f(0.40, 0.55, 0.95) * (disk * 0.11 + halo * 0.052) * cloud * 0.0072
     + vec3f(0.78, 0.84, 1.0) * (lmc * 0.90 + smc * 0.55) * 0.0032
     + vec3f(1.0, 0.91, 0.76) * m31 * 0.0055
     + vec3f(0.95, 0.45, 0.72) * m42 * 0.0065

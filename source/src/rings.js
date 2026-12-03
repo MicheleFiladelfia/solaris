@@ -102,8 +102,11 @@ function buildRingParticles(count, style, seed) {
     // optically thick B ring hosts the biggest clumps (it is self-gravitating),
     // the tenuous C ring only fines.
     const sizeBias = random();
-    let sizeKm = 0.20 + 20 * Math.pow(sizeBias, 5.0) + 70 * Math.pow(sizeBias, 28.0);
-    if (random() < 0.05) sizeKm = 2.0 + 38 * random();
+    // Visual boulders, not physical ring grains: real ring particles are
+    // centimetres to metres, with a handful of hundred-metre moonlets. The old
+    // 90 km chunks would be small moons and read as confetti at close range.
+    let sizeKm = 0.10 + 5.0 * Math.pow(sizeBias, 5.0) + 14.0 * Math.pow(sizeBias, 28.0);
+    if (random() < 0.05) sizeKm = 0.8 + 7.0 * random();
 
     const albedoBase = style === 0 ? saturnRingAlbedo(radius) : 0.30 + 0.30 * random();
     // Per-particle spread around the regional value, so no two neighbours read
@@ -114,7 +117,7 @@ function buildRingParticles(count, style, seed) {
 
     data[offset] = radius;
     data[offset + 1] = random() * TAU;
-    data[offset + 2] = (random() - 0.5) * 0.0038;    data[offset + 3] = sizeKm * KM_TO_EARTH_RADII;
+    data[offset + 2] = (random() - 0.5) * 0.0004;    data[offset + 3] = sizeKm * KM_TO_EARTH_RADII;
     data[offset + 4] = albedo;
     data[offset + 5] = random();
     data[offset + 6] = 1;

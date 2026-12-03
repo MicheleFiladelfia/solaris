@@ -28,11 +28,15 @@ function computeExposureTarget() {
 
   if (body.kind === 0) return sunAngularRadius > 0.05 ? 0.115 : 1.2;
 
-  let value = clamp(1.12 / pow(max(body.flux, 0.02), 0.96), 0.1, 40);
+  // Auto-exposure is the inverse of the incident solar flux: every world is
+  // exposed as if it were the same photographic subject, while the shader
+  // still receives the true relative irradiance. The cap keeps the Sun and
+  // bright stars from turning the outer-system frame into pure white.
+  let value = clamp(1.05 / max(body.flux, 1e-5), 0.08, 700);
   const phase = bodyPhaseAngle();
   // Dark-side eye adaptation: gently boost exposure when viewing the night side.
   if (phase > 115) value *= mix(1.0, 1.42, smoothstep(115, 168, phase));
-  return clamp(value, 0.1, 50);
+  return clamp(value, 0.08, 900);
 }
 
 /**
@@ -152,7 +156,11 @@ function updateFrameUniforms() {
   uniforms[27] = 1 / renderHeight;
   uniforms[28] = clock.simDays;
   uniforms[29] = OCT;
-  uniforms[30] = 0;
+  // True angular radius of the Sun at the focused body's heliocentric
+  // distance, used for umbra/penumbra and ring shadows. Keep it independent
+  // from the enlarged display disc so eclipses remain physically resolvable.
+  const trueSunDistanceKm = max(BODY[focus].rAU || 1, 0.01) * AU_KM;
+  uniforms[30] = atan(SUN_RADIUS_TRUE * EARTH_RADIUS_KM / trueSunDistanceKm);
   uniforms[31] = qualityLevel > 1 ? 4 : 8;
 
   computeSunScreenVisibility(sunDistance, tanX);

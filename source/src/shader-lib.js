@@ -366,7 +366,11 @@ fn projectQuad(bPos: vec3f, r: f32, scale: f32, pad: f32, corner: vec2f) -> vec4
 fn shadowCast(ro: vec3f, rd: vec3f, kind: u32) -> vec3f {
   var lit = vec3f(1.0);
   let n = i32(U.misc2.x);
-  let sunA = clamp(U.sunc.w / max(length(U.sun.xyz - ro), 1.0), 0.0005, 0.25);
+  // Use the TRUE solar angular radius for the umbra/penumbra. The displayed
+  // Sun is deliberately enlarged in cinematic scale; using that radius made a
+  // solar eclipse impossible because the Moon's umbra was drowned in a 2.4°
+  // penumbra.
+  let sunA = clamp(U.misc.z, 0.00005, 0.08);
   for (var i = 0; i < n; i++) {
     let sp = S[i];
     let oc = sp.xyz - ro;
@@ -404,7 +408,7 @@ fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
   // that smear (rather than the optical depth) is what produces a correct
   // penumbra: the shadow of the Cassini division stays bright, the B-ring
   // shadow stays dark, and the limb softens instead of clipping.
-  let dr = max(U.sun.w * abs(hitObj.z) / b.e.x * 1.4, 0.0012);
+  let dr = max(U.misc.z * abs(hitObj.z) / b.e.x * 1.4, 0.0004);
   if (r < b.g.y - dr || r > b.g.z + dr) { return 1.0; }
   let ang = atan2(q.y, q.x);
   let elev = max(abs(den), 0.22);

@@ -4,7 +4,12 @@
 // ============================================================================
 
 const MAX_BODIES = 128;
-const MAX_SHADOW_CASTERS = 10;
+// Planets, major moons, and the tracked asteroids can all cast an umbra. The
+// old 10-caster / >30 R_earth filter silently removed the Moon and the
+// Galileans, so eclipses resolved in the ephemeris but never appeared on screen.
+// Twelve nearest casters keep the Moon and the Galileans without turning the
+// atmosphere raymarch into a 24-caster loop.
+const MAX_SHADOW_CASTERS = 12;
 const MAX_MARKERS = 64;
 
 // Scene uniforms + per-body / per-caster instance records.

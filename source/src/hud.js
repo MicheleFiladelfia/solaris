@@ -163,7 +163,7 @@ function applyLanguage() {
   $('tshare').textContent = T('share');
   $('ts').textContent = T('sound');
   $('tu').textContent = T('menu');
-  $('pks').placeholder = T('search');
+  $('pks').placeholder = T('search').replace('43', String(BODY.length));
   $('sp').textContent = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
   $('pks').setAttribute('aria-label', T('searchLabel'));
   $('map').setAttribute('aria-label', T('mapLabel'));
@@ -198,12 +198,16 @@ function updateHud() {
   const body = BODY[focus];
   $('fo').textContent = body.name;
   $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;
+  $('scalet').textContent = trueScale ? T('scaleTrue') : T('scaleCompressed');
+  $('scalet').title = trueScale ? T('scaleTrueTip') : T('scaleCompressedTip');
 
   const cameraDistance = max(
     hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
     0,
   );
-  $('distt').textContent = formatDistance(cameraDistance);
+  $('distt').textContent = travel
+    ? `${T('traveling')} ${Math.min(99, round(100 * travel.t / travel.dur))}%`
+    : formatDistance(cameraDistance);
 
   mapCanvas.className = minimapVisible ? 'on' : '';
   mapCanvas.inert = menuOpen || !minimapVisible || photoMode;

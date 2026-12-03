@@ -18,45 +18,45 @@ const RING_OCCLUSION_OPACITY = 0.5;
 
 // JPL approximate positions of the major planets + J2000 IAU north pole [RA deg, Dec deg]
 const PLANETS = [
-  { id: 'mercury', name: 'Mercury', kind: 1, r: 2439.7, pole: [281.01, 61.45], spin: 58.6462, seed: 1.7,
+  { id: 'mercury', name: 'Mercury', kind: 1, r: 2439.7, pole: [281.01, 61.45], spin: 58.6462, w0: 329.5988, wdot: 6.1385108, seed: 1.7,
     el: [0.38709927, 0.20563593, 7.00497902, 252.25032350, 77.45779628, 48.33076593, 0.00000037, 0.00001906, -0.00594749, 149472.67411175, 0.16047689, -0.12534081],
     meta: ['Terrestrial', '3.30×10²³ kg', '3.7 m/s²', '167 °C', '58.6 d', '88.0 d'] },
-  { id: 'venus', name: 'Venus', kind: 2, r: 6051.8, pole: [272.76, 67.16], spin: -243.018, seed: 4.2,
+  { id: 'venus', name: 'Venus', kind: 2, r: 6051.8, pole: [272.76, 67.16], spin: -243.018, w0: 160.20, wdot: -1.4813688, seed: 4.2,
     el: [0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255, 0.00000390, -0.00004107, -0.00078890, 58517.81538729, 0.00268329, -0.27769418],
     meta: ['Terrestrial', '4.87×10²⁴ kg', '8.87 m/s²', '464 °C', '-243 d', '224.7 d'] },
   { id: 'earth', name: 'Earth', kind: 3, r: 6371.0, pole: [0.0, 90.0], spin: 0.99726968, seed: 7.3,
     el: [1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0, 0.00000562, -0.00004392, -0.01294668, 35999.37244981, 0.32327364, 0.0],
     meta: ['Terrestrial', '5.97×10²⁴ kg', '9.81 m/s²', '15 °C', '23.9 h', '365.25 d'] },
-  { id: 'mars', name: 'Mars', kind: 5, r: 3389.5, pole: [317.68, 52.89], spin: 1.02595676, seed: 9.1,
+  { id: 'mars', name: 'Mars', kind: 5, r: 3389.5, axes: [3396.2, 3396.2, 3376.2], pole: [317.68, 52.89], spin: 1.02595676, w0: 176.630, wdot: 350.89198226, seed: 9.1,
     el: [1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891, 0.00001847, 0.00007882, -0.00813131, 19140.30268499, 0.44441088, -0.29257343],
     meta: ['Terrestrial', '6.42×10²³ kg', '3.72 m/s²', '-65 °C', '24.6 h', '687 d'] },
-  { id: 'jupiter', name: 'Jupiter', kind: 6, r: 69911, flat: 0.06487, pole: [268.06, 64.50], spin: 0.41354, seed: 2.4, ring: [1.40, 2.25, 0.035, 0.1235],
+  { id: 'jupiter', name: 'Jupiter', kind: 6, r: 69911, axes: [71492, 71492, 66854], flat: 0.06487, pole: [268.06, 64.50], spin: 0.41354, w0: 284.95, wdot: 870.5360000, seed: 2.4, ring: [1.40, 2.25, 0.035, 0.1235],
     el: [5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909, -0.00011607, -0.00013253, -0.00183714, 3034.74612775, 0.21252668, 0.20469106],
     meta: ['Gas Giant', '1.90×10²⁷ kg', '24.79 m/s²', '-110 °C', '9.9 h', '11.86 y'] },
-  { id: 'saturn', name: 'Saturn', kind: 7, r: 58232, flat: 0.09796, pole: [40.59, 83.54], spin: 0.44401, seed: 5.6,
+  { id: 'saturn', name: 'Saturn', kind: 7, r: 58232, axes: [60268, 60268, 54364], flat: 0.09796, pole: [40.59, 83.54], spin: 0.44401, w0: 38.90, wdot: 810.7939024, seed: 5.6,
     // ring: [inner, outer, opacity multiplier, particle period at 1 Rp in days].
     // Saturn's multiplier is 1 because ringDensity already returns the true
     // optical depth of each region (B ~2.5, A ~0.6, C ~0.1).
     ring: [1.11, 2.33, 1.0, 0.1660],
     el: [9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448, -0.00125060, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794],
     meta: ['Gas Giant', '5.68×10²⁶ kg', '10.44 m/s²', '-140 °C', '10.7 h', '29.45 y'] },
-  { id: 'uranus', name: 'Uranus', kind: 8, r: 25362, flat: 0.02293, pole: [257.31, -15.18], spin: -0.71833, seed: 8.8, ring: [1.63, 2.02, 0.16, 0.1220],
+  { id: 'uranus', name: 'Uranus', kind: 8, r: 25362, axes: [25559, 25559, 24973], flat: 0.02293, pole: [257.31, -15.18], spin: -0.71833, w0: 203.81, wdot: -501.1600928, seed: 8.8, ring: [1.63, 2.02, 0.16, 0.1220],
     el: [19.18916464, 0.04725744, 0.77263783, 313.23810451, 170.95427630, 74.01692503, -0.00196176, -0.00004397, -0.00242939, 428.48202785, 0.40805281, 0.04240589],
     meta: ['Ice Giant', '8.68×10²⁵ kg', '8.69 m/s²', '-195 °C', '-17.2 h', '84.0 y'] },
-  { id: 'neptune', name: 'Neptune', kind: 9, r: 24622, flat: 0.01708, pole: [299.36, 43.46], spin: 0.67125, seed: 3.9, ring: [1.7, 2.6, 0.05, 0.1070],
+  { id: 'neptune', name: 'Neptune', kind: 9, r: 24622, axes: [24764, 24764, 24341], flat: 0.01708, pole: [299.36, 43.46], spin: 0.67125, w0: 253.18, wdot: 536.3128492, seed: 3.9, ring: [1.7, 2.6, 0.05, 0.1070],
     el: [30.06992276, 0.00859048, 1.77004347, -55.12002969, 44.96476227, 131.78422574, 0.00026291, 0.00005105, 0.00035372, 218.45945325, -0.32241464, -0.00508664],
     meta: ['Ice Giant', '1.02×10²⁶ kg', '11.15 m/s²', '-200 °C', '16.1 h', '164.8 y'] },
-  { id: 'pluto', name: 'Pluto', kind: 10, r: 1188.3, pole: [132.99, -6.16], spin: -6.3872, seed: 6.1,
+  { id: 'pluto', name: 'Pluto', kind: 10, r: 1188.3, pole: [132.99, -6.16], spin: -6.3872, w0: 302.695, wdot: 56.3625225, seed: 6.1,
     el: [39.48211675, 0.24882730, 17.14001206, 238.92903833, 224.06891629, 110.30393684, -0.00031596, 0.00005170, 0.00004818, 145.20780515, -0.04062942, -0.01183482],
     meta: ['Dwarf Planet', '1.30×10²² kg', '0.62 m/s²', '-229 °C', '-6.39 d', '247.9 y'] },
 ];
 
 // Additional dwarf planets & Comet 1P/Halley (heliocentric Keplerian elements)
 const DWARFS = [
-  { id: 'ceres', name: 'Ceres', kind: 27, r: 469.7, flat: 0.07, pole: [291.42, 66.76], spin: 0.3781, seed: 3.1,
+  { id: 'ceres', name: 'Ceres', kind: 27, r: 469.7, axes: [482.1, 482.1, 445.9], flat: 0.07, pole: [291.42, 66.76], spin: 0.3781, seed: 3.1,
     el: [2.7675, 0.07582, 10.593, 168.6, 153.9, 80.305, 0, 0, 0, 7816.7, 0, 0],
     meta: ['Dwarf Planet', '9.38×10²⁰ kg', '0.28 m/s²', '-105 °C', '9.07 h', '4.60 y'] },
-  { id: 'haumea', name: 'Haumea', kind: 27, r: 816, flat: 0.36, pole: [282.6, 13.0], spin: 0.1631, seed: 5.9,
+  { id: 'haumea', name: 'Haumea', kind: 27, r: 816, axes: [1050, 840, 537], flat: 0.36, pole: [282.6, 13.0], spin: 0.1631, seed: 5.9,
     el: [43.13, 0.195, 28.19, 210.4, 360.8, 121.9, 0, 0, 0, 127.0, 0, 0],
     meta: ['Dwarf Planet', '4.01×10²¹ kg', '0.40 m/s²', '-241 °C', '3.92 h', '283.3 y'] },
   { id: 'makemake', name: 'Makemake', kind: 27, r: 715, pole: [265.0, 62.0], spin: 0.951, seed: 8.2,
@@ -65,7 +65,7 @@ const DWARFS = [
   { id: 'eris', name: 'Eris', kind: 27, r: 1163, pole: [140.0, 40.0], spin: 1.079, seed: 4.7,
     el: [67.78, 0.436, 44.04, 205.9, 187.4, 35.95, 0, 0, 0, 64.5, 0, 0],
     meta: ['Dwarf Planet', '1.65×10²² kg', '0.82 m/s²', '-243 °C', '25.9 h', '559.0 y'] },
-  { id: 'halley', name: '1P/Halley', kind: 29, r: 22, flat: 0.35, pole: [290.0, 45.0], spin: 2.2, seed: 9.7, comet: true,
+  { id: 'halley', name: '1P/Halley', kind: 29, r: 15, axes: [15, 8, 8], flat: 0.35, pole: [290.0, 45.0], spin: 2.2, seed: 9.7, comet: true,
     el: [17.8341, 0.96714, 162.2627, 236.9, 170.01, 58.42, 0, 0, 0, 477.96, 0, 0],
     meta: ['Comet', '2.2×10¹⁴ kg', '0.0003 m/s²', '-70 °C', '52.8 h', '75.3 y'] },
 ];
@@ -73,13 +73,13 @@ const DWARFS = [
 // The three largest main-belt asteroids: real J2000 elements, radii and IAU poles.
 // These are tracked worlds in their own right, so the belt is not just a texture.
 const ASTEROIDS = [
-  { id: 'vesta', name: 'Vesta', kind: 31, r: 262.7, flat: 0.22, pole: [309.0, 42.0], spin: 0.2226, seed: 2.3,
+  { id: 'vesta', name: 'Vesta', kind: 31, r: 262.7, axes: [286, 279, 223], flat: 0.22, pole: [309.0, 42.0], spin: 0.2226, seed: 2.3,
     el: [2.3615, 0.0887, 7.14, 172.04, 151.18, 103.81, 0, 0, 0, 999.0, 0, 0],
     meta: ['Asteroid', '2.59×10²⁰ kg', '0.22 m/s²', '-108 °C', '5.34 h', '3.63 y'] },
-  { id: 'pallas', name: 'Pallas', kind: 31, r: 272.0, flat: 0.15, pole: [180.0, -10.0], spin: 0.3256, seed: 6.7,
+  { id: 'pallas', name: 'Pallas', kind: 31, r: 272.0, axes: [290, 272, 238], flat: 0.15, pole: [180.0, -10.0], spin: 0.3256, seed: 6.7,
     el: [2.7727, 0.2313, 34.84, 388.28, 310.05, 173.10, 0, 0, 0, 661.0, 0, 0],
     meta: ['Asteroid', '2.04×10²⁰ kg', '0.21 m/s²', '-108 °C', '7.81 h', '4.62 y'] },
-  { id: 'hygiea', name: 'Hygiea', kind: 31, r: 216.5, flat: 0.10, pole: [280.0, 30.0], spin: 0.5790, seed: 8.4,
+  { id: 'hygiea', name: 'Hygiea', kind: 31, r: 216.5, axes: [225, 215, 210], flat: 0.10, pole: [280.0, 30.0], spin: 0.5790, seed: 8.4,
     el: [3.1415, 0.1125, 3.83, 464.50, 312.32, 283.20, 0, 0, 0, 548.0, 0, 0],
     meta: ['Asteroid', '8.67×10¹⁹ kg', '0.16 m/s²', '-120 °C', '13.9 h', '5.57 y'] },
 ];
@@ -92,8 +92,8 @@ const MOONS = [
   // phase = mean anomaly at J2000 (rad); node/w in degrees. The Moon carries
   // its real secular rates so nodes regress and eclipses land on the right day.
   { id: 'moon', name: 'Moon', parent: 'earth', kind: 4, r: 1737.4, a: 384400, P: 27.55455, e: 0.0549, inc: 5.145, node: 125.0445, w: -41.6913, phase: 2.3556, nodeRate: -0.0529539, wRate: 0.164358, frame: 'ecl', seed: 2.2 },
-  { id: 'phobos', name: 'Phobos', parent: 'mars', kind: 28, r: 11.27, a: 9376, P: 0.31891, e: 0.0151, inc: 1.1, node: 40, phase: 1.7, seed: 5.1 },
-  { id: 'deimos', name: 'Deimos', parent: 'mars', kind: 28, r: 6.2, a: 23463, P: 1.26244, e: 0.0003, inc: 1.8, node: 20, phase: 4.4, seed: 6.2 },
+  { id: 'phobos', name: 'Phobos', parent: 'mars', kind: 28, r: 11.27, axes: [13.0, 11.4, 9.1], a: 9376, P: 0.31891, e: 0.0151, inc: 1.1, node: 40, phase: 1.7, seed: 5.1 },
+  { id: 'deimos', name: 'Deimos', parent: 'mars', kind: 28, r: 6.2, axes: [7.5, 6.1, 5.2], a: 23463, P: 1.26244, e: 0.0003, inc: 1.8, node: 20, phase: 4.4, seed: 6.2 },
   // Galileans: J2000 mean longitudes (Meeus) minus each node, so the Laplace
   // resonance L1 - 3 L2 + 2 L3 = 180 deg holds and mutual eclipses are real.
   { id: 'io', name: 'Io', parent: 'jupiter', kind: 11, r: 1821.6, a: 421700, P: 1.7691378, e: 0.0041, inc: 0.04, node: 0, phase: 1.85142, seed: 3.3 },
@@ -131,15 +131,15 @@ const ATMO = {
   // ~450 km above the cloud tops, so it is the thickest limb veil of the
   // terrestrial planets, and its colour is cream rather than orange.
   2: [0.072, 0.85, 1.0, 0.93, 0.74],
-  3: [0.042, 1.0, 0.32, 0.58, 1.0],
+  3: [0.020, 1.0, 0.32, 0.58, 1.0],
   5: [0.02, 0.22, 0.95, 0.6, 0.45],
   6: [0.02, 0.3, 0.95, 0.82, 0.66],
   7: [0.02, 0.28, 0.96, 0.88, 0.7],
   8: [0.03, 0.24, 0.65, 0.9, 0.85],
   9: [0.026, 0.26, 0.44, 0.74, 1.0],
-  10: [0.02, 0.12, 0.62, 0.85, 0.75],
+  10: [0.02, 0.12, 0.55, 0.72, 1.0],
   15: [0.1, 0.55, 1.0, 0.62, 0.28],
-  16: [0.02, 0.1, 0.85, 0.95, 1.0],
+  16: [0.006, 0.020, 0.85, 0.95, 1.0],
   17: [0.015, 0.08, 0.7, 0.85, 0.9],
   29: [0.45, 0.25, 0.65, 0.86, 1.0],
 };

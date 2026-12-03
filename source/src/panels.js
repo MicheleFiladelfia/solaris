@@ -103,7 +103,8 @@ function buildEvents() {
   const list = $('evl');
   list.replaceChildren();
 
-  for (const event of EVENTS) {
+  const events = [...EVENTS].sort((a, b) => Date.parse(a[3]) - Date.parse(b[3]));
+  for (const event of events) {
     const [, englishTitle, italianTitle, isoDate, targetId] = event;
     const button = document.createElement('button');
     button.type = 'button';

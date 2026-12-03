@@ -30,7 +30,10 @@ struct FO { @location(0) col: vec4f };
 @fragment fn fs(in: O) -> FO {
   var o: FO;
   let al = abs(C.a) * in.a;
-  o.col = vec4f(C.rgb * al, al);
+  // Orbit lines are navigation ink, not physical light: undo the scene's
+  // auto-exposure so they do not turn into blazing white ropes around Neptune.
+  let exposureComp = 1.0 / clamp(U.misc2.z, 0.08, 1000.0);
+  o.col = vec4f(C.rgb * al * exposureComp, al);
   return o;
 }
 `;
@@ -86,7 +89,6 @@ struct O {
   // every grain at least one pixel across so the swarm reads as a dust band
   // with visible grains instead of an empty sky.
   let px = clamp(pxTrue, 1.10, 12.0);
-  let cover = clamp(pxTrue / px, 0.0, 1.0);
   let sz = px * 1.45;
   let ndc2 = ndc + corner * vec2f(sz * 2.0 * U.scr.z, sz * 2.0 * U.scr.w);
   o.p = vec4f(ndc2 * zf, U.upv.w, zf);
@@ -98,21 +100,28 @@ struct O {
   else if (cls > 0.72) { col = vec3f(0.67, 0.58, 0.46); } // S-type stony
   col = mix(col, vec3f(0.74, 0.68, 0.58), fract(cls * 17.3));
   let albedo = mix(0.055, 0.30, fract(cls * 7.37 + 0.21));
-  let flux = 1.75 / pow(a.p0.x, 0.8);
+  // Solar irradiance falls as 1/r^2. This is the single most important
+  // correction for the belt: the old 1/r^0.8 compressed the outer system by
+  // almost two orders of magnitude and made the Kuiper belt glow like a wall.
+  let flux = 1.0 / (a.p0.x * a.p0.x);
   let toSun = normalize(-wp);
   let toCam = normalize(U.origin.xyz - wp);
   let cosPhase = dot(toSun, toCam);
-  let phase = 0.04 + 0.96 * pow(clamp(cosPhase * 0.5 + 0.5, 0.0, 1.0), 2.0);
-  let glareFade = clamp(U.misc2.y * U.misc2.z / 1.15, 0.03, 1.0);
-  let expoVis = clamp(pow(max(U.misc2.z, 0.05), 1.35), 0.04, 1.6) * glareFade;
-  let subVis = mix(expoVis, 1.0, clamp((px - 0.8) / 1.6, 0.0, 1.0));
-  // Flux-conserving for resolved members, but keep a faint floor so the belt
-  // still reads as a dust band when the whole swarm is sub-pixel.
-  let energy = clamp(px / 1.10, 0.06, 1.7) * subVis * max(cover * cover, 0.42);
+  let phase = 0.03 + 0.97 * pow(clamp(cosPhase * 0.5 + 0.5, 0.0, 1.0), 1.65);
+  // Flux-conserving unresolved splats: a grain whose true footprint is much
+  // smaller than one pixel covers only that fraction of the pixel. The old
+  // max(cover^2, 0.42) floor is what accumulated 50k bright dots into the
+  // rectangular "wall" seen near Neptune.
+  var energy = clamp((pxTrue * pxTrue) / 1.21, 0.0, 1.0);
+  // The main belt keeps a whisper of unresolved dust so the orrery still
+  // reads as a belt; the Kuiper belt gets no floor, which is what removes the
+  // bright rectangular wall seen from Neptune.
+  let unresolvedDust = select(0.0, 0.060, a.p0.x < 10.0);
+  energy = max(energy, unresolvedDust);
   o.seed = fract(cls * 31.7 + a.p0.x * 3.1);
   o.big = clamp((px - 1.2) / 3.0, 0.0, 1.0);
   o.light = vec3f(dot(toSun, U.rgt.xyz), dot(toSun, U.upv.xyz), -dot(toSun, U.fwd.xyz));
-  o.col = col * albedo * flux * phase * energy * 0.95;
+  o.col = col * albedo * flux * phase * energy * 2.4;
   return o;
 }
 @fragment fn fs(in: O) -> @location(0) vec4f {
@@ -163,6 +172,7 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   let r = length(in.uv);
   if (r > 1.0) { discard; }
   let a = smoothstep(1.0, 0.15, r) * in.vis;
-  return vec4f(in.col * a, a);
+  let exposureComp = 1.0 / clamp(U.misc2.z, 0.08, 1000.0);
+  return vec4f(in.col * a * exposureComp, a);
 }
 `;

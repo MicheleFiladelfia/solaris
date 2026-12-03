@@ -128,9 +128,9 @@ body.g #map.on{opacity:1;pointer-events:auto}
 body.g #i.on{opacity:1}
 #lab{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .6s}
 body.g #lab{opacity:1}
-#lab .lb{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;background:none;border:0;padding:4px 6px;margin:0;
-  font:500 9px/1 ui-monospace,monospace;letter-spacing:.22em;color:#e8e2d8;
-  text-transform:uppercase;white-space:nowrap;text-shadow:0 1px 8px #000;opacity:.9}
+#lab .lb{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;background:none;border:0;padding:5px 7px;margin:0;
+  font:500 10px/1 ui-monospace,monospace;letter-spacing:.20em;color:#f0ece4;
+  text-transform:uppercase;white-space:nowrap;text-shadow:0 1px 10px #000,0 0 2px #000;opacity:.95}
 #lab .lb.pr{color:#6ee7ff}
 #lab .lb:before{content:"";position:absolute;left:-7px;top:50%;width:7px;height:1px;background:#ffffff70}
 #lab .lb:hover{color:#ffb765}
@@ -211,7 +211,7 @@ body.g #touch{opacity:1;pointer-events:auto}
   <div class="keys" id="keys">
     <b>W A S D</b><div>Fly · <b>Shift</b> warp · <b>E Q</b> up / down · <b>Scroll</b> zoom</div>
     <b>1 – 9, 0</b><div>Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 43 worlds</div>
-    <b>[ ] · R</b><div>Previous / next world · recenter view · <b>Space</b> orbit cam</div>
+    <b>[ ] · R · G</b><div>Previous / next world · recenter view · <b>Space</b> orbit cam · <b>G</b> follow target</div>
     <b>, . · P T</b><div>Reverse / speed up / pause / real-time Now</div>
     <b>Z X C</b><div>Telescope FOV zoom in / out / reset 50°</div>
     <b>O L N I</b><div>Orbits · labels · minimap · scientific info</div>
@@ -223,7 +223,7 @@ body.g #touch{opacity:1;pointer-events:auto}
 
 <div id="hud">
   <div class="t"><span id="dt">—</span><input id="dp" type="date" min="1800-01-01" max="2100-01-01" aria-label="Jump to date"><button id="bn" class="hb" type="button" title="Jump to real-time UTC (T)">Now</button><button id="bev" class="hb" type="button" title="Astronomical events" aria-haspopup="dialog" aria-expanded="false">Events</button></div>
-  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (.)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (, / .)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></div>
+  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (.)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (, / .)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button> · <span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></div>
 </div>
 <div id="pick" class="pop" role="region" aria-label="World picker">
   <input id="pks" type="search" aria-label="Search worlds and spacecraft" placeholder="Search 43 worlds &amp; probes…">
@@ -239,7 +239,7 @@ body.g #touch{opacity:1;pointer-events:auto}
 </div>
 <canvas id="map" width="164" height="164" tabindex="0" aria-label="Solar system minimap. Press Enter to open the world picker."></canvas>
 <div id="tip">
-  <span class="hint" id="hint"><b>WASD</b> fly · <b>Tab</b> worlds · <b>Z/X</b> FOV ·</span>
+  <span class="hint" id="hint"><b>WASD</b> fly · <b>RMB</b> orbit · <b>Tab</b> worlds · <b>Z/X</b> FOV ·</span>
   <button id="to" class="tb on" type="button" aria-pressed="true" title="Toggle orbits (O)">Orbits</button>
   <button id="tl" class="tb on" type="button" aria-pressed="true" title="Toggle labels (L)">Labels</button>
   <button id="tm" class="tb on" type="button" aria-pressed="true" title="Toggle minimap (N)">Map</button>
@@ -253,7 +253,7 @@ body.g #touch{opacity:1;pointer-events:auto}
   <button id="tlang" class="tb" type="button" title="Switch language">IT</button>
   <button id="tu" class="tb" type="button" title="Menu (Esc)" aria-expanded="true">Menu</button>
 </div>
-<div id="touch" aria-hidden="true">
+<div id="touch" role="group" aria-label="Touch flight controls">
   <button type="button" tabindex="-1" data-k="u" aria-label="Ascend">＋</button>
   <button type="button" tabindex="-1" data-k="f" aria-label="Forward">▲</button>
   <button type="button" tabindex="-1" data-k="d" aria-label="Descend">−</button>

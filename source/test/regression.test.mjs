@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, '../src');
 const pureSources = [
-  'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js',
+  'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js',
   'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -67,14 +67,8 @@ const GEO = (() => {
     const T = days / 36525;
     const E = new Float64Array(3);
     m.heliocentricPosition(m.PLANETS[2].el, T, E);
-    const mo = m.MOONS.find((x) => x.id === 'moon');
-    const [, nu] = m.solveKepler(mo.phase + 2 * Math.PI * days / mo.P, mo.e);
-    const r = mo.a / au * (1 - mo.e * mo.e) / (1 + mo.e * Math.cos(nu));
-    const node = (mo.node + mo.nodeRate * days) * Math.PI / 180;
-    const w = (mo.w + mo.wRate * days) * Math.PI / 180;
-    const M = m.orbitRotationMatrix([0, 0, 1], mo.inc * Math.PI / 180, node, new Float64Array(9));
-    const u = nu + w, x = r * Math.cos(u), y = r * Math.sin(u);
-    const g = [M[0] * x + M[1] * y, M[3] * x + M[4] * y, M[6] * x + M[7] * y];
+    const lunar = m.lunarGeocentricPosition(days);
+    const g = [lunar.x / au, lunar.y / au, lunar.z / au];
     const gs = [-E[0], -E[1], -E[2]];
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const gl = Math.hypot(...g), sl = Math.hypot(...gs);
@@ -141,7 +135,27 @@ test('Moon aligns for the 2027 century total solar eclipse bookmark', () => {
   assert.ok(Math.abs(solar27.latDeg) < 1.6, `2027 solar latitude ${solar27.latDeg.toFixed(2)} deg`);
 });
 
-test('heliocentric orbit paths are closed and sample every catalogue body', () => {
+test('physical triaxial axes replace the old oblate approximation', () => {
+  const saturn = m.PLANETS.find((body) => body.id === 'saturn');
+  const vesta = m.ASTEROIDS.find((body) => body.id === 'vesta');
+  const halley = m.DWARFS.find((body) => body.id === 'halley');
+  const phobos = m.MOONS.find((body) => body.id === 'phobos');
+  assert.deepEqual(Array.from(saturn.axes), [60268, 60268, 54364]);
+  assert.ok(vesta.axes[0] > vesta.axes[1] && vesta.axes[1] > vesta.axes[2]);
+  assert.ok(halley.axes[0] > halley.axes[1]);
+  assert.ok(phobos.axes[0] > phobos.axes[1] && phobos.axes[1] > phobos.axes[2]);
+});
+
+test('planets expose IAU prime-meridian rotation elements', () => {
+  for (const id of ['mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto']) {
+    const body = m.PLANETS.concat(m.DWARFS).find((entry) => entry.id === id);
+    assert.ok(body, id);
+    assert.ok(Number.isFinite(body.w0) && Number.isFinite(body.wdot), `${id} rotation elements`);
+  }
+  assert.ok(m.PLANETS.find((body) => body.id === 'jupiter').wdot > 800);
+});
+
+test('heliocentric orbit paths are closed, epoch-aware, and sample every catalogue body', () => {
   const paths = m.buildHeliocentricOrbitPaths();
   const bodyCount = 17; // 9 planets (incl. Pluto) + 5 dwarfs/comet + 3 asteroids
   assert.equal(paths.length, bodyCount * m.ORBIT_N * 4);
@@ -153,6 +167,16 @@ test('heliocentric orbit paths are closed and sample every catalogue body', () =
     assert.equal(paths[last + 1], paths[first + 1]);
     assert.equal(paths[last + 2], paths[first + 2]);
   }
+
+  const future = m.buildHeliocentricOrbitPaths(36525);
+  assert.notDeepEqual(Array.from(paths.slice(0, 8)), Array.from(future.slice(0, 8)));
+});
+
+test('every tracked body has a headless verification pose', () => {
+  const ids = new Set(Object.values(m.SHOT_POSES).map((pose) => pose[0]));
+  const bodies = ['sun', ...m.PLANETS.map((b) => b.id), ...m.DWARFS.map((b) => b.id),
+    ...m.ASTEROIDS.map((b) => b.id), ...m.MOONS.map((b) => b.id), ...m.PROBES.map((b) => b.id)];
+  for (const id of bodies) assert.ok(ids.has(id), `missing shot pose for ${id}`);
 });
 
 test('belt generation is deterministic and keeps the requested instance count', () => {

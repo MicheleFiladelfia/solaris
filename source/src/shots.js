@@ -11,6 +11,22 @@ const SHOT_POSES = {
   europa: ['europa', 0.9, 0.15], titan: ['titan', 0.9, 0.1], saturnlit: ['saturn', 0.28, 0.5],
   halley: ['halley', 1.1, 0.25], ceres: ['ceres', 0.8, 0.2], eris: ['eris', 0.8, 0.2],
   vesta: ['vesta', 0.8, 0.2], pallas: ['pallas', 0.8, 0.2], hygiea: ['hygiea', 0.8, 0.2],
+  phobos: ['phobos', 0.9, 0.15, 0.8], deimos: ['deimos', 0.9, 0.15, 0.8],
+  ganymede: ['ganymede', 0.9, 0.15, 0.8], callisto: ['callisto', 0.9, 0.15, 0.8],
+  mimas: ['mimas', 0.9, 0.15, 0.8], enceladus: ['enceladus', 0.9, 0.15, 0.8],
+  tethys: ['tethys', 0.9, 0.15, 0.8], dione: ['dione', 0.9, 0.15, 0.8],
+  rhea: ['rhea', 0.9, 0.15, 0.8], iapetus: ['iapetus', 0.9, 0.15, 0.8],
+  ariel: ['ariel', 0.9, 0.15, 0.8], umbriel: ['umbriel', 0.9, 0.15, 0.8],
+  titania: ['titania', 0.9, 0.15, 0.8], oberon: ['oberon', 0.9, 0.15, 0.8],
+  triton: ['triton', 0.9, 0.15, 0.8], charon: ['charon', 0.9, 0.15, 0.8],
+  haumea: ['haumea', 0.9, 0.15, 0.8], makemake: ['makemake', 0.9, 0.15, 0.8],
+  iss: ['iss', 0.9, 0.3, 1], hubble: ['hubble', 0.9, 0.3, 1],
+  jwst: ['jwst', 0.9, 0.3, 1], voyager1: ['voyager1', 0.9, 0.3, 1], voyager2: ['voyager2', 0.9, 0.3, 1],
+  // Eclipse bookmarks: the Moon's umbra on Earth and the Moon inside Earth's
+  // shadow. These are the visual checks that the caster list is right.
+  eclipse26: ['earth', 0.02, 0.18, 0.52, 9720.241],
+  lunar26: ['moon', 2.15, 0.22, 0.75, 9557.981],
+  mercury32: ['mercury', 0.55, 0.25, 0.7, 12004.871],
   saturnclose: ['saturn', 0.95, 0.26, 0.26], ringclose: ['saturn', 0.55, 0.62, 0.38], earthclose: ['earth', 0.8, 0.18, 0.28],
   // Earth at night (city lights, airglow) and on the limb (blue crescent,
   // aurora, terminator reddening).
@@ -55,7 +71,8 @@ window.__shot = async (name) => {
     focus = 0;
     travel = null;
     cinematicOrbitTime = 0;
-    lookAt(0, 5200, 10500, 0, 0, 0);
+    const overviewRadius = trueScale ? 92 * AU_IN_EARTH_RADII : 5200;
+    lookAt(0, overviewRadius * 0.5, overviewRadius * 1.02, 0, 0, 0);
     exposure = 1.5;
     exposureTarget = 1.5;
   } else if (name === 'milky') {
@@ -175,6 +192,12 @@ window.__belt = () => {
   };
 };
 
+window.__cast = () => ({
+  n: drawCounts.caster,
+  ids: Array.from(casterIndices.slice(0, drawCounts.caster), (index) => BODY[index].id),
+});
+window.__bodies = () => BODY.map((body) => ({ id: body.id, pos: Array.from(body.pos), R: body.R, flux: body.flux }));
+
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],
   yaw: camera.yaw,
@@ -188,6 +211,7 @@ window.__dbg = () => JSON.stringify({
   ord0: [orbitPathData[0], orbitPathData[1], orbitPathData[2], orbitPathData[2044], orbitPathData[2045], orbitPathData[2046]],
   orbits,
   n: [drawCounts.opaque, drawCounts.glow, drawCounts.ring, drawCounts.caster],
+  casters: Array.from(casterIndices.slice(0, drawCounts.caster), (index) => BODY[index].id),
   expo: exposure,
   phase: bodyPhaseAngle(),
   minimapVisible,

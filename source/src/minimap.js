@@ -15,7 +15,10 @@ function createMapProjection(cssSize) {
   return (x, y) => {
     const worldRadius = hypot(x, y);
     if (worldRadius < 1e-3) return [half, half];
-    const scale = pow(min(worldRadius / outerRadius, 1.04), 0.56) * radius / worldRadius;
+    const normalized = min(worldRadius / outerRadius, 1.04);
+    // True scale keeps radial distance linear; the cinematic view is a
+    // power-law orrery so the inner planets remain separable.
+    const scale = (trueScale ? normalized : pow(normalized, 0.56)) * radius / worldRadius;
     return [half + x * scale, half - y * scale];
   };
 }
