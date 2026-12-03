@@ -12,14 +12,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, '../src');
 const pureSources = [
   'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js',
-  'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
+  'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, MOONS, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, formatDate, formatTime, solveKepler, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
-// shots.js installs its headless API on `window`; the tests only need the pose table.
-const context = vm.createContext({ console, window: {} });
+// shots.js installs its headless API on `window`; the tests only need the pure tables.
+const context = vm.createContext({
+  console,
+  window: {},
+  navigator: { language: 'en-US' },
+  localStorage: { getItem: () => null },
+});
 vm.runInContext(code, context);
 const m = context.__m;
 
@@ -201,5 +206,46 @@ test('verification poses stay inside the supported clock range', () => {
     const day = pose[4];
     if (day === undefined) continue;
     assert.ok(day >= m.SIM_MIN && day <= m.SIM_MAX, `${pose[0]} day ${day}`);
+  }
+});
+
+test('parseDateQuery parses YYYY-MM-DD, ISO timestamps, rejects invalid, and clamps range', () => {
+  assert.equal(m.parseDateQuery(''), null);
+  assert.equal(m.parseDateQuery('not-a-date'), null);
+  assert.equal(m.parseDateQuery(null), null);
+  assert.equal(m.formatDate(m.parseDateQuery('2026-08-12')), '2026-08-12');
+  const isoDay = m.parseDateQuery('2026-08-12T17:47:00Z');
+  assert.equal(m.formatDate(isoDay), '2026-08-12');
+  assert.equal(m.formatTime(isoDay), '17:47:00 UTC');
+  assert.equal(m.parseDateQuery('2999-01-01'), m.SIM_MAX);
+  assert.equal(m.parseDateQuery('1600-01-01'), m.SIM_MIN);
+});
+
+test('EN and IT localization dictionaries have identical keys and speed tables', () => {
+  const enKeys = Object.keys(m.I18N.en).sort();
+  const itKeys = Object.keys(m.I18N.it).sort();
+  assert.deepEqual(itKeys, enKeys);
+  assert.deepEqual(Object.keys(m.I18N.it.types).sort(), Object.keys(m.I18N.en.types).sort());
+  assert.deepEqual(Object.keys(m.I18N.it.tips).sort(), Object.keys(m.I18N.en.tips).sort());
+  assert.equal(m.I18N.en.speeds.length, 20);
+  assert.equal(m.I18N.it.speeds.length, 20);
+});
+
+test('astronomical event bookmarks reference real catalogue bodies inside the supported epoch', () => {
+  const validIds = new Set([
+    'sun',
+    ...m.PLANETS.map((b) => b.id),
+    ...m.DWARFS.map((b) => b.id),
+    ...m.ASTEROIDS.map((b) => b.id),
+    ...m.MOONS.map((b) => b.id),
+    ...m.PROBES.map((b) => b.id),
+  ]);
+  for (const [id, enTitle, itTitle, isoDate, targetId] of m.EVENTS) {
+    assert.ok(id && enTitle && itTitle, `event ${id} missing metadata`);
+    assert.ok(validIds.has(targetId), `event ${id} unknown target ${targetId}`);
+    const ts = Date.parse(isoDate);
+    assert.ok(Number.isFinite(ts), `event ${id} invalid date ${isoDate}`);
+    const day = (ts - m.EPOCH) / 864e5;
+    assert.ok(day >= m.SIM_MIN && day <= m.SIM_MAX, `event ${id} day ${day} out of range`);
   }
 });

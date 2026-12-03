@@ -28,13 +28,51 @@ function saveSnapshot() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    showToast(T('toastSnap'));
   });
+}
+
+/** Copy a deep link preserving the focused world and exact simulation instant. */
+function copyShareLink() {
+  const url = new URL(location.href);
+  url.searchParams.delete('shot');
+  url.searchParams.delete('dbg');
+  const date = formatDate(clock.simDays);
+  const time = formatTime(clock.simDays);
+  if (date !== '—' && time !== '—') {
+    url.searchParams.set('date', `${date}T${time.replace(' UTC', '')}Z`);
+  }
+  url.hash = '#' + BODY[focus].id;
+  const href = url.toString();
+
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(href).then(
+      () => showToast(T('toastLink')),
+      () => showToast(T('toastLinkFail')),
+    );
+    return;
+  }
+
+  try {
+    const input = document.createElement('input');
+    input.value = href;
+    document.body.appendChild(input);
+    input.select();
+    const ok = document.execCommand('copy');
+    input.remove();
+    showToast(ok ? T('toastLink') : T('toastLinkFail'));
+  } catch {
+    showToast(T('toastLinkFail'));
+  }
 }
 
 /** Photo mode hides the HUD; it also closes any popover. */
 function togglePhotoMode() {
   photoMode = !photoMode;
-  if (photoMode) openPopover(null);
+  if (photoMode) {
+    openPopover(null);
+    showToast(T('toastPhoto'), 2800);
+  }
   bodyElement.className = (menuOpen ? 'm' : 'g') + (photoMode && !menuOpen ? ' photo' : '');
 }
 

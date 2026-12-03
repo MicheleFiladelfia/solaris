@@ -43,14 +43,43 @@ const setLoadingProgress = (message, target, durationMs) => {
   ]);
 };
 
+let toastTimer = 0;
+
+/** Show a transient status toast at the bottom center of the screen. */
+function showToast(message, durationMs = 2200) {
+  if (headlessMode) return;
+  const toast = $('toast');
+  if (!toast) return;
+  clearTimeout(toastTimer);
+  toast.textContent = message;
+  toast.className = 'on';
+  toastTimer = setTimeout(() => { toast.className = ''; }, durationMs);
+}
+
 /** Show a fatal startup error and make every interactive panel inert. */
-function showFatalError(message) {
+function showFatalError(message, options = {}) {
   bodyElement.className = 'e';
   for (const id of ['u', 'lab', 'hud', 'tip', 'map', 'pick', 'evp', 'card', 'touch']) {
     $(id).inert = true;
   }
   $('l').inert = true;
-  $('w').textContent = message;
+  $('wt').textContent = T('errTitle');
+  $('wm').textContent = message;
+  $('wh').textContent = T('errHint');
+  const reloadBtn = $('wr');
+  reloadBtn.textContent = T('reload');
+  reloadBtn.onclick = () => location.reload();
+  const lowBtn = $('wl');
+  if (options.allowLowDetail && qualityLevel < 2) {
+    lowBtn.hidden = false;
+    lowBtn.textContent = T('tryLow');
+    lowBtn.onclick = () => {
+      saveSetting('solaris', '2');
+      location.reload();
+    };
+  } else {
+    lowBtn.hidden = true;
+  }
   $('w').className = 'on';
 }
 

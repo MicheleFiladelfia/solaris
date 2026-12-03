@@ -48,6 +48,9 @@ function beginExperience() {
 function bindMenu() {
   for (const id of ['u', 'lab', 'pick', 'evp', 'card']) $(id).inert = true;
   $('d').onclick = beginExperience;
+  $('u').addEventListener('click', (event) => {
+    if (event.target === $('u') && experienceBegun) setMenuOpen(false);
+  });
 
   bindWheel();
 

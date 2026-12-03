@@ -5,13 +5,17 @@
 
 const LANGUAGE_STORAGE_KEY = 'solarisLang';
 
-/** Read the persisted language, defaulting to English. */
+/** Read the persisted language, or auto-detect Italian from the browser locale. */
 function loadLanguage() {
   try {
-    return localStorage.getItem(LANGUAGE_STORAGE_KEY) === 'it' ? 'it' : 'en';
+    const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (saved === 'it' || saved === 'en') return saved;
   } catch {
-    return 'en';
+    // Storage can be unavailable; fall back to browser locale detection.
   }
+  return typeof navigator !== 'undefined' && navigator.language && navigator.language.toLowerCase().startsWith('it')
+    ? 'it'
+    : 'en';
 }
 
 let lang = loadLanguage();
@@ -24,10 +28,15 @@ const I18N = {
     loading: 'Loading',
     loadingWake: 'Waking the graphics device…', loadingRead: 'Reading the ephemerides…', loadingChart: 'Charting the continents…', loadingShaders: 'Compiling shaders…', loadingSky: 'Baking the sky…', loadingLight: 'Lighting the worlds…', loadingReady: 'Ready.',
     errWebGpu: 'This scene needs WebGPU. Try a current Chrome or Edge.', errAdapter: 'No compatible WebGPU adapter was found. Try a current Chrome or Edge.', errLost: 'The graphics device was lost. Reload the page to try again.',
+    errTitle: 'WebGPU required',
+    errHint: 'Solaris renders entirely on the GPU via WebGPU. Open this page in Chrome 113+, Edge 113+, Safari 26+, or a WebGPU-enabled Firefox.',
+    reload: 'Reload', tryLow: 'Try Low Detail',
     sub: 'An ultrarealistic solar system, computed from Keplerian elements and procedural matter. Every world is drawn from mathematics — no textures, no models, no engine.',
     begin: 'Begin', resume: 'Resume', detail: 'Detail', high: 'High', med: 'Medium', low: 'Low',
     now: 'Now', orbits: 'Orbits', labels: 'Labels', map: 'Map', orbit: 'Orbit', sound: 'Sound',
-    info: 'Info', photo: 'Photo', snap: 'Snap', scale1: '1:1', events: 'Events', menu: 'Menu',
+    info: 'Info', photo: 'Photo', snap: 'Snap', share: 'Share', scale1: '1:1', events: 'Events', menu: 'Menu',
+    toastSnap: 'Snapshot saved', toastLink: 'View link copied', toastLinkFail: 'Could not copy link',
+    toastPhoto: 'Photo mode · Press F or Esc to exit', noMatch: 'No matching worlds',
     search: 'Search 43 worlds & probes…', type: 'Type', radius: 'Radius', mass: 'Mass', grav: 'Gravity',
     temp: 'Temp', day: 'Day', year: 'Orbit', dist: 'Camera distance', sunDist: 'From Sun', phase: 'Phase angle', illum: 'Illuminated', fov: 'FOV', speed: 'Camera speed',
     orbVel: 'Orbital speed', lightTime: 'Light time', relEarth: 'vs Earth', parent: 'Parent', moons: 'Moons & probes',
@@ -46,7 +55,7 @@ const I18N = {
     hint: '<b>WASD</b> fly · <b>Tab</b> worlds · <b>Z/X</b> FOV ·',
     speeds: ['-200 d / s', '-40 d / s', '-1 wk / s', '-1.5 d / s', '-12 h / s', '-2.4 h / s', '-1 h / s', '-1 min / s', '-1 s / s', 'paused', 'real time', '1 min / s', '30 min / s', '1 h / s', '2.4 h / s', '12 h / s', '1.5 d / s', '1 wk / s', '40 d / s', '200 d / s'],
     types: { 'G2V Star': 'Star', 'Terrestrial': 'Terrestrial', 'Gas Giant': 'Gas Giant', 'Ice Giant': 'Ice Giant', 'Dwarf Planet': 'Dwarf Planet', 'Comet': 'Comet', 'Asteroid': 'Asteroid', 'Moon': 'Moon', 'Spacecraft': 'Spacecraft', 'World': 'World' },
-    tips: { bn: 'Jump to real-time UTC (T)', bev: 'Astronomical events', bslow: 'Slower / reverse time (,)', bpause: 'Pause / resume time (P)', bfast: 'Faster time (.)', sp: 'Cycle time speed (, / .)', bp: 'Previous world', fo: 'Open world picker (Tab)', bnx: 'Next world', dp: 'Jump to date', to: 'Toggle orbits (O)', tl: 'Toggle labels (L)', tm: 'Toggle minimap (N)', ti: 'Scientific info (I)', tc: 'Cinematic orbit (Space)', tv: 'Toggle 1:1 true scale (V)', tf: 'Photo mode (F)', tk: 'Save PNG snapshot (K)', ts: 'Toggle sound (M)', tlang: 'Switch language', ulng: 'Switch language', tu: 'Menu (Esc)', map: 'Minimap' },
+    tips: { bn: 'Jump to real-time UTC (T)', bev: 'Astronomical events', bslow: 'Slower / reverse time (,)', bpause: 'Pause / resume time (P)', bfast: 'Faster time (.)', sp: 'Cycle time speed (, / .)', bp: 'Previous world', fo: 'Open world picker (Tab)', bnx: 'Next world', dp: 'Jump to date', to: 'Toggle orbits (O)', tl: 'Toggle labels (L)', tm: 'Toggle minimap (N)', ti: 'Scientific info (I)', tc: 'Cinematic orbit (Space)', tv: 'Toggle 1:1 true scale (V)', tf: 'Photo mode (F)', tk: 'Save PNG snapshot (K)', tshare: 'Copy shareable link', ts: 'Toggle sound (M)', tlang: 'Switch language', ulng: 'Switch language', tu: 'Menu (Esc)', map: 'Minimap' },
     mapLabel: 'Solar system minimap. Press Enter to open the world picker.',
     searchLabel: 'Search worlds and spacecraft',
     fps: 'fps', worlds: 'worlds',
@@ -58,10 +67,15 @@ const I18N = {
     loading: 'Caricamento',
     loadingWake: 'Risveglio del dispositivo grafico…', loadingRead: 'Lettura delle effemeridi…', loadingChart: 'Disegno dei continenti…', loadingShaders: 'Compilazione degli shader…', loadingSky: 'Cottura del cielo…', loadingLight: 'Illuminazione dei mondi…', loadingReady: 'Pronto.',
     errWebGpu: 'Questa scena richiede WebGPU. Prova una versione recente di Chrome o Edge.', errAdapter: 'Nessun adapter WebGPU compatibile trovato. Prova una versione recente di Chrome o Edge.', errLost: 'Il dispositivo grafico è stato perso. Ricarica la pagina per riprovare.',
+    errTitle: 'WebGPU richiesto',
+    errHint: 'Solaris viene renderizzato interamente su GPU tramite WebGPU. Apri questa pagina in Chrome 113+, Edge 113+, Safari 26+ o Firefox con WebGPU attivo.',
+    reload: 'Ricarica', tryLow: 'Prova Dettaglio Basso',
     sub: 'Un sistema solare ultrarealistico calcolato da effemeridi kepleriane e materia procedurale. Ogni mondo nasce dalla matematica — nessuna texture, nessun modello, nessun motore.',
     begin: 'Inizia', resume: 'Riprendi', detail: 'Dettaglio', high: 'Alto', med: 'Medio', low: 'Basso',
     now: 'Ora', orbits: 'Orbite', labels: 'Nomi', map: 'Mappa', orbit: 'Orbita', sound: 'Audio',
-    info: 'Info', photo: 'Foto', snap: 'Scatta', scale1: '1:1', events: 'Eventi', menu: 'Menu',
+    info: 'Info', photo: 'Foto', snap: 'Scatta', share: 'Condividi', scale1: '1:1', events: 'Eventi', menu: 'Menu',
+    toastSnap: 'Snapshot salvato', toastLink: 'Link copiato', toastLinkFail: 'Impossibile copiare il link',
+    toastPhoto: 'Modalità foto · Premi F o Esc per uscire', noMatch: 'Nessun mondo trovato',
     search: 'Cerca 43 mondi e sonde…', type: 'Tipo', radius: 'Raggio', mass: 'Massa', grav: 'Gravità',
     temp: 'Temp.', day: 'Giorno', year: 'Orbita', dist: 'Distanza camera', sunDist: 'Dal Sole', phase: 'Angolo di fase', illum: 'Illuminazione', fov: 'FOV', speed: 'Velocità camera',
     orbVel: 'Velocità orbitale', lightTime: 'Tempo luce', relEarth: 'vs Terra', parent: 'Pianeta madre', moons: 'Lune e sonde',
@@ -80,7 +94,7 @@ const I18N = {
     hint: '<b>WASD</b> vola · <b>Tab</b> mondi · <b>Z/X</b> FOV ·',
     speeds: ['-200 g / s', '-40 g / s', '-1 sett / s', '-1.5 g / s', '-12 h / s', '-2.4 h / s', '-1 h / s', '-1 min / s', '-1 s / s', 'in pausa', 'tempo reale', '1 min / s', '30 min / s', '1 h / s', '2.4 h / s', '12 h / s', '1.5 g / s', '1 sett / s', '40 g / s', '200 g / s'],
     types: { 'G2V Star': 'Stella', 'Terrestrial': 'Terrestre', 'Gas Giant': 'Gigante Gassoso', 'Ice Giant': 'Gigante di Ghiaccio', 'Dwarf Planet': 'Pianeta Nano', 'Comet': 'Cometa', 'Asteroid': 'Asteroide', 'Moon': 'Luna', 'Spacecraft': 'Sonda Spaziale', 'World': 'Mondo' },
-    tips: { bn: "Vai all'ora UTC reale (T)", bev: 'Eventi astronomici', bslow: 'Rallenta / inverti tempo (,)', bpause: 'Pausa / riprendi tempo (P)', bfast: 'Accelera tempo (.)', sp: 'Cambia velocità (, / .)', bp: 'Mondo precedente', fo: 'Apri il selettore dei mondi (Tab)', bnx: 'Mondo successivo', dp: 'Salta a una data', to: 'Mostra/nascondi orbite (O)', tl: 'Mostra/nascondi nomi (L)', tm: 'Mostra/nascondi minimappa (N)', ti: 'Scheda scientifica (I)', tc: 'Orbita cinematografica (Space)', tv: 'Scala reale 1:1 (V)', tf: 'Modalità foto (F)', tk: 'Salva snapshot PNG (K)', ts: 'Attiva/disattiva audio (M)', tlang: 'Cambia lingua', ulng: 'Cambia lingua', tu: 'Menu (Esc)', map: 'Minimappa' },
+    tips: { bn: "Vai all'ora UTC reale (T)", bev: 'Eventi astronomici', bslow: 'Rallenta / inverti tempo (,)', bpause: 'Pausa / riprendi tempo (P)', bfast: 'Accelera tempo (.)', sp: 'Cambia velocità (, / .)', bp: 'Mondo precedente', fo: 'Apri il selettore dei mondi (Tab)', bnx: 'Mondo successivo', dp: 'Salta a una data', to: 'Mostra/nascondi orbite (O)', tl: 'Mostra/nascondi nomi (L)', tm: 'Mostra/nascondi minimappa (N)', ti: 'Scheda scientifica (I)', tc: 'Orbita cinematografica (Space)', tv: 'Scala reale 1:1 (V)', tf: 'Modalità foto (F)', tk: 'Salva snapshot PNG (K)', tshare: 'Copia link condivisibile', ts: 'Attiva/disattiva audio (M)', tlang: 'Cambia lingua', ulng: 'Cambia lingua', tu: 'Menu (Esc)', map: 'Minimappa' },
     mapLabel: 'Minimappa del sistema solare. Premi Invio per aprire il selettore dei mondi.',
     searchLabel: 'Cerca mondi e sonde spaziali',
     fps: 'fps', worlds: 'mondi',

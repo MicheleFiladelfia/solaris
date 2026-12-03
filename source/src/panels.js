@@ -89,6 +89,13 @@ function buildPicker(query = '') {
       list.appendChild(button);
     }
   }
+
+  if (!firstPickButton) {
+    const empty = document.createElement('div');
+    empty.className = 'pe';
+    empty.textContent = T('noMatch');
+    list.appendChild(empty);
+  }
 }
 
 /** Rebuild the astronomical-event bookmark list. */
@@ -104,6 +111,9 @@ function buildEvents() {
     button.innerHTML = `<span>${lang === 'it' ? italianTitle : englishTitle}</span><small>${isoDate.slice(0, 10)}</small>`;
     button.onclick = () => {
       clock.simDays = timestampToSimulationDay(Date.parse(isoDate));
+      updateWorld(clock.simDays);
+      lastSimulatedDay = clock.simDays;
+      worldNeedsUpdate = false;
       setSpeed(REALTIME_INDEX);
       const targetIndex = BODY.findIndex((body) => body.id === targetId);
       openPopover(null);

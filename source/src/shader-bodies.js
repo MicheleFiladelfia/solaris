@@ -489,23 +489,6 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     // than washing them to cream once the highlights are compressed.
     c *= 0.80;
     c = mix(vec3f(dot(c, vec3f(0.30, 0.55, 0.15))), c, 1.26);
-  } else if (kind == 7u) {
-    let belt = mix(vec3f(0.505, 0.420, 0.275), vec3f(0.575, 0.485, 0.330), turb2);
-    let zon = mix(vec3f(0.720, 0.655, 0.510), vec3f(0.800, 0.745, 0.600), b1);
-    c = mix(belt, zon, zone);
-    c = mix(c, vec3f(0.455, 0.520, 0.560), smoothstep(1.05, 1.46, abs(lat)) * 0.50);
-    // North Polar Hexagon jetstream and its central cyclone eye
-    if (lat > 1.16) {
-      let rHex = length(p.xy);
-      let a6 = abs(fract((lon + U.misc.x * 0.02) / TAU * 6.0) - 0.5) * (PI / 3.0);
-      let hexR = 0.235 / max(cos(a6), 0.5);
-      let jet = exp(-pow((rHex - hexR) / 0.024, 2.0));
-      let insideHex = smoothstep(hexR + 0.035, hexR - 0.02, rHex);
-      let eye = exp(-pow(rHex / 0.038, 2.0));
-      c = mix(c, vec3f(0.30, 0.425, 0.500), insideHex * 0.62);
-      c = mix(c, vec3f(0.665, 0.705, 0.560), jet * 0.58);
-      c = mix(c, vec3f(0.17, 0.225, 0.285), eye * 0.72);
-    }
   } else if (kind == 8u) {
     let belt = vec3f(0.395, 0.655, 0.705);
     let zon = vec3f(0.600, 0.825, 0.855);

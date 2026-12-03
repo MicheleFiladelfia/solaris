@@ -47,8 +47,10 @@ function handleEscape() {
   if (photoMode) togglePhotoMode();
   else if (activePopover) openPopover(null);
   else if (infoVisible && !menuOpen) infoVisible = false;
-  else if (menuOpen) setMenuOpen(false);
-  else setMenuOpen(true);
+  else if (menuOpen) {
+    experienceBegun = true;
+    setMenuOpen(false);
+  } else setMenuOpen(true);
 }
 
 /** Cycles through a planet and its moons; used by the digit shortcuts. */
@@ -73,23 +75,27 @@ function focusByDigit(digit) {
 
 /** Apply a movement key. Returns true when the key was a movement key. */
 function applyMovementKey(code, value) {
+  let matched = true;
   switch (code) {
-    case 'KeyW': movement.forward = value; return true;
-    case 'KeyS': movement.backward = value; return true;
-    case 'KeyA': movement.left = value; return true;
-    case 'KeyD': movement.right = value; return true;
-    case 'KeyE': movement.up = value; return true;
-    case 'KeyQ': movement.down = value; return true;
+    case 'KeyW': movement.forward = value; break;
+    case 'KeyS': movement.backward = value; break;
+    case 'KeyA': movement.left = value; break;
+    case 'KeyD': movement.right = value; break;
+    case 'KeyE': movement.up = value; break;
+    case 'KeyQ': movement.down = value; break;
     case 'ShiftLeft':
-    case 'ShiftRight': movement.warp = value; return true;
-    default: return false;
+    case 'ShiftRight': movement.warp = value; break;
+    default: matched = false;
   }
+  if (matched && value) {
+    travel = null;
+    cinematicOrbitTime = 0;
+  }
+  return matched;
 }
 
 /** Execute a one-shot command key. */
 function handleCommandKey(event) {
-  if (travel) travel = null;
-
   switch (event.code) {
     case 'KeyH': toggleTelemetry(); break;
     case 'KeyL': labels = !labels; break;
@@ -99,22 +105,23 @@ function handleCommandKey(event) {
     case 'Tab': event.preventDefault(); openPopover('pick'); break;
     case 'KeyF': togglePhotoMode(); break;
     case 'KeyK': saveSnapshot(); break;
-    case 'KeyV': toggleTrueScale(); break;
+    case 'KeyV': travel = null; toggleTrueScale(); break;
     case 'KeyZ': setFov(fovDegrees * 0.82); break;
     case 'KeyX': setFov(fovDegrees / 0.82); break;
     case 'KeyC': setFov(50); break;
     case 'KeyT': clock.simDays = currentSimulationDay(); break;
     case 'KeyM': toggleMute(); break;
     case 'Escape': handleEscape(); break;
-    case 'Space': toggleCinematicOrbit(); break;
-    case 'KeyR': startTravel(focus); break;
+    case 'Space': travel = null; toggleCinematicOrbit(); break;
+    case 'KeyR': travel = null; startTravel(focus); break;
     case 'KeyP': togglePause(); break;
     case 'Comma': stepSpeed(-1); break;
     case 'Period': stepSpeed(1); break;
-    case 'BracketLeft': travelPreviousBody(); break;
-    case 'BracketRight': travelNextBody(); break;
+    case 'BracketLeft': travel = null; travelPreviousBody(); break;
+    case 'BracketRight': travel = null; travelNextBody(); break;
     default:
       if (event.code.length === 6 && event.code.startsWith('Digit')) {
+        travel = null;
         focusByDigit(event.code.charCodeAt(5) - 48);
       }
   }
@@ -160,6 +167,7 @@ function bindHudButtons() {
   bindButton('tv', toggleTrueScale);
   bindButton('tf', togglePhotoMode);
   bindButton('tk', saveSnapshot);
+  bindButton('tshare', copyShareLink);
   bindButton('ts', () => { toggleMute(); });
   bindButton('tlang', toggleLanguage);
   $('ulng').addEventListener('click', toggleLanguage);
@@ -208,6 +216,9 @@ function bindDateInput() {
     const timestamp = Date.parse(event.target.value + 'T12:00:00Z');
     if (!Number.isNaN(timestamp)) {
       clock.simDays = timestampToSimulationDay(timestamp);
+      updateWorld(clock.simDays);
+      lastSimulatedDay = clock.simDays;
+      worldNeedsUpdate = false;
       updateHud();
     }
     event.target.blur();

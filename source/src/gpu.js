@@ -17,8 +17,8 @@ device.lost.then((lostInfo) => {
     saveSetting('solaris', qualityLevel + 1);
     location.reload();
   }
-  deviceDead = bodyElement.className = 'l e';
-  $('s').textContent = T('errLost');
+  deviceDead = true;
+  showFatalError(T('errLost'), { allowLowDetail: qualityLevel < 2 });
 });
 
 const gpuContext = canvas.getContext('webgpu');

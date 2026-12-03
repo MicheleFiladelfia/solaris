@@ -3,8 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000">
 <meta name="description" content="Solaris: an ultrarealistic procedural solar system rendered in WebGPU, computed from Keplerian elements and mathematics.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Solaris — an ultrarealistic solar system, made of code">
+<meta property="og:description" content="43 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
+<meta property="og:image" content="assets/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Solaris — an ultrarealistic solar system, made of code">
+<meta name="twitter:description" content="43 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
+<meta name="twitter:image" content="assets/preview.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='12' fill='%23ffb765'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='10' fill='none' stroke='%23ffffff66' stroke-width='2'/%3E%3C/svg%3E">
 <title>Solaris — an ultrarealistic solar system, made of code</title>
 <style>
@@ -87,6 +96,7 @@ body.g .pop.on{opacity:1;pointer-events:auto;transform:translateY(0)}
 .pi:hover,.pi.on{background:rgba(255,183,101,.16);color:#fff}
 .pi.on{color:#ffb765}
 .pi small{color:#8a8378;font-size:9px;letter-spacing:.08em}
+.pe{padding:14px 8px;text-align:center;font:400 11px/1.4 ui-monospace,monospace;color:#8a8378}
 
 #card{padding:14px 16px;gap:8px;top:max(92px,calc(env(safe-area-inset-top) + 70px))}
 #card .ch{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #ffffff14;padding-bottom:8px}
@@ -126,9 +136,24 @@ body.g #lab{opacity:1}
 #lab .lb:hover{color:#ffb765}
 #lab .lb:focus-visible{outline:2px solid #ffb765;outline-offset:2px}
 #lab .lb.hide{opacity:0;pointer-events:none}
-#w{display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;max-width:340px;text-align:center;
-  font:400 12px/1.6 ui-monospace,monospace;color:#b2aaa0;border:1px solid #ffffff1a;padding:22px;background:#08090cd9}
+#w{display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;width:min(420px,90vw);
+  font:400 13px/1.6 ui-sans-serif,-apple-system,sans-serif;color:#b8b1a7;border:1px solid #ffffff1a;padding:26px 28px;
+  background:rgba(8,9,12,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:2px;box-shadow:0 32px 96px #000c}
 #w.on{display:block}
+#wt{margin:0 0 8px;font:300 22px/1.15 ui-sans-serif,-apple-system,sans-serif;color:#f3efe7}
+#wm{margin:0 0 10px;color:#ff9b8a;font:400 12px/1.5 ui-monospace,monospace}
+#wh{margin:0 0 18px;font-size:12px;color:#9b948a}
+#w .wa{display:flex;flex-wrap:wrap;gap:10px}
+#w .wa button{all:unset;box-sizing:border-box;cursor:pointer;padding:8px 16px;border:1px solid #ffffff2e;background:#ffffff0a;color:#eae6df;
+  font:500 10px/1 ui-monospace,monospace;letter-spacing:.18em;text-transform:uppercase;border-radius:2px;transition:background .2s,color .2s,border-color .2s}
+#w .wa button:hover{background:#fff;color:#08090c;border-color:#fff}
+#w .wa button[hidden]{display:none}
+#w .wa button:focus-visible{outline:2px solid #ffb765;outline-offset:2px}
+#toast{position:fixed;left:50%;bottom:max(62px,calc(env(safe-area-inset-bottom) + 48px));transform:translate(-50%,8px);z-index:5;pointer-events:none;
+  padding:7px 14px;border:1px solid #ffffff24;background:rgba(8,10,15,.84);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-radius:2px;font:500 10px/1.2 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;color:#f3efe7;
+  opacity:0;transition:opacity .22s,transform .22s;white-space:nowrap;box-shadow:0 12px 36px #000a}
+#toast.on{opacity:1;transform:translate(-50%,0)}
 body.photo #hud,body.photo #tip,body.photo #map,body.photo #lab,body.photo .pop,body.photo #i,body.photo #touch{opacity:0!important;pointer-events:none!important}
 /* ---------- touch fly pad (coarse pointers only) ---------- */
 #touch{display:none;position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(84px,calc(env(safe-area-inset-bottom) + 70px));z-index:3;
@@ -144,7 +169,10 @@ body.g #touch{opacity:1;pointer-events:auto}
   #map{width:120px;height:120px;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}
   #hud,.pop{left:max(14px,env(safe-area-inset-left))}
   #hud{top:max(14px,env(safe-area-inset-top))}
-  #tip{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom))}
+  #tip{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));
+    flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  #tip::-webkit-scrollbar{display:none}
+  #tip .tb{flex:0 0 auto}
   #tip .hint,#dp{display:none}
 }
 @media (pointer:coarse){
@@ -159,7 +187,7 @@ body.g #touch{opacity:1;pointer-events:auto}
   #d span{transition:none}
   #d:hover span{width:16px}
   :is(#d,.q button,.hb,.tb):active{transform:none}
-  #l,#u,#hud,#tip,#v,#lab,#map,.pop,#touch{transition:none}
+  #l,#u,#hud,#tip,#v,#lab,#map,.pop,#touch,#toast{transition:none}
 }
 </style>
 </head>
@@ -220,6 +248,7 @@ body.g #touch{opacity:1;pointer-events:auto}
   <button id="tv" class="tb" type="button" aria-pressed="false" title="Toggle 1:1 true scale (V)">1:1</button>
   <button id="tf" class="tb" type="button" aria-pressed="false" title="Photo mode (F)">Photo</button>
   <button id="tk" class="tb" type="button" title="Save PNG snapshot (K)">Snap</button>
+  <button id="tshare" class="tb" type="button" title="Copy shareable link">Share</button>
   <button id="ts" class="tb on" type="button" aria-pressed="true" title="Toggle sound (M)">Sound</button>
   <button id="tlang" class="tb" type="button" title="Switch language">IT</button>
   <button id="tu" class="tb" type="button" title="Menu (Esc)" aria-expanded="true">Menu</button>
@@ -233,7 +262,8 @@ body.g #touch{opacity:1;pointer-events:auto}
   <button type="button" tabindex="-1" data-k="r" aria-label="Right">▶</button>
 </div>
 <div id="i" aria-hidden="true"></div>
-<div id="w" role="alert">This world needs WebGPU. Try a current Chrome or Edge.</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="w" role="alert"><h2 id="wt">WebGPU required</h2><p id="wm">This scene needs WebGPU. Try a current Chrome or Edge.</p><p id="wh"></p><div class="wa"><button id="wr" type="button">Reload</button><button id="wl" type="button" hidden>Try Low Detail</button></div></div>
 <noscript><div style="position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:#000;color:#eae6df;padding:24px;text-align:center">Solaris needs JavaScript enabled.</div></noscript>
 <script>/*SCRIPT*/</script>
 </body>

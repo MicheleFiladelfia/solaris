@@ -41,6 +41,16 @@ const currentSimulationDay = () => clampSimulationDays((Date.now() - EPOCH) / MS
 /** Convert any JS timestamp (ms) to a clamped simulation day. */
 const timestampToSimulationDay = (timestamp) => clampSimulationDays((timestamp - EPOCH) / MS_PER_DAY);
 
+/** Parse a date or ISO timestamp string from URL/input into a clamped simulation day, or null. */
+function parseDateQuery(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T12:00:00Z` : trimmed;
+  const timestamp = Date.parse(iso);
+  return Number.isFinite(timestamp) ? timestampToSimulationDay(timestamp) : null;
+}
+
 /** Light travel time from the Sun, formatted for the info card (1 AU ≈ 499.004784 s). */
 function formatLightTime(rAU) {
   if (!Number.isFinite(rAU) || rAU <= 0) return '0s';

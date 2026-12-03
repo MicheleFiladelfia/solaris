@@ -1,8 +1,42 @@
 # Solaris
 
+![WebGPU](https://img.shields.io/badge/WebGPU-Procedural-ffb765?style=flat-square&labelColor=08090c)
+![Zero Assets](https://img.shields.io/badge/Assets-Zero_External_Files-6ee7ff?style=flat-square&labelColor=08090c)
+![Single File](https://img.shields.io/badge/Build-Single_HTML_(228_kB)-eae6df?style=flat-square&labelColor=08090c)
+![License: MIT](https://img.shields.io/badge/License-MIT-9b948a?style=flat-square&labelColor=08090c)
+
 An ultrarealistic, zero-asset procedural solar system rendered in WebGPU and shipped as a single self-contained HTML file ([index.html](index.html)).
 
 Every world, ring system, atmosphere, asteroid belt, galactic Milky Way backdrop, and ambient soundtrack is synthesized directly from mathematics and JPL Keplerian orbital elements — no external textures, 3D meshes, audio files, or runtime dependencies.
+
+![Saturn in Solaris — procedural Cassini ring optics, shadows, and ringshine](assets/preview.png)
+
+## Gallery
+
+| Earth | Jupiter | Neptune |
+| :---: | :---: | :---: |
+| ![Earth](assets/earth.png) | ![Jupiter](assets/jupiter.png) | ![Neptune](assets/neptune.png) |
+| **Mars** | **Venus** | **Solar System Orrery** |
+| ![Mars](assets/mars.png) | ![Venus](assets/venus.png) | ![Solar System Orrery](assets/orrery.png) |
+
+## Quick Start & Deployment
+
+### 1. Run Locally
+- **Direct open (Chrome / Edge):** open [index.html](index.html) directly in a WebGPU-capable browser.
+- **Local server (recommended for all browsers):**
+  ```sh
+  python3 -m http.server 8080
+  ```
+  Then open `http://localhost:8080/`.
+
+### 2. Deploy to GitHub Pages
+A ready-to-use GitHub Actions workflow is included at [.github/workflows/pages.yml](.github/workflows/pages.yml). In your GitHub repository **Settings → Pages**, set **Source** to **GitHub Actions** — every push to `main` automatically runs tests, verifies the build, and publishes `index.html` and `assets/preview.png`.
+
+### 3. Browser Support
+Solaris requires **WebGPU**:
+- **Chrome / Edge 113+** (macOS, Windows, Linux, Android)
+- **Safari 26+** (macOS, iOS)
+- **Firefox** (with WebGPU enabled)
 
 ## Features
 
@@ -15,12 +49,10 @@ Every world, ring system, atmosphere, asteroid belt, galactic Milky Way backdrop
 - **A living star**: the Sun is shaded with two-term limb darkening, jittered-cell granulation, and an 11-year activity cycle — sunspots appear in active regions, migrate equatorward (butterfly diagram) and vanish at minimum — plus a streamer corona. Planetary cloud decks advect with latitude-dependent zonal winds (Jupiter and Saturn shear, Venus super-rotates retrograde in 4.2 days), and named features such as the Great Red Spot drift relative to System III. Saturn gets its own deck: a latitude profile built from the Cassini belt/zone nomenclature (EB, TZ, TropB, NTB, NPB, NPZ at 10/20/30/38/47/55/65/75°) tinted in true colour, sheared by twenty jets, and textured by three shear-aligned filament layers whose contrast is preserved at every zoom by `fbmC` (a zero-mean filtered fbm that does not bias a faded octave into a flat offset).
 - **Physically inspired lighting details**: volumetric raymarched atmospheres with eclipse and ring shadowing, analytical ring planes (Saturn, Uranus, Neptune, Jupiter gossamer) with forward/backscatter, directional planetshine & ringshine, a twilight haze that softens the terminator of every giant instead of clipping it to black, class-appropriate limb darkening (Saturn is the most strongly darkened), copper-red lunar eclipse shadows, exposure-aware HDR bloom (`W_PRE`), ACES filmic tone mapping, zodiacal light, and a Milky Way + Deep Sky (Andromeda M31, Orion M42, Pleiades M45) cubemap (`W_SKYBAKE`). The galaxy is baked at low frequency; the 60 brightest catalogue stars plus a magnitude-limited synthetic sky are drawn as native-resolution, spectrally coloured PSFs with diffraction spikes (`W_STARS`), so stars stay crisp without a giant sky texture.
 - **Ring and belt particles**: An instanced Keplerian particle pass (`W_RINGPART`) adds shadowed, lit ring boulders to Saturn, Uranus, Neptune and Jupiter's gossamer rings; the main belt, Jupiter Trojans and Kuiper belt are GPU-solved with spectral-class colours, Kirkwood gaps and collisional families (`W_BELT`). Belt members are deliberately drawn as screen-space splats; resolved splats are shaded as lit spheres. The three named asteroids (Vesta, Pallas, Hygiea) are full ellipsoid bodies. Trojan clouds are clustered tightly around L4/L5 and main-belt eccentricities are capped so the swarm stays between Mars and Jupiter.
-- **Stable brightness at every range**: exposure is driven only by the focused body's incident irradiance, never by whether the Sun happens to be inside the frame (the old behaviour made a planet visibly jump in brightness as you flew away from it), and sub-pixel ring particles / belt members conserve flux, so rings no longer grow brighter as the camera pulls back.
+- **Stable brightness at every range**: exposure is driven only by the focused body's incident irradiance, never by whether the Sun happens to be inside the frame, and sub-pixel ring particles / belt members conserve flux, so rings no longer grow brighter as the camera pulls back.
 - **Ephemeris-anchored moons**: the Moon uses its anomalistic period plus the real regression of its node (18.6 y) and perigee (8.85 y) and a true tidally-locked rotation, so the solar and lunar eclipse bookmarks actually line up (regression tests check both 2026 eclipses); the Galilean mean longitudes satisfy the Laplace resonance and produce real mutual events; Enceladus' plume peaks at apoapsis.
-- **Stable procedural detail up close**: footprint-aware noise LOD, analytic gas-giant band antialiasing, and filtered anisotropic layers remove the moiré/dotted banding that can read as z-fighting when skimming Jupiter or Saturn at grazing angles.
-- **Precision-safe close approach**: Planet, ring, atmosphere, shadow-caster and sun uniforms are uploaded in camera-relative space, with the absolute camera origin supplied separately to orbit/belt/marker shaders. This removes the float32 quantisation jitter that otherwise appears when skimming a planet surface — without changing the rendered pixel at normal distances.
-- **GPU-solved belts & orbits**: Main-belt, Jupiter L4/L5 Trojan swarms, and Kuiper-belt asteroids solved per instance on the GPU via Kepler's equation (`W_BELT`), plus heliocentric and local elliptical moon orbit paths (`W_ORBIT`).
-- **Planetarium tools & reactive audio**: Searchable 43-world picker (`Tab`), scientific info card (`I`), astronomical event bookmarks, date jump & reverse time (the clock defaults to real time and can be accelerated), telescopic variable FOV (`Z`/`X`/`C`), 1:1 true scale toggle (`V`), Photo Mode (`F`), PNG snapshot (`K`), interactive 2D orrery minimap (`N`), full EN/IT localization including menu help, URL `#world` deep-linking, and context-reactive procedural Web Audio ambience.
+- **Precision-safe close approach**: Planet, ring, atmosphere, shadow-caster and sun uniforms are uploaded in camera-relative space, with the absolute camera origin supplied separately to orbit/belt/marker shaders. This removes float32 quantisation jitter when skimming a planet surface.
+- **Planetarium tools & reactive audio**: Searchable 43-world picker (`Tab`), scientific info card (`I`), astronomical event bookmarks, date jump & reverse time, telescopic variable FOV (`Z`/`X`/`C`), 1:1 true scale toggle (`V`), Photo Mode (`F`), PNG snapshot (`K`), one-click shareable view links (`Share`), interactive 2D orrery minimap (`N`), automatic EN/IT localization with toggle, URL `?date=` + `#world` deep-linking, and context-reactive procedural Web Audio ambience.
 
 ## Scale & Ephemeris Model
 
@@ -46,12 +78,13 @@ Every world, ring system, atmosphere, asteroid belt, galactic Milky Way backdrop
 | `Space` | Toggle smooth cinematic orbit of focused world |
 | `,` / `.` / `P` / `T` | Reverse / speed up / pause / jump to real-time Now |
 | `Z` / `X` / `C` (`Alt+Scroll`) | Telescopic FOV zoom in / out / reset 50° |
-| `O` / `L` / `N` / `I` | Toggle orbits / labels / orrery minimap / scientific info card |
+| `O` / `L` / `N` / `I` | Toggle orbits / labels / orrery minimap / scientific info |
 | `F` / `K` / `V` | Photo Mode (hide HUD) / save PNG snapshot / toggle 1:1 true scale |
-| `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / open menu |
-| Language button | Switch EN / IT (also persisted) |
-| URL hash (`#saturn` or `#vesta`) | Deep-link directly to any planet, dwarf planet, asteroid, comet, moon, or probe |
-| URL query | `?q=high` (or `medium`, `low`) detail preset, `?dbg=nosky,nobody,noorbit,…` debug passes, `?shot=1` headless verification mode |
+| `Share` button | Copy shareable deep link with current world & UTC date |
+| `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / open or close menu |
+| Language button | Switch EN / IT (auto-detected from browser locale, also persisted) |
+| URL hash (`#saturn`, `#vesta`) | Deep-link directly to any planet, dwarf planet, asteroid, comet, moon, or probe |
+| URL query | `?date=2026-08-12T17:47:00Z` simulation date, `?q=high` (`medium`, `low`) detail preset, `?dbg=nosky,nobody,…` debug passes, `?shot=1` headless verification mode |
 
 ## Repository Structure
 
@@ -63,6 +96,8 @@ also works when opened directly from disk (no module loader, no CORS fetch).
 ```text
 index.html             Self-contained production build
 LICENSE                MIT license
+assets/                Showcase renders and Open Graph preview image
+.github/workflows/     CI (tests + staleness check) and GitHub Pages deploy
 source/
   build.mjs            Concatenates src/*.js in dependency order into index.html
   package.json         Build, test, check and screenshot scripts
@@ -72,13 +107,13 @@ source/
     quality.js         Detail presets (?q=high|medium|low) and feature budgets
     constants.js       Earth radius, AU, speed of light
     math.js            Scalars, RNG, 3x3 orientation math, display scale
-    time.js            Simulation clock, clamping, date/time formatting
+    time.js            Simulation clock, clamping, date/time parsing & formatting
     kepler.js          Kepler solver, JPL elements, vis-viva speed
     data.js            Physical constants, planets, moons, probes, metadata
     events.js          Astronomical event bookmarks
-    i18n.js            EN/IT dictionary and language persistence
+    i18n.js            EN/IT dictionary, locale detection, and persistence
     app-state.js       Camera, view flags, time controls, exposure
-    dom.js             DOM shell, loading bar, fatal-error UI
+    dom.js             DOM shell, loading bar, toast, fatal-error UI
     gpu.js             WebGPU device, shader modules, pipeline factories
 
     # Simulated world
@@ -100,7 +135,7 @@ source/
     shader-post.js     Bloom prefilter, mip chain, final composite
     shader-scene.js    Orbit lines, belts, markers
     gpu-buffers.js     Scene/orbit/belt/marker buffers
-    gpu-textures.js    Earth, galaxy, and star resources
+    gpu-textures.js    Earth, galaxy, and star textures
     gpu-bindings.js    Bind-group layouts and long-lived bind groups
     gpu-pipelines.js   Every render pipeline + ring groups
     sky.js             One-time cubemap + mip bake
@@ -115,7 +150,7 @@ source/
     minimap.js         Interactive 2D orrery
     hud.js             Telemetry, info card, localization application
     panels.js          World picker and events popover
-    actions.js         Multi-subsystem user commands
+    actions.js         Multi-subsystem user commands (scale, snapshot, share, photo)
     keyboard.js        Key commands + HUD button wiring
     pointer.js         Mouse look, drag/pinch, touch pad
     menu.js            Menu shell + pointer-lock lifecycle
@@ -123,7 +158,7 @@ source/
     shots.js           Headless verification poses + window.__shot API
     main.js            Boot sequence + frame loop only
   test/
-    regression.test.mjs  Pure math, ephemeris, and distribution tests
+    regression.test.mjs  Pure math, ephemeris, i18n, and distribution tests
 tools/
   land.mjs             Rebuilds source/src/landmap.js from tools/data/land.geojson
   check.mjs            Fails if index.html is stale relative to source
@@ -132,21 +167,12 @@ tools/
 
 ### Architecture conventions
 
-- **One file = one responsibility.** If a file needs the word "and" to describe
-  it, it is probably two files.
-- **Pure first.** `math.js`, `time.js`, `kepler.js`, `bodies.js`,
-  `ephemeris.js`, `orbits.js`, `belts.js`, `stars.js`, and `rings.js` have no
-  DOM or WebGPU dependencies, so they can be regression-tested in a VM.
-- **GPU resources are explicit.** Buffers, textures, bindings, pipelines, and
-  the sky bake each have an `init*`/`bake*` entry point called by `main.js`.
-- **The frame loop is an orchestrator.** `main.js` only sequences modules; the
-  work lives in `camera.js`, `scene-*.js`, `renderer.js`, and `hud.js`.
-- **Shared mutable state is centralized.** Camera pose, view flags, time
-  controls, and exposure live in `app-state.js`; everything else receives or
-  reads it explicitly.
-- **Names describe intent.** Units appear in the name (`AU_KM`,
-  `KM_TO_EARTH_RADII`), booleans read as predicates, and functions start with
-  a verb.
+- **One file = one responsibility.** If a file needs the word "and" to describe it, it is probably two files.
+- **Pure first.** `math.js`, `time.js`, `kepler.js`, `events.js`, `i18n.js`, `orbits.js`, `belts.js`, `stars.js`, and `rings.js` have no DOM or WebGPU dependencies, so they can be regression-tested in a VM.
+- **GPU resources are explicit.** Buffers, textures, bindings, pipelines, and the sky bake each have an `init*`/`bake*` entry point called by `main.js`.
+- **The frame loop is an orchestrator.** `main.js` only sequences modules; the work lives in `camera.js`, `scene-*.js`, `renderer.js`, and `hud.js`.
+- **Shared mutable state is centralized.** Camera pose, view flags, time controls, and exposure live in `app-state.js`; everything else receives or reads it explicitly.
+- **Names describe intent.** Units appear in the name (`AU_KM`, `KM_TO_EARTH_RADII`), booleans read as predicates, and functions start with a verb.
 
 ## Build & Verification
 

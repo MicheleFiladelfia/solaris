@@ -15,8 +15,9 @@ function setToggleState(id, active) {
 
 function formatDistance(earthRadii) {
   const kilometers = earthRadii * EARTH_RADIUS_KM;
+  const numLocale = lang === 'it' ? 'it-IT' : 'en-US';
   if (kilometers > 1.5e7) return (kilometers / AU_KM).toFixed(2) + ' AU';
-  if (kilometers > 1e4) return round(kilometers).toLocaleString('en-US') + ' km';
+  if (kilometers > 1e4) return round(kilometers).toLocaleString(numLocale) + ' km';
   return kilometers.toFixed(0) + ' km';
 }
 
@@ -86,8 +87,9 @@ function renderMoonLinks(body) {
 
 function informationRows(body, phase, cameraDistance, cameraSpeed) {
   const metadata = body.meta || ['World', '—', '—', '—', '—', '—'];
+  const numLocale = lang === 'it' ? 'it-IT' : 'en-US';
   return [
-    [T('radius'), body.probe ? '—' : `${round(body.R * EARTH_RADIUS_KM).toLocaleString('en-US')} km`],
+    [T('radius'), body.probe ? '—' : `${round(body.R * EARTH_RADIUS_KM).toLocaleString(numLocale)} km`],
     [T('relEarth'), relativeRadiusLabel(body)],
     [T('mass'), metadata[1]],
     [T('grav'), metadata[2]],
@@ -158,6 +160,7 @@ function applyLanguage() {
   $('tv').textContent = T('scale1');
   $('tf').textContent = T('photo');
   $('tk').textContent = T('snap');
+  $('tshare').textContent = T('share');
   $('ts').textContent = T('sound');
   $('tu').textContent = T('menu');
   $('pks').placeholder = T('search');

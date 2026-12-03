@@ -169,9 +169,10 @@ await setLoadingProgress(T('loadingShaders'), 0.34, 400);
 initGpuPipelines();
 bakeSkyCubemap();
 
-// Start at real time (or a fixed day for deterministic screenshots), then
+// Start at real time (or ?date= / fixed day for deterministic screenshots), then
 // place the camera on a lit three-quarter view of the focused world.
-clock.simDays = headlessMode ? 9500 : currentSimulationDay();
+const dateFromQuery = headlessMode ? null : parseDateQuery(queryParams.get('date'));
+clock.simDays = headlessMode ? 9500 : (dateFromQuery ?? currentSimulationDay());
 updateWorld(clock.simDays);
 lastSimulatedDay = clock.simDays;
 worldNeedsUpdate = false;
