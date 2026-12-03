@@ -500,10 +500,14 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     // a deeper rust without turning the cream zones pink.
     c *= 1.0 - 0.10 * clamp01(beltN) * (1.0 - turb2 * 0.35);
   } else if (kind == 8u) {
-    let belt = vec3f(0.395, 0.655, 0.705);
-    let zon = vec3f(0.600, 0.825, 0.855);
-    c = mix(belt, zon, zone * 0.30 + 0.42);
+    let belt = vec3f(0.330, 0.570, 0.635);
+    let zon = vec3f(0.620, 0.840, 0.875);
+    c = mix(belt, zon, zone * 0.38 + 0.38);
+    // Uranus is nearly featureless in broadband light but does show faint
+    // zonal bands and a brighter polar hood; a perfectly flat disc reads fake.
+    c *= 0.96 + 0.045 * sin(lat * 8.0 + 0.3);
     c = mix(c, vec3f(0.735, 0.880, 0.895), smoothstep(0.70, 1.38, abs(lat)) * 0.40);
+    c = mix(c, vec3f(0.500, 0.700, 0.760), exp(-pow((abs(lat) - 1.12) / 0.10, 2.0)) * 0.24);
   } else {
     // Neptune is the opposite of Jupiter: one thin methane deck and no ammonia
     // chemistry, so the scene albedo is low (V-band geometric albedo ~0.29) and
@@ -547,6 +551,10 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     let spot2 = exp(-pow(length(vec2f(dlon(lonF, 1.55) / 0.150, (lat - 0.42) / 0.068)), 2.0));
     // Voyager's Great Dark Spot needs a genuinely dark core and a bright
     // methane-cirrus collar; the old 0.94 mix disappeared under exposure.
+    // A broad southern dark belt makes the Voyager hemisphere readable at
+    // moderate distance even when the discrete GDS is on the far side.
+    let southBelt = exp(-pow((lat + 0.34) / 0.105, 2.0));
+    c = mix(c, vec3f(0.006, 0.018, 0.055), southBelt * 0.32 * aaS);
     c = mix(c, vec3f(0.0025, 0.008, 0.038), clamp01(ds * 1.08 + ds2 + spot2 * 0.70) * aaS);
     c = mix(c, c * 0.72 + vec3f(0.003, 0.006, 0.010), rimG * rim * 0.48 * aaS);
     c = mix(c, vec3f(0.46, 0.52, 0.60), clamp01((companion + cirrE * 0.7) * 0.92) * aaS);
@@ -777,9 +785,9 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // Enceladus is the most reflective body in the solar system, but a 0.99
     // albedo fed straight into ACES clips to pure white. Keep the icy blue
     // tint and let the plumes carry the highlight.
-    s.alb = mix(vec3f(0.30, 0.38, 0.48), vec3f(0.54, 0.64, 0.74), n);
-    let stripe = smoothstep(0.90, 0.998, ridged(p * vec3f(8.0, 8.0, 26.0) + 2.0, 3, fp * 10.0)) * smoothstep(-0.45, -0.85, p.z);
-    s.alb = mix(s.alb, vec3f(0.16, 0.30, 0.44), stripe * 0.86);
+    s.alb = mix(vec3f(0.20, 0.27, 0.36), vec3f(0.40, 0.50, 0.61), n);
+    let stripe = smoothstep(0.88, 0.998, ridged(p * vec3f(8.0, 8.0, 26.0) + 2.0, 3, fp * 10.0)) * smoothstep(-0.35, -0.85, p.z);
+    s.alb = mix(s.alb, vec3f(0.10, 0.20, 0.32), stripe * 0.92);
     return s;
   }
   if (kind == 17u) {

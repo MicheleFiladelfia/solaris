@@ -1349,3 +1349,50 @@ Il piano è completo quando:
 - **Prima la credibilità, poi lo spettacolo.** Un muro di asteroidi non si compensa con un lens flare.
 - **Mantieni il rollback.** Commit piccoli; `0b9cd85` è la base.
 - **Aggiorna AGENTS.md** quando cambi flussi, comandi o convenzioni.
+
+---
+
+## 14. Stato dell'implementazione (passata corrente)
+
+Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in codice, ciò che è stato migliorato parzialmente e ciò che richiede ancora lavoro. Non cancella il piano: lo rende eseguibile senza fingere che il lavoro sia finito.
+
+### 14.1 Completato in codice
+
+- **P0 belt:** rimosso il pavimento `max(cover², 0.42)`, flusso solare `1/r²`, floor di polvere solo per il main belt, Kuiper senza floor, fase e LOD conservativi. La parete rettangolare di `neptunenight` non è più riproducibile.
+- **P0 Plutone:** airglow per-corpo; il terminatore non è più verde.
+- **P0 colore/tono:** bloom threshold più alto e gain ridotto, saturazione, exposure `1/flusso`, planetary bloom meno invasivo.
+- **Forma fisica:** `body.axes` triassiali per Marte, Giove, Saturno, Urano, Nettuno, Cerere, Haumea, Halley, Vesta, Pallas, Hygiea, Phobos, Deimos; `R` = bounding max; ring radius su raggio equatoriale.
+- **Rotazioni:** W0/Wdot IAU per Mercurio, Venere, Marte, Giove, Saturno, Urano, Nettuno, Plutone; Terra resta GMST; lune tidally locked.
+- **Luna:** teoria ELP2000-82B/Meeus troncata (40+30+30 termini); orbita lunare ricostruita dal modello; test di eclissi 2026/2027.
+- **Orbite:** polilinee campionate all'epoca corrente e refresh periodico (`refineOrbitEpoch`).
+- **Ombre:** caster estesi a Luna/Galileani/asteroidi (`MAX_SHADOW_CASTERS=12`); raggio solare **vero** per penombra/umbra (`U.misc.z`), non il Sole display; floor di luce diffusa su ombre anelli/pianeta.
+- **Scala:** badge HUD `CINEMATIC`/`1:1`, `?scale=true`, toggle V, orbite rigenerate, minimappa lineare in true scale, orrery true-scale con raggio 92 AU.
+- **Navigazione:** right-drag orbit, `G` follow/free camera, travel con durata distanza-dipendente, zoom verso il centro del target, clearance atmosfere, HUD travel %.
+- **Dettaglio close-up:** budget ottave adattivo, micro-albedo e normal perturbation per corpi solidi, micro-turbolenza gas, niente superfici piatte a 2.000 km.
+- **Corpi:** Giove con contrasto/GRS più leggibile, Saturno con ring shadow floor, Urano con bande/polar hood, Nettuno con south belt + seconda dark oval, Encelado con albedo e tiger stripes più contrastati, Europa/Io/Titano con superfici migliorate.
+- **Cielo:** Via Lattea più luminosa/strutturata, stelle meno spente.
+- **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB.
+- **Test:** 22 test verdi; nuova copertura per assi, rotazioni IAU, epoca orbite, tutte le pose; build/check verdi; screenshot di tutte le 43 pose.
+
+### 14.2 Parziale / da rifinire
+
+- **Earth reale:** topografia/land cover/night lights/clouds restano procedurali; il data pack Black Marble/Blue Marble non è incluso.
+- **Marte/Mercurio/Luna:** feature principali procedurali; mancano MOLA/LOLA/MESSENGER ad alta risoluzione.
+- **Giganti:** GRS/GDS/bande migliorati ma non a livello di mappe Cassini/Juno.
+- **Anelli:** self-shadowing completo, multiple scattering e LUT 1D non ancora implementati; ring particle e ombre sono migliorati ma non definitivi.
+- **Effemeridi:** pianeti ancora JPL approximate; VSOP87 completo e lune non-lunari non implementati.
+- **Eclissi solari:** il modello lunare è migliorato (~1° di elongazione), ma la penombra/umbra è visibile solo con camera e geometria favorevoli; non è ancora eclipse-grade.
+- **Performance:** 60 fps nei casi normali; close-up 30–50 fps a 1600×900 high; TAA/FXAA, GPU timestamp e adaptive ladder non implementati. Su hardware reale l'adaptive resolution aiuta ma non è stato misurato con timestamp GPU.
+- **Data pack:** nessun asset esterno; la modalità base resta procedurale.
+- **Grand Tour/photo EV/audio feedback:** non implementati in questa passata.
+- **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale.
+
+### 14.3 Prossimi tagli consigliati
+
+1. Data pack Earth/Moon/Mars e LUT anelli (impatto visivo massimo).
+2. TAA/FXAA + GPU timestamp + adaptive ladder.
+3. VSOP87 completo + lune principali reali.
+4. Earth night-lights Black Marble e cloud map.
+5. Grand Tour/photo EV e accessibilità completa.
+
+Il commit corrente è `67574b9`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
