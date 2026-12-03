@@ -84,13 +84,36 @@ fn aces(x: vec3f) -> vec3f {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
 }
 fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
+fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
+fn fxaa(uv: vec2f) -> vec3f {
+  // Small, fast FXAA: a cheap complement to 4× MSAA for the thin rings,
+  // orbit lines and limb edges that MSAA alone leaves stair-stepped.
+  let t = U.scr.zw;
+  let m = textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb;
+  let nw = textureSampleLevel(tSrc, sSrc, uv + vec2f(-t.x, -t.y), 0.0).rgb;
+  let ne = textureSampleLevel(tSrc, sSrc, uv + vec2f(t.x, -t.y), 0.0).rgb;
+  let sw = textureSampleLevel(tSrc, sSrc, uv + vec2f(-t.x, t.y), 0.0).rgb;
+  let se = textureSampleLevel(tSrc, sSrc, uv + vec2f(t.x, t.y), 0.0).rgb;
+  let lw = luma(nw);
+  let le = luma(ne);
+  let ls = luma(sw);
+  let lse = luma(se);
+  let lm = luma(m);
+  let dir = vec2f(-((lw + le) - (ls + lse)), (lw + ls) - (le + lse));
+  let reduce = max((lw + le + ls + lse) * 0.25 * 0.125, 0.0078125);
+  let invMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+  let offset = clamp(dir * invMin, vec2f(-8.0), vec2f(8.0)) * t;
+  let a = 0.5 * (textureSampleLevel(tSrc, sSrc, uv + offset * (1.0 / 3.0 - 0.5), 0.0).rgb
+    + textureSampleLevel(tSrc, sSrc, uv + offset * (2.0 / 3.0 - 0.5), 0.0).rgb);
+  let b = a * 0.5 + 0.25 * (textureSampleLevel(tSrc, sSrc, uv - offset * 0.5, 0.0).rgb
+    + textureSampleLevel(tSrc, sSrc, uv + offset * 0.5, 0.0).rgb);
+  return select(a, b, luma(b) < lm);
+}
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let uv = in.uv;
-  let ca = uv - 0.5;
-  let r = textureSampleLevel(tSrc, sSrc, uv - ca * 0.00035, 0.0).r;
-  let g = textureSampleLevel(tSrc, sSrc, uv, 0.0).g;
-  let b = textureSampleLevel(tSrc, sSrc, uv + ca * 0.00035, 0.0).b;
-  var col = vec3f(r, g, b);
+  var sceneCol = textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb;
+  if (U.misc2.w > 0.5) { sceneCol = fxaa(uv); }
+  var col = sceneCol;
   let bl = textureSampleLevel(tBloom, sSrc, uv, 0.0).rgb;
   col += bl * 0.050;
   let sunUV = U.misc3.xy;

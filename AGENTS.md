@@ -181,7 +181,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `misc2.x` | numero shadow caster |
 | `misc2.y` | star brightness |
 | `misc2.z` | exposure |
-| `misc2.w` | riservato |
+| `misc2.w` | FXAA on/off (solo low quality, dove MSAA è disabilitato) |
 | `misc3.xy` | sun screen UV |
 | `misc3.z` | sun flare visibility |
 | `misc3.w` | trueScale flag |

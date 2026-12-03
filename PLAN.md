@@ -1382,7 +1382,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Anelli:** self-shadowing completo, multiple scattering e LUT 1D non ancora implementati; ring particle e ombre sono migliorati ma non definitivi.
 - **Effemeridi:** pianeti ancora JPL approximate; VSOP87 completo e lune non-lunari non implementati.
 - **Eclissi solari:** il modello lunare è migliorato (~1° di elongazione), ma la penombra/umbra è visibile solo con camera e geometria favorevoli; non è ancora eclipse-grade.
-- **Performance:** 60 fps nei casi normali; close-up 30–50 fps a 1600×900 high; TAA/FXAA, GPU timestamp e adaptive ladder non implementati. Su hardware reale l'adaptive resolution aiuta ma non è stato misurato con timestamp GPU.
+- **Performance:** 60 fps nei casi normali; close-up 20–50 fps a 1600×900 high (misura headless variabile); FXAA è implementato per il preset low, ma TAA, GPU timestamp e adaptive ladder non sono ancora implementati. Su hardware reale l'adaptive resolution aiuta ma non è stato misurato con timestamp GPU.
 - **Data pack:** nessun asset esterno; la modalità base resta procedurale.
 - **Grand Tour/photo EV/audio feedback:** non implementati in questa passata.
 - **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale.

@@ -169,7 +169,8 @@ function updateFrameUniforms() {
   uniforms[32] = drawCounts.caster;
   uniforms[33] = (1.15 / max(exposure, 0.08)) * clamp(1 - sunGlare * 1.6, 0.35, 1);
   uniforms[34] = exposure;
-  uniforms[35] = 0;
+  // Enable the FXAA path only when MSAA is unavailable (low quality).
+  uniforms[35] = AA > 1 ? 0 : 1;
   uniforms[36] = sunScreenU;
   uniforms[37] = sunScreenV;
   uniforms[38] = sunVisible;
