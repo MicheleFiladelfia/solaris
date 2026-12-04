@@ -53,6 +53,9 @@ function buildHeliocentricOrbitPaths(epochDays = 0) {
   bodies.forEach((planet, orbitIndex) => {
     const context = orbitSampleContext(planet.el, centuries);
     const base = orbitIndex * ORBIT_N * 4;
+    const usesVsop = !!VSOP87_DATA[planet.id];
+    const periodDays = 365.25 * pow(planet.el[0], 1.5);
+    const samplePoint = new Float64Array(3);
 
     for (let sample = 0; sample < ORBIT_N; sample++) {
       const offset = base + sample * 4;
@@ -66,7 +69,16 @@ function buildHeliocentricOrbitPaths(epochDays = 0) {
         continue;
       }
 
-      const [x, y, z] = orbitPoint(context, sample / ORBIT_SEG * TAU);
+      let x, y, z;
+      if (usesVsop) {
+        // The VSOP path is sampled over one orbital period around the current
+        // epoch, so the line follows the real secular motion rather than a
+        // fixed J2000 ellipse.
+        vsop87Position(planet.id, epochDays + (sample / ORBIT_SEG) * periodDays, samplePoint);
+        x = samplePoint[0]; y = samplePoint[1]; z = samplePoint[2];
+      } else {
+        [x, y, z] = orbitPoint(context, sample / ORBIT_SEG * TAU);
+      }
       const length = hypot(x, y, z) || 1;
       const displayScale = compressHeliocentricRadius(length) / length;
 

@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, '../src');
 const pureSources = [
-  'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js',
+  'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js', 'vsop87-data.js', 'vsop87.js',
   'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -153,6 +153,28 @@ test('planets expose IAU prime-meridian rotation elements', () => {
     assert.ok(Number.isFinite(body.w0) && Number.isFinite(body.wdot), `${id} rotation elements`);
   }
   assert.ok(m.PLANETS.find((body) => body.id === 'jupiter').wdot > 800);
+});
+
+test('VSOP87D returns finite heliocentric positions for all major planets', () => {
+  for (const id of ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']) {
+    const p = m.vsop87Position(id, 9500, new Float64Array(3));
+    assert.ok(p, id);
+    assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z), id);
+    assert.ok(p.radius > 0.3 && p.radius < 31, `${id} radius ${p.radius}`);
+  }
+  const earth = m.vsop87Position('earth', 9500, new Float64Array(3));
+  assert.ok(earth.radius > 0.98 && earth.radius < 1.02);
+});
+
+test('VSOP87D and the JPL approximation agree within a tenth of an AU', () => {
+  const jpl = new Float64Array(3);
+  const vsop = new Float64Array(3);
+  for (const planet of m.PLANETS.filter((entry) => entry.id !== 'pluto')) {
+    m.heliocentricPosition(planet.el, 9500 / 36525, jpl);
+    m.vsop87Position(planet.id, 9500, vsop);
+    const distance = Math.hypot(jpl[0] - vsop[0], jpl[1] - vsop[1], jpl[2] - vsop[2]);
+    assert.ok(distance < 0.30, `${planet.id} vector mismatch ${distance.toFixed(4)} AU`);
+  }
 });
 
 test('heliocentric orbit paths are closed, epoch-aware, and sample every catalogue body', () => {

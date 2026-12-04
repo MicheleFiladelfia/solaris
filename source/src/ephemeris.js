@@ -17,12 +17,15 @@ function updateSunRadius() {
 }
 
 /** Heliocentric planets, dwarf planets, asteroids, and Halley. */
-function updateHeliocentricBodies(centuriesSinceJ2000) {
+function updateHeliocentricBodies(days, centuriesSinceJ2000) {
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
     if (!body.el) continue;
 
-    const distanceAU = heliocentricPosition(body.el, centuriesSinceJ2000, tmpPosition);
+    const vsop = vsop87Position(body.id, days, tmpPosition);
+    const distanceAU = vsop
+      ? vsop.radius
+      : heliocentricPosition(body.el, centuriesSinceJ2000, tmpPosition);
     const displayRadius = compressHeliocentricRadius(distanceAU);
     const eclipticRadius = hypot(tmpPosition[0], tmpPosition[1], tmpPosition[2]) || 1;
 
@@ -182,7 +185,7 @@ function updateBodyOrientations(days) {
 function updateWorld(days) {
   simDaysNow = days;
   updateSunRadius();
-  updateHeliocentricBodies(days / JULIAN_CENTURY_DAYS);
+  updateHeliocentricBodies(days, days / JULIAN_CENTURY_DAYS);
 
   const charon = updateMoonBodies(days);
   if (charon) applyPlutoCharonBarycenter(charon);
