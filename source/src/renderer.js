@@ -68,8 +68,14 @@ function encodeBodiesAndRings(pass) {
   if (ringGroups.length && !isDebugPassEnabled('noringpart')) {
     pass.setPipeline(ringParticlePipeline);
     for (const group of ringGroups) {
+      const body = BODY[group.bodyIndex];
+      const distance = bodyDistances[group.bodyIndex] || 0;
+      // Distant ring boulders are sub-pixel; keep the close-up budget while
+      // culling the orrery view where they cannot be resolved.
+      const farScale = distance > (body.R || 1) * 900 ? 0.28
+        : distance > (body.R || 1) * 220 ? 0.55 : 1;
       pass.setBindGroup(0, group.bindGroup);
-      pass.draw(4, max(0, round(group.count * perfDetail)), 0, 0);
+      pass.draw(4, max(0, round(group.count * perfDetail * farScale)), 0, 0);
     }
     pass.setBindGroup(0, sceneBindGroup);
   }
@@ -126,7 +132,7 @@ function encodeGlow(pass) {
 
 /** Body-motion vectors for TAA, drawn before the scene pass. */
 function encodeVelocityPass(encoder) {
-  if (!taaMode || !velocityPass || !velocityBindGroup) return;
+  if ((!taaMode && !photoMode) || !velocityPass || !velocityBindGroup) return;
   const pass = encoder.beginRenderPass(velocityPass);
   pass.setPipeline(velocityPipeline);
   pass.setBindGroup(0, velocityBindGroup);

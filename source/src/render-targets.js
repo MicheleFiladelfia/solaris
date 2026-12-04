@@ -41,12 +41,12 @@ function deferredDestroy(textures) {
 }
 
 /** Allocate a target and (re)build the pass descriptors that reference it. */
-function resizeRenderer(force) {
-  displayWidth = max(2, round((canvas.clientWidth || innerWidth) * min(devicePixelRatio || 1, DPRMAX)));
-  displayHeight = max(2, round((canvas.clientHeight || innerHeight) * min(devicePixelRatio || 1, DPRMAX)));
+function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
+  displayWidth = forcedWidth || max(2, round((canvas.clientWidth || innerWidth) * min(devicePixelRatio || 1, DPRMAX)));
+  displayHeight = forcedHeight || max(2, round((canvas.clientHeight || innerHeight) * min(devicePixelRatio || 1, DPRMAX)));
 
   // Adaptive resolution: keep the pixel budget, but never go below PIXMIN.
-  const scale = min(1, sqrt(pixelBudget / (displayWidth * displayHeight)));
+  const scale = forcedWidth ? 1 : min(1, sqrt(pixelBudget / (displayWidth * displayHeight)));
   const width = max(2, round(displayWidth * scale) & ~1);
   const height = max(2, round(displayHeight * scale) & ~1);
   if (!force && width === renderWidth && height === renderHeight) return;
@@ -69,16 +69,15 @@ function resizeRenderer(force) {
   // Two full-resolution HDR histories for the optional static-camera TAA. The
   // write target is copied into the read target after the resolve, so the
   // post/bloom bind groups always sample a stable view.
+  velocityTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
   if (taaMode) {
     const taaUsage = TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING
       | TEXTURE_USAGE.COPY_SRC | TEXTURE_USAGE.COPY_DST;
     taaReadTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, taaUsage);
     taaWriteTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, taaUsage);
-    velocityTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
   } else {
     taaReadTexture = null;
     taaWriteTexture = null;
-    velocityTexture = null;
   }
 
   bloomTextures = [];
@@ -129,7 +128,6 @@ function buildTaaDescriptor() {
     return;
   }
   taaPass = { colorAttachments: [clearAttachment(taaWriteTexture.createView())] };
-  velocityPass = { colorAttachments: [clearAttachment(velocityTexture.createView())] };
   taaBindGroup = device.createBindGroup({
     layout: taaPipeline.getBindGroupLayout(0),
     entries: [
@@ -141,6 +139,13 @@ function buildTaaDescriptor() {
       { binding: 5, resource: velocityTexture.createView() },
     ],
   });
+}
+
+/** Velocity target for TAA and photo-mode motion blur. */
+function buildVelocityDescriptor() {
+  velocityPass = velocityTexture
+    ? { colorAttachments: [clearAttachment(velocityTexture.createView())] }
+    : null;
 }
 
 /** Bloom prefilter: half-resolution HDR threshold pass. */
@@ -210,6 +215,7 @@ function buildPostDescriptor() {
       { binding: 1, resource: blitSampler },
       { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
       { binding: 3, resource: bloomTextures[0].createView() },
+      { binding: 4, resource: velocityTexture.createView() },
     ],
   });
 }
@@ -218,6 +224,7 @@ function buildPostDescriptor() {
 function buildPassDescriptors() {
   buildScenePassDescriptor();
   buildTaaDescriptor();
+  buildVelocityDescriptor();
   buildPrefilterDescriptor();
   buildBloomDescriptors();
   buildPostDescriptor();

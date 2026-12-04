@@ -57,18 +57,46 @@ function toggleTrueScale() {
 
 /** Render the current frame and download it as a PNG. */
 function saveSnapshot() {
+  // Photo mode renders a true 4K still, then restores the interactive targets.
+  const highResolution = photoMode;
+  const restore = () => {
+    resizeRenderer(true);
+    renderFrame();
+  };
   renderFrame();
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `solaris-${BODY[focus].id}-${formatDate(clock.simDays)}.png`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-    showToast(T('toastSnap'));
-  });
+  if (!highResolution) {
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `solaris-${BODY[focus].id}-${formatDate(clock.simDays)}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+      showToast(T('toastSnap'));
+    });
+    return;
+  }
+
+  resizeRenderer(true, 3840, 2160);
+  renderFrame();
+  gpuQueue.onSubmittedWorkDone().then(() => {
+    const fallback = setTimeout(restore, 5000);
+    canvas.toBlob((blob) => {
+      clearTimeout(fallback);
+      restore();
+      if (!blob) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `solaris-${BODY[focus].id}-${formatDate(clock.simDays)}-4k.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+      showToast(T('toastSnap4k'));
+    });
+  }).catch(restore);
 }
 
 /** Copy a deep link preserving the focused world and exact simulation instant. */

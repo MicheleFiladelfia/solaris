@@ -286,7 +286,7 @@ function updateFrameUniforms() {
   uniforms[40] = camX;
   uniforms[41] = camY;
   uniforms[42] = camZ;
-  uniforms[43] = (isDebugPassEnabled('noshadow') ? 1 : 0) + (isDebugPassEnabled('nocloud') ? 2 : 0) + (isDebugPassEnabled('noringox') ? 4 : 0);
+  uniforms[43] = (isDebugPassEnabled('noshadow') ? 1 : 0) + (isDebugPassEnabled('nocloud') ? 2 : 0) + (isDebugPassEnabled('noringox') ? 4 : 0) + (photoMode ? 8 : 0);
 
   updateTaaUniforms(uniforms);
 

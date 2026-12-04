@@ -153,6 +153,7 @@ const W_POST = W_LIB + W_QUAD + /*wgsl*/`
 @group(0) @binding(1) var sSrc: sampler;
 @group(0) @binding(2) var tSrc: texture_2d<f32>;
 @group(0) @binding(3) var tBloom: texture_2d<f32>;
+@group(0) @binding(4) var tVelocity: texture_2d<f32>;
 fn aces(x: vec3f) -> vec3f {
   let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
@@ -187,6 +188,18 @@ fn fxaa(uv: vec2f) -> vec3f {
   let uv = in.uv;
   var sceneCol = textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb;
   if (U.misc2.w > 0.5) { sceneCol = fxaa(uv); }
+  // Photo-mode motion blur: the velocity pass is evaluated even when TAA is
+  // off, so the shutter can integrate the same per-pixel body/belt motion.
+  if ((i32(U.origin.w + 0.5) & 8) != 0) {
+    let vel = textureSampleLevel(tVelocity, sSrc, uv, 0.0);
+    if (vel.b > 0.5 && length(vel.rg) > 1e-6) {
+      var blur = sceneCol;
+      for (var i = 1; i <= 4; i++) {
+        blur += textureSampleLevel(tSrc, sSrc, clamp(uv - vel.rg * (f32(i) / 4.0), vec2f(0.0), vec2f(1.0)), 0.0).rgb;
+      }
+      sceneCol = blur / 5.0;
+    }
+  }
   var col = sceneCol;
   let bl = textureSampleLevel(tBloom, sSrc, uv, 0.0).rgb;
   col += bl * 0.050;
