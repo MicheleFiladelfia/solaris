@@ -23,6 +23,8 @@ const FILES = [
   'lunar.js',         // truncated ELP2000/Meeus lunar theory
   'vsop87-data.js',   // truncated VSOP87D coefficients
   'vsop87.js',        // VSOP87D evaluator
+  'moon-ephemeris.js',// Galilean satellite theory and sky-plane conversion
+  'saturnian.js',    // Meeus Saturnian satellite theory
   'data.js',          // physical constants and the world catalogue
   'events.js',        // astronomical event bookmarks
   'i18n.js',          // EN/IT dictionary

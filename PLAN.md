@@ -1369,7 +1369,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Forma fisica:** `body.axes` triassiali per Marte, Giove, Saturno, Urano, Nettuno, Cerere, Haumea, Halley, Vesta, Pallas, Hygiea, Phobos, Deimos; `R` = bounding max; ring radius su raggio equatoriale.
 - **Effemeridi planetarie:** VSOP87D troncato per gli otto pianeti maggiori, validato contro la stima JPL entro 0.30 AU sulle posizioni vettoriali; orbite campionate VSOP all'epoca corrente.
 - **Rotazioni:** W0/Wdot IAU per Mercurio, Venere, Marte, Giove, Saturno, Urano, Nettuno, Plutone; Terra resta GMST; lune tidally locked.
-- **Luna:** teoria ELP2000-82B/Meeus troncata (40+30+30 termini); orbita lunare ricostruita dal modello; test di eclissi 2026/2027.
+- **Luna e lune principali:** teoria ELP2000-82B/Meeus troncata per la Luna; teoria Meeus ch. 44 per le quattro Galileiane e ch. 46 per le sette Saturniane tracciate (Mimas, Encelado, Teti, Dione, Rea, Titano, Giapeto), con conversione da coordinate apparenti sky-plane a offset eclittici parent-relative e test di raggio; orbita lunare ricostruita dal modello; test di eclissi 2026/2027.
 - **Orbite:** polilinee campionate all'epoca corrente e refresh periodico (`refineOrbitEpoch`).
 - **Ombre:** caster estesi a Luna/Galileani/asteroidi (`MAX_SHADOW_CASTERS=8`); raggio solare **vero** per penombra/umbra (`U.misc.z`), non il Sole display; floor di luce diffusa su ombre anelli/pianeta.
 - **Anelli:** LUT 1D dell'optical depth di Saturno generata a runtime (4096 campioni, nessun file texture) e usata dai raggi d'ombra; ring particle più piccoli/sottili e fase notturna corretta.
@@ -1391,7 +1391,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Marte/Mercurio/Luna:** feature principali procedurali; mancano MOLA/LOLA/MESSENGER ad alta risoluzione.
 - **Giganti:** GRS/GDS/bande migliorati ma non a livello di mappe Cassini/Juno.
 - **Anelli:** LUT 1D runtime e fase/shadow ray sono implementati; restano self-shadowing completo e un modello di multiple scattering più fisico.
-- **Effemeridi:** gli otto pianeti maggiori usano VSOP87D troncato (coefficienti in `vsop87-data.js`, nessun file texture) e le orbite dei pianeti sono campionate VSOP all'epoca corrente; Plutone/nani/asteroidi/Halley restano JPL approximate e le lune non-lunari non hanno ancora un'effemeride completa.
+- **Effemeridi:** gli otto pianeti maggiori usano VSOP87D troncato (coefficienti in `vsop87-data.js`, nessun file texture) e le orbite dei pianeti sono campionate VSOP all'epoca corrente; Luna, Galileiane e sette Saturniane hanno teorie Meeus dedicate. Plutone/nani/asteroidi/Halley, lune irregolari, Urano/Nettuno e sonde restano JPL/illustrativi.
 - **Eclissi solari:** il modello lunare è migliorato (~1° di elongazione), ma la penombra/umbra è visibile solo con camera e geometria favorevoli; non è ancora eclipse-grade.
 - **Performance:** 60 fps nei casi normali; close-up 20–50 fps a 1600×900 high su questa macchina, con misura headless variabile. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. GPU timestamp disponibile con `?perf=1` (query WebGPU, HUD/`__info`), TAA non ancora implementato.
 - **Vincolo texture:** nessun file di texture, nessun fetch di immagini, nessun data pack; Earth/Luna/Marte/giganti/stelle restano integralmente procedurali.
@@ -1401,7 +1401,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 ### 14.3 Prossimi tagli consigliati
 
 1. TAA software e adaptive ladder più raffinata.
-2. Effemeridi reali delle lune principali oltre la Luna.
+2. Effemeridi reali di Urano/Nettuno, lune irregolari e sonde.
 3. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
 4. Accessibilità completa e audio feedback.
 5. Ring self-shadowing e multiple scattering fisico completo.

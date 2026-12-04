@@ -65,7 +65,7 @@ source/
 `source/build.mjs` concatena i file in questo ordine; ogni file può usare le funzioni/const dichiarate prima:
 
 ```text
-quality.js → constants.js → math.js → time.js → kepler.js → lunar.js → vsop87-data.js → vsop87.js → data.js →
+quality.js → constants.js → math.js → time.js → kepler.js → lunar.js → vsop87-data.js → vsop87.js → moon-ephemeris.js → saturnian.js → data.js →
 events.js → i18n.js → app-state.js → dom.js → gpu.js →
 landmap.js → shader-lib.js → shader-sky.js → shader-bodies.js →
 shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js →
@@ -106,6 +106,8 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `lunar.js` | teoria lunare ELP2000/Meeus troncata (longitudine/latitudine/distanza) |
 | `vsop87-data.js` | coefficienti VSOP87D troncati (otto pianeti), compilati nel file |
 | `vsop87.js` | valutatore VSOP87D -> posizione eclittica eliocentrica in AU |
+| `moon-ephemeris.js` | teoria Galileiana Meeus ch. 44 + conversione sky-plane → eclittica |
+| `saturnian.js` | teoria Saturniana Meeus ch. 46 + conversione sky-plane → eclittica |
 | `data.js` | costanti, elementi orbitali, poli IAU, radii/assi, metadati, ATMO |
 | `bodies.js` | costruzione BODY/HELIOS, gruppi, orbitIdx, tint, assi triassiali |
 | `ephemeris.js` | posizioni eliocentriche, lune, sonde, rotazioni IAU, flux `1/r²` |

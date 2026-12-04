@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, '../src');
 const pureSources = [
-  'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js', 'vsop87-data.js', 'vsop87.js',
-  'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
+  'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js', 'vsop87-data.js', 'vsop87.js', 'moon-ephemeris.js',
+  'saturnian.js', 'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -174,6 +174,28 @@ test('VSOP87D and the JPL approximation agree within a tenth of an AU', () => {
     m.vsop87Position(planet.id, 9500, vsop);
     const distance = Math.hypot(jpl[0] - vsop[0], jpl[1] - vsop[1], jpl[2] - vsop[2]);
     assert.ok(distance < 0.30, `${planet.id} vector mismatch ${distance.toFixed(4)} AU`);
+  }
+});
+
+test('Galilean parent-relative ephemeris is finite and in the real radius band', () => {
+  const offsets = m.galileanParentOffsets(9500);
+  assert.ok(offsets && offsets.length === 12);
+  const expected = [421700, 671034, 1070412, 1882709];
+  for (let i = 0; i < 4; i++) {
+    const r = Math.hypot(offsets[i * 3], offsets[i * 3 + 1], offsets[i * 3 + 2]);
+    assert.ok(Number.isFinite(r), `moon ${i}`);
+    assert.ok(r > expected[i] * 0.75 && r < expected[i] * 1.35, `moon ${i} radius ${r}`);
+  }
+});
+
+test('Saturnian parent-relative ephemeris is finite and in the real radius band', () => {
+  const offsets = m.saturnianParentOffsets(9500);
+  assert.ok(offsets && offsets.length === 21);
+  const expected = [185539, 238042, 294619, 377396, 527108, 1221870, 3560820];
+  for (let i = 0; i < 7; i++) {
+    const r = Math.hypot(offsets[i * 3], offsets[i * 3 + 1], offsets[i * 3 + 2]);
+    assert.ok(Number.isFinite(r), `moon ${i}`);
+    assert.ok(r > expected[i] * 0.5 && r < expected[i] * 1.8, `moon ${i} radius ${r}`);
   }
 });
 

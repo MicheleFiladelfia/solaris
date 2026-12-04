@@ -49,12 +49,47 @@ function updateHeliocentricBodies(days, centuriesSinceJ2000) {
 function updateMoonBodies(days) {
   let charon = null;
   const lunar = lunarGeocentricPosition(days);
+  const galileanOffsets = galileanParentOffsets(days);
+  const saturnianOffsets = saturnianParentOffsets(days);
 
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
     if (!body.orbit) continue;
 
     const parent = BODY[body.parent];
+
+    // Galileo: apparent Meeus sky coordinates rotated into the ecliptic
+    // parent-relative frame. This replaces the arbitrary data phases for the
+    // four Galilean moons with the real Meeus ch. 44 satellite theory.
+    if (galileanOffsets && GALILEAN_IDS.includes(body.id)) {
+      const index = GALILEAN_IDS.indexOf(body.id);
+      const ox = galileanOffsets[index * 3] * KM_TO_EARTH_RADII;
+      const oy = galileanOffsets[index * 3 + 1] * KM_TO_EARTH_RADII;
+      const oz = galileanOffsets[index * 3 + 2] * KM_TO_EARTH_RADII;
+      body.pos[0] = parent.pos[0] + ox;
+      body.pos[1] = parent.pos[1] + oy;
+      body.pos[2] = parent.pos[2] + oz;
+      body.flux = parent.flux;
+      body.rAU = parent.rAU;
+      body.locked = atan2(oy, ox);
+      continue;
+    }
+
+    // Saturnian moons: Meeus ch. 46 periodic theory, likewise converted from
+    // sky-plane coordinates into the parent-relative ecliptic frame.
+    if (saturnianOffsets && SATURN_MOON_IDS.includes(body.id)) {
+      const index = SATURN_MOON_IDS.indexOf(body.id);
+      const ox = saturnianOffsets[index * 3] * KM_TO_EARTH_RADII;
+      const oy = saturnianOffsets[index * 3 + 1] * KM_TO_EARTH_RADII;
+      const oz = saturnianOffsets[index * 3 + 2] * KM_TO_EARTH_RADII;
+      body.pos[0] = parent.pos[0] + ox;
+      body.pos[1] = parent.pos[1] + oy;
+      body.pos[2] = parent.pos[2] + oz;
+      body.flux = parent.flux;
+      body.rAU = parent.rAU;
+      body.locked = atan2(oy, ox);
+      continue;
+    }
 
     // The Moon gets the truncated ELP2000 model; mean elements alone put the
     // 2026 eclipse umbra several degrees away from the Earth.
