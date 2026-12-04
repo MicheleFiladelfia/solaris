@@ -72,4 +72,15 @@ function bindMenu() {
     if (!headlessMode && hadPointerLock && !locked && !menuOpen && !activePopover) setMenuOpen(true);
     hadPointerLock = locked;
   });
+
+  // Keep keyboard focus inside the modal start menu.
+  document.addEventListener('keydown', (event) => {
+    if (!menuOpen || event.code !== 'Tab') return;
+    const focusable = [...document.querySelectorAll('#u button:not([disabled])')];
+    if (!focusable.length) return;
+    const current = focusable.indexOf(document.activeElement);
+    const next = (current + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length;
+    event.preventDefault();
+    focusable[next].focus();
+  });
 }
