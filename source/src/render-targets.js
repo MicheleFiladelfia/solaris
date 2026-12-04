@@ -80,7 +80,9 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   depthResolveTexture = createRenderTexture(renderWidth, renderHeight, 'r32float', TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING);
   const hiZWidth = max(1, Math.ceil(renderWidth / 2));
   const hiZHeight = max(1, Math.ceil(renderHeight / 2));
-  hiZLevels = hiZLevelCount(hiZWidth, hiZHeight);
+  // The cull passes sample the finest levels; four mips are enough for a
+  // hierarchical test and avoid eight mostly-unused compute dispatches.
+  hiZLevels = Math.min(4, hiZLevelCount(hiZWidth, hiZHeight));
   hiZTexture = createRenderTexture(hiZWidth, hiZHeight, 'r32float', TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_SRC, { mips: hiZLevels });
   hiZValid = false;
   if (taaMode) {

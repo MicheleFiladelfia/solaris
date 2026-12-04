@@ -386,7 +386,7 @@ Checklist:
 ## 11. Performance e qualità
 
 - Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low (1× + FXAA); `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
-- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: p95 15,6–24,3 ms a 800–834×470 interno, max 20–30 ms secondo il run headless; il target 16,7 ms non è stabile.
+- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: adaptive p50 2,4 ms a 834×470; nativo 1600×900 p50 16,9 ms contro un floor di scena vuota 16,6 ms. Il p95 headless (19,0 ms anche a scena vuota) non permette di validare 16,7 ms; il collo di bottiglia è il compositor, non il costo di rendering.
 - TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection depth-aware di rotazione e traslazione, **velocity pass** con traslazione/rotazione per-pixel dei corpi, particelle belt/Kuiper e orbite lunari, clamp del vicinato e riduzione del peso sui bordi di profondità. La storia viene invalidata su cambio FOV, resize, focus, teleport e salti di tempo >0,05 d; un normale passo di simulazione la conserva. TAA forza AA 4×.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
@@ -427,7 +427,7 @@ node ../tools/shoot.mjs --url "file://.../index.html?shot=1" --out ../shots \
 Debug:
 
 ```text
-?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,face,noshadow,nocloud,noringox,nohiz
+?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,nobloom,face,noshadow,nocloud,noringox,nohiz
 ?q=high|medium|low
 ?taa=1
 ?histogram=1
@@ -496,7 +496,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default (floor 36e4) il p95 scende a ~15,6–24,3 ms a 800–834×470 interno (p50 3–6 ms, max 20–30 ms secondo il run); il target 16,7 ms non è stabile in headless. Il target p95 è raggiunto a risoluzione interna ridotta, non nativa.
+- Performance high: native 1600×900 p50 16,9 ms, p95 ~30 ms; con adaptive default (floor 36e4) il p50 scende a ~2,4 ms a 834×470. Il p95 non è validabile a 16,7 ms perché anche una scena vuota misura 19,0 ms nel harness; il p50 è invece entro 0,3 ms dal floor della scena vuota (16,6 ms).
 - Calibrazione MC/doubling corretta e testata; sky bake e mip chain sono compute (storage rgba16float, un dispatch per livello); Hi-Z occlusion culling half-res per belt/Kuiper/ring.
 - C4: ACES/AgX/PBR Neutral selezionabili (`?tone=`, tasto J). C5: displacement solo bump, niente texture array/data pack per vincolo.
 

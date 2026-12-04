@@ -25,19 +25,24 @@ if (requestTimestamp) {
 }
 let timestampQuerySet = null;
 let timestampResolveBuffer = null;
-let timestampReadBuffer = null;
-let timestampPending = false;
+let timestampReadBuffers = [];
+let timestampPendingSlots = new Uint8Array(8);
+let timestampHistory = [];
+let timestampWriteSlot = 0;
 let gpuFrameMs = 0;
+const TIMESTAMP_SLOTS = 8;
 if (requestTimestamp) {
   timestampQuerySet = device.createQuerySet({ type: 'timestamp', count: 2 });
   timestampResolveBuffer = device.createBuffer({
     size: 16,
     usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
   });
-  timestampReadBuffer = device.createBuffer({
-    size: 16,
-    usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-  });
+  for (let i = 0; i < TIMESTAMP_SLOTS; i++) {
+    timestampReadBuffers.push(device.createBuffer({
+      size: 16,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    }));
+  }
 }
 device.addEventListener('uncapturederror', (event) => console.error('GPU: ' + event.error.message));
 device.lost.then((lostInfo) => {
@@ -56,17 +61,35 @@ const gpuContext = canvas.getContext('webgpu');
 const canvasFormat = navigator.gpu.getPreferredCanvasFormat();
 const gpuQueue = device.queue;
 
-/** Resolve the optional scene-pass GPU timestamp after a submitted frame. */
-function readGpuTimestamp() {
-  if (!timestampQuerySet || timestampPending) return;
-  timestampPending = true;
-  timestampReadBuffer.mapAsync(GPUMapMode.READ).then(() => {
-    const values = new BigUint64Array(timestampReadBuffer.getMappedRange());
+/** Pick a free readback slot; multiple maps can be in flight at once. */
+function acquireTimestampSlot() {
+  if (!timestampQuerySet) return -1;
+  for (let i = 0; i < TIMESTAMP_SLOTS; i++) {
+    const slot = (timestampWriteSlot + i) % TIMESTAMP_SLOTS;
+    if (!timestampPendingSlots[slot]) {
+      timestampWriteSlot = (slot + 1) % TIMESTAMP_SLOTS;
+      return slot;
+    }
+  }
+  return -1;
+}
+
+/** Map one timestamp slot after its command buffer was submitted. */
+function readGpuTimestamp(slot) {
+  if (slot < 0 || !timestampQuerySet) return;
+  const buffer = timestampReadBuffers[slot];
+  timestampPendingSlots[slot] = 1;
+  buffer.mapAsync(GPUMapMode.READ).then(() => {
+    const values = new BigUint64Array(buffer.getMappedRange());
     const delta = Number(values[1] - values[0]) / 1e6;
-    if (Number.isFinite(delta) && delta >= 0) gpuFrameMs = delta;
-    timestampReadBuffer.unmap();
-    timestampPending = false;
-  }).catch(() => { timestampPending = false; });
+    if (Number.isFinite(delta) && delta >= 0) {
+      gpuFrameMs = delta;
+      timestampHistory.push(delta);
+      if (timestampHistory.length > 600) timestampHistory.shift();
+    }
+    buffer.unmap();
+    timestampPendingSlots[slot] = 0;
+  }).catch(() => { timestampPendingSlots[slot] = 0; });
 }
 
 const HDR_FORMAT = 'rgba16float';

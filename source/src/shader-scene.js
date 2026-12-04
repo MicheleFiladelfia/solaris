@@ -403,7 +403,7 @@ struct A { p0: vec4f, p1: vec4f };
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let ii = id.x;
-  if (ii >= arrayLength(&AST)) { return; }
+  if (ii >= arrayLength(&AST) || f32(ii) >= f32(arrayLength(&AST)) * U.tone.z) { return; }
   let a = AST[ii];
   let e = a.p0.y;
   let n = 0.01720209895 / pow(a.p0.x, 1.5);

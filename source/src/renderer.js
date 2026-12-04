@@ -125,6 +125,8 @@ function encodeGlow(pass) {
 }
 
 let histogramFrameCounter = 0;
+let hiZFrameCounter = 0;
+let hiZThisFrame = false;
 let histogramCopied = false;
 
 /** Dispatch the log-luminance histogram and queue its async readback. */
@@ -243,7 +245,12 @@ function encodeVelocityPass(encoder) {
 
 /** Resolve MSAA depth to r32float for photo-mode depth of field. */
 function encodeDepthResolve(encoder) {
-  if (!depthResolveBindGroup) return;
+  if (!depthResolveBindGroup || isDebugPassEnabled('nohiz')) return;
+  // Hi-Z only needs a depth sample every other frame; the cull passes use the
+  // previous pyramid anyway, so halving the update rate is invisible. Photo
+  // mode keeps a fresh resolve for DOF.
+  hiZThisFrame = (hiZFrameCounter++ & 1) === 0 || photoMode || dofMode;
+  if (!hiZThisFrame) return;
   const pass = encoder.beginComputePass();
   pass.setPipeline(depthResolvePipeline);
   pass.setBindGroup(0, depthResolveBindGroup);
@@ -253,7 +260,7 @@ function encodeDepthResolve(encoder) {
 
 /** Build the half-resolution Hi-Z pyramid for the next frame's culling. */
 function encodeHiZ(encoder) {
-  if (!depthResolveBindGroup || !hiZBindGroups.length) return;
+  if (!depthResolveBindGroup || !hiZBindGroups.length || !hiZThisFrame || isDebugPassEnabled('nohiz')) return;
   for (let level = 0; level < hiZBindGroups.length; level++) {
     const width = Math.max(1, Math.ceil(renderWidth / (2 << level)));
     const height = Math.max(1, Math.ceil(renderHeight / (2 << level)));
@@ -369,19 +376,22 @@ function renderFrame() {
 
   if (taaMode) encodeTaaResolve(encoder);
 
-  if (timestampQuerySet && !timestampPending) {
+  const timestampSlot = acquireTimestampSlot();
+  if (timestampSlot >= 0) {
     encoder.resolveQuerySet(timestampQuerySet, 0, 2, timestampResolveBuffer, 0);
-    encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffer, 0, 16);
+    encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffers[timestampSlot], 0, 16);
   }
 
   if (isDebugPassEnabled('nopost')) {
     encodeNoPostPass(encoder);
     gpuQueue.submit([encoder.finish()]);
+    readGpuTimestamp(timestampSlot);
     return;
   }
 
-  encodeBloomChain(encoder);
+  if (!isDebugPassEnabled('nobloom')) encodeBloomChain(encoder);
   encodeComposite(encoder);
   gpuQueue.submit([encoder.finish()]);
+  readGpuTimestamp(timestampSlot);
   mapHistogram();
 }

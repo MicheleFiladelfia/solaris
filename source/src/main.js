@@ -209,7 +209,6 @@ function frame(now) {
   updateTour(dt);
   updateExposure(dt);
   renderFrame();
-  readGpuTimestamp();
   updateSceneAudio();
   updatePeripheralUI();
   updateTelemetry(dt);

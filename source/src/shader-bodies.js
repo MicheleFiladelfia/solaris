@@ -1609,7 +1609,12 @@ fn ringPlanetShine(b: Body, pObj: vec3f, sunDir: vec3f) -> vec3f {
   // Saturn returns a true optical depth; the other rings return a normalised
   // density that their own opacity multiplier scales, so both paths end up as
   // an optical depth in tau below.
-  let depth = ringDensity(r, b.s.w, b.k.w, ang, fp);
+  // Saturn's optical depth is already baked into the runtime 4096-sample LUT;
+  // the full procedural tau (many fbm octaves) would repeat that work for
+  // every ring pixel. The non-Saturn rings keep the cheap procedural path.
+  var depth: f32;
+  if (b.k.w < 0.5) { depth = ringLutTau(b, r); }
+  else { depth = ringDensity(r, b.s.w, b.k.w, ang, fp); }
   if (depth < 0.0015) { discard; }
   let pe = p / b.e.xyz;
   let sd = normalize(w2b(b, normalize(U.sun.xyz - (b.c.xyz + b2w(b, p)))));
@@ -1716,11 +1721,15 @@ fn ringPlanetShine(b: Body, pObj: vec3f, sunDir: vec3f) -> vec3f {
       + 0.20 * ringNoise(r, 1900.0, fp, b.s.w + 17.0);
     // radial colour drift: the C ring is browner, the outer A ring bluer
     hue *= 1.0 + coarse * vec3f(-0.12, -0.03, 0.14);
-    // Transient radial spokes, strongest near a ring-plane crossing.
-    let orbitAng = ang - (TAU / (0.166 * pow(r, 1.5))) * U.misc.x * 0.18;
-    let spokeN = fbm(vec3f(cos(orbitAng) * r * 26.0, sin(orbitAng) * r * 26.0, r * 26.0), 3);
-    let spokes = smoothstep(0.62, 0.88, spokeN) * smoothstep(1.56, 1.64, r) * (1.0 - smoothstep(1.84, 1.90, r));
-    lane += 0.22 * spokes * max(1.0 - abs(sd.z) * 4.5, 0.0) * lod(fp, 40.0);
+    // Transient radial spokes, strongest near a ring-plane crossing. The
+    // three-octave warp is skipped entirely when the Sun is well above the
+    // ring plane, where its geometric weight is zero anyway.
+    if (abs(sd.z) < 0.24) {
+      let orbitAng = ang - (TAU / (0.166 * pow(r, 1.5))) * U.misc.x * 0.18;
+      let spokeN = fbm(vec3f(cos(orbitAng) * r * 26.0, sin(orbitAng) * r * 26.0, r * 26.0), 3);
+      let spokes = smoothstep(0.62, 0.88, spokeN) * smoothstep(1.56, 1.64, r) * (1.0 - smoothstep(1.84, 1.90, r));
+      lane += 0.22 * spokes * max(1.0 - abs(sd.z) * 4.5, 0.0) * lod(fp, 40.0);
+    }
   }
   let slabOpacity = 1.0 - exp(-tau / muV);
   // The slab model has no vertical thickness, so a sheet seen nearly edge-on
@@ -1901,7 +1910,7 @@ fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let ii = id.x;
   let count = u32(RPU.v.z);
-  if (ii >= count) { return; }
+  if (ii >= count || f32(ii) >= f32(count) * U.tone.z) { return; }
   let b = B[u32(RPU.v.x)];
   let q = P[ii * 2u];
   let r = q.x;

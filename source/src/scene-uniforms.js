@@ -272,7 +272,7 @@ function updateFrameUniforms() {
   // from the enlarged display disc so eclipses remain physically resolvable.
   const trueSunDistanceKm = max(BODY[focus].rAU || 1, 0.01) * AU_KM;
   uniforms[30] = atan(SUN_RADIUS_TRUE * EARTH_RADIUS_KM / trueSunDistanceKm);
-  uniforms[31] = qualityLevel > 1 ? 4 : max(4, round(6 * perfDetail));
+  uniforms[31] = qualityLevel > 1 ? 4 : max(4, round(4 * perfDetail));
 
   computeSunScreenVisibility(sunDistance, tanX);
 
@@ -297,7 +297,7 @@ function updateFrameUniforms() {
   uniforms[67] = photoFilter;
   uniforms[68] = toneMapper;
   uniforms[69] = (hiZValid && !travel && !isDebugPassEnabled('nohiz')) ? 1 : 0;
-  uniforms[70] = 0;
+  uniforms[70] = perfDetail;
   uniforms[71] = 0;
 
   updateTaaUniforms(uniforms);

@@ -317,6 +317,9 @@ window.__hizProbe = async () => {
   return JSON.stringify({ min: Math.min(...values), max: Math.max(...values), center: values[32], flag: uniformFloats[69] });
 };
 
+window.__gpuHistory = () => JSON.stringify(timestampHistory);
+window.__resetGpuHistory = () => { timestampHistory.length = 0; };
+
 window.__hiz = async () => {
   const slots = 2 + ringGroups.length;
   const read = device.createBuffer({

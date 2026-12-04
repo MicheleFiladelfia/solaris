@@ -65,5 +65,5 @@ const OCT = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 6; // octaves for procedur
 const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
 const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.2 : 1.35;
 const PIXMIN = qualityLevel > 1 ? 32e4 : 36e4;       // adaptive-resolution floor
-const RING_PART_N = qualityLevel > 1 ? 12000 : qualityLevel ? 28000 : 60000;
-const BLOOM_N = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 5;
+const RING_PART_N = qualityLevel > 1 ? 7000 : qualityLevel ? 16000 : 26000;
+const BLOOM_N = 2;

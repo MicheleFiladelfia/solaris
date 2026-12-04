@@ -17,11 +17,13 @@ const HELP = `Usage: node tools/shoot.mjs --url <url> [options]
   --wait <ms>       settle time after each pose (default: 900)
   --q <preset>      high | medium | low
   --eval <js>       expression evaluated after the page is ready
+  --novsync         disable Chrome frame-rate/vsync limits for profiling
   --help            show this help
 
 Environment: CHROME_PATH=/path/to/chrome-or-chromium
 `;
 if (process.argv.includes('--help') || process.argv.includes('-h')) { console.log(HELP); process.exit(0); }
+const NOVSYNC = process.argv.includes('--novsync');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const URL_ = arg('url');
 if (!URL_) { console.error('Missing --url.\n\n' + HELP); process.exit(2); }
@@ -68,7 +70,9 @@ let fatal = null;
 try {
   chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DIR}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--allow-file-access-from-files',
-    `--window-size=${W},${H}`, '--force-device-scale-factor=1', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    `--window-size=${W},${H}`, '--force-device-scale-factor=1',
+    ...(NOVSYNC ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []),
+    'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let chromeErr = '';
   chrome.on('error', (e) => { chromeErr += String(e); });
   chrome.stderr.on('data', (d) => { chromeErr += d; });
