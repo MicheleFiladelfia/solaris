@@ -5,6 +5,9 @@
 
 let landTexture;
 let landSampler;
+let ringLutTexture;
+let ringLutView;
+let ringLutSampler;
 let skyTexture;
 let skyTextureView;
 let skySampler;
@@ -31,6 +34,31 @@ function initGpuTextures() {
     { bytesPerRow: land.width * 4 },
     [land.width, land.height],
   );
+
+  // Runtime-generated Saturn optical-depth LUT for shadow rays. This is a
+  // texture, but not a texture file: it is produced by buildSaturnRingLut().
+  const ringLut = buildSaturnRingLut(4096);
+  const ringLutPixels = new Uint8Array(ringLut.values.length * 4);
+  for (let i = 0; i < ringLut.values.length; i++) {
+    ringLutPixels[i * 4] = round(clamp(ringLut.values[i] / 4.5, 0, 1) * 255);
+    ringLutPixels[i * 4 + 3] = 255;
+  }
+  ringLutTexture = device.createTexture({
+    size: [ringLut.values.length, 1],
+    format: 'rgba8unorm',
+    usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_DST,
+  });
+  gpuQueue.writeTexture(
+    { texture: ringLutTexture },
+    ringLutPixels,
+    { bytesPerRow: ringLut.values.length * 4 },
+    [ringLut.values.length, 1],
+  );
+  ringLutView = ringLutTexture.createView();
+  ringLutSampler = device.createSampler({
+    magFilter: 'linear', minFilter: 'linear',
+    addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+  });
 
   // Galaxy cubemap: filled by bakeSkyCubemap() after the pipelines exist.
   skyMatrix = galacticMatrix();

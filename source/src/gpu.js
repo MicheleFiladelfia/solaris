@@ -7,7 +7,38 @@ if (!navigator.gpu) failWithoutWebGpu(T('errWebGpu'));
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 if (!adapter) failWithoutWebGpu(T('errAdapter'));
 
-const device = await adapter.requestDevice();
+// Timestamp queries are optional: only request the feature when the user asks
+// for the profiler. Unsupported adapters keep working without them.
+const perfMode = queryParams.has('perf');
+let requestTimestamp = perfMode && adapter.features.has('timestamp-query');
+let device;
+if (requestTimestamp) {
+  try {
+    device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] });
+  } catch {
+    // Some headless/Adreno adapters advertise the feature but reject it.
+    requestTimestamp = false;
+    device = await adapter.requestDevice();
+  }
+} else {
+  device = await adapter.requestDevice();
+}
+let timestampQuerySet = null;
+let timestampResolveBuffer = null;
+let timestampReadBuffer = null;
+let timestampPending = false;
+let gpuFrameMs = 0;
+if (requestTimestamp) {
+  timestampQuerySet = device.createQuerySet({ type: 'timestamp', count: 2 });
+  timestampResolveBuffer = device.createBuffer({
+    size: 16,
+    usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+  });
+  timestampReadBuffer = device.createBuffer({
+    size: 16,
+    usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+  });
+}
 device.addEventListener('uncapturederror', (event) => console.error('GPU: ' + event.error.message));
 device.lost.then((lostInfo) => {
   if (lostInfo.reason === 'destroyed' || headlessMode) return;
@@ -24,6 +55,19 @@ device.lost.then((lostInfo) => {
 const gpuContext = canvas.getContext('webgpu');
 const canvasFormat = navigator.gpu.getPreferredCanvasFormat();
 const gpuQueue = device.queue;
+
+/** Resolve the optional scene-pass GPU timestamp after a submitted frame. */
+function readGpuTimestamp() {
+  if (!timestampQuerySet || timestampPending) return;
+  timestampPending = true;
+  timestampReadBuffer.mapAsync(GPUMapMode.READ).then(() => {
+    const values = new BigUint64Array(timestampReadBuffer.getMappedRange());
+    const delta = Number(values[1] - values[0]) / 1e6;
+    if (Number.isFinite(delta) && delta >= 0) gpuFrameMs = delta;
+    timestampReadBuffer.unmap();
+    timestampPending = false;
+  }).catch(() => { timestampPending = false; });
+}
 
 const HDR_FORMAT = 'rgba16float';
 const DEPTH_FORMAT = 'depth32float';

@@ -127,7 +127,8 @@ window.__shot = async (name) => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 };
 
-window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA}`;
+window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA}`
+  + (timestampQuerySet ? ` gpu=${gpuFrameMs.toFixed(2)}ms` : '');
 
 /** Headless verification: place the camera at an arbitrary distance multiplier. */
 window.__pose = (id, azimuth = 0.9, elevation = 0.2, distanceMultiplier = 1) => {

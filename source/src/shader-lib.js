@@ -331,6 +331,8 @@ struct Body {
 @group(0) @binding(4) var sSky: sampler;
 @group(0) @binding(5) var tLand: texture_2d<f32>;
 @group(0) @binding(6) var sLand: sampler;
+@group(0) @binding(7) var tRingLut: texture_2d<f32>;
+@group(0) @binding(8) var sRingLut: sampler;
 
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 fn w2b(b: Body, v: vec3f) -> vec3f {
@@ -395,6 +397,12 @@ fn ringDensityCoarse(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
   if (q < 0.5) { return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 0, ang); }
   return ringDensity(r, seed, q, ang, fp);
 }
+// Runtime-generated Saturn optical-depth LUT (no texture file). It removes
+// five fbm evaluations from every atmosphere/ring shadow ray.
+fn ringLutTau(b: Body, r: f32) -> f32 {
+  let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
+  return textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0).r * 4.5;
+}
 fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
   if (b.g.w <= 0.0) { return 1.0; }
   let den = sunObj.z;
@@ -417,7 +425,8 @@ fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
   for (var i = 0; i < 5; i++) {
     let x = (f32(i) - 2.0) * 0.5;
     let w = sqrt(max(1.0 - x * x, 1e-3));
-    sum += w * exp(-ringDensityCoarse(r + dr * x, b.s.w, b.k.w, ang, dr) * b.g.w / elev);
+    let tauSample = select(ringDensityCoarse(r + dr * x, b.s.w, b.k.w, ang, dr), ringLutTau(b, r + dr * x), b.k.w < 0.5);
+    sum += w * exp(-tauSample * b.g.w / elev);
     wsum += w;
   }
   return sum / wsum;

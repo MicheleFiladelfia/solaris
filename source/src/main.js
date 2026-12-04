@@ -123,7 +123,8 @@ function updateTelemetry(dt) {
   fpsSeconds = 0;
   info.textContent = `${fps.toFixed(0)} ${T('fps')} · ${(1000 / max(fps, 1)).toFixed(1)} ms\n`
     + `${renderWidth}×${renderHeight} (${(renderWidth * 100 / displayWidth) | 0}%) · `
-    + `${BODY.length} ${T('worlds')}`;
+    + `${BODY.length} ${T('worlds')}`
+    + (perfMode ? `\nGPU ${gpuFrameMs.toFixed(2)} ms` : '');
 }
 
 /** Hold 60 fps by nudging the render scale, with hysteresis to avoid churn. */
@@ -175,6 +176,7 @@ function frame(now) {
   updateCamera(dt);
   updateExposure(dt);
   renderFrame();
+  readGpuTimestamp();
   updateSceneAudio();
   updatePeripheralUI();
   updateTelemetry(dt);

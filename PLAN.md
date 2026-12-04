@@ -1370,7 +1370,9 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Rotazioni:** W0/Wdot IAU per Mercurio, Venere, Marte, Giove, Saturno, Urano, Nettuno, Plutone; Terra resta GMST; lune tidally locked.
 - **Luna:** teoria ELP2000-82B/Meeus troncata (40+30+30 termini); orbita lunare ricostruita dal modello; test di eclissi 2026/2027.
 - **Orbite:** polilinee campionate all'epoca corrente e refresh periodico (`refineOrbitEpoch`).
-- **Ombre:** caster estesi a Luna/Galileani/asteroidi (`MAX_SHADOW_CASTERS=12`); raggio solare **vero** per penombra/umbra (`U.misc.z`), non il Sole display; floor di luce diffusa su ombre anelli/pianeta.
+- **Ombre:** caster estesi a Luna/Galileani/asteroidi (`MAX_SHADOW_CASTERS=8`); raggio solare **vero** per penombra/umbra (`U.misc.z`), non il Sole display; floor di luce diffusa su ombre anelli/pianeta.
+- **Anelli:** LUT 1D dell'optical depth di Saturno generata a runtime (4096 campioni, nessun file texture) e usata dai raggi d'ombra; ring particle più piccoli/sottili e fase notturna corretta.
+- **Profilazione:** timestamp query WebGPU opzionali (`?perf=1`), letti da `__info` e HUD; su questa macchina il pass scena misura ~6.5 ms a 400×300 e scala con la risoluzione.
 - **Scala:** badge HUD `CINEMATIC`/`1:1`, `?scale=true`, toggle V, orbite rigenerate, minimappa lineare in true scale, orrery true-scale con raggio 92 AU.
 - **Navigazione:** right-drag orbit, `G` follow/free camera, travel con durata distanza-dipendente, zoom verso il centro del target, clearance atmosfere, HUD travel %.
 - **Dettaglio close-up:** budget ottave adattivo, micro-albedo e normal perturbation per corpi solidi, micro-turbolenza gas, niente superfici piatte a 2.000 km.
@@ -1386,20 +1388,20 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Earth reale:** topografia/land cover/night lights/clouds restano procedurali; il data pack Black Marble/Blue Marble è **escluso per vincolo** (niente file di texture).
 - **Marte/Mercurio/Luna:** feature principali procedurali; mancano MOLA/LOLA/MESSENGER ad alta risoluzione.
 - **Giganti:** GRS/GDS/bande migliorati ma non a livello di mappe Cassini/Juno.
-- **Anelli:** self-shadowing completo, multiple scattering e LUT 1D non ancora implementati; ring particle e ombre sono migliorati ma non definitivi.
+- **Anelli:** LUT 1D runtime e fase/shadow ray sono implementati; restano self-shadowing completo e un modello di multiple scattering più fisico.
 - **Effemeridi:** pianeti ancora JPL approximate; VSOP87 completo e lune non-lunari non implementati.
 - **Eclissi solari:** il modello lunare è migliorato (~1° di elongazione), ma la penombra/umbra è visibile solo con camera e geometria favorevoli; non è ancora eclipse-grade.
-- **Performance:** 60 fps nei casi normali; close-up 30–50 fps a 1600×900 high su questa macchina, con misura headless variabile. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. TAA, GPU timestamp e una LUT anelli non sono ancora implementati.
+- **Performance:** 60 fps nei casi normali; close-up 20–50 fps a 1600×900 high su questa macchina, con misura headless variabile. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. GPU timestamp disponibile con `?perf=1` (query WebGPU, HUD/`__info`), TAA non ancora implementato.
 - **Vincolo texture:** nessun file di texture, nessun fetch di immagini, nessun data pack; Earth/Luna/Marte/giganti/stelle restano integralmente procedurali.
 - **Grand Tour/photo EV/audio feedback:** non implementati in questa passata.
 - **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale (coerente con il vincolo zero texture).
 
 ### 14.3 Prossimi tagli consigliati
 
-1. LUT procedurali per gli anelli generati a runtime (nessun file texture).
-2. TAA software + GPU timestamp e adaptive ladder più raffinata.
-3. VSOP87 completo + lune principali reali.
-4. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
-5. Grand Tour/photo EV e accessibilità completa.
+1. TAA software e adaptive ladder più raffinata.
+2. VSOP87 completo + lune principali reali.
+3. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
+4. Grand Tour/photo EV e accessibilità completa.
+5. Ring self-shadowing e multiple scattering fisico completo.
 
 Il commit corrente è `8f14c37`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.

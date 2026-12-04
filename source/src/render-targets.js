@@ -83,6 +83,13 @@ function buildScenePassDescriptor() {
       depthStoreOp: 'store',
     },
   };
+  if (timestampQuerySet) {
+    scenePass.timestampWrites = {
+      querySet: timestampQuerySet,
+      beginningOfPassWriteIndex: 0,
+      endOfPassWriteIndex: 1,
+    };
+  }
 }
 
 /** Bloom prefilter: half-resolution HDR threshold pass. */

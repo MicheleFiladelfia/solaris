@@ -204,6 +204,11 @@ function renderFrame() {
 
   encodeScenePass(encoder);
 
+  if (timestampQuerySet && !timestampPending) {
+    encoder.resolveQuerySet(timestampQuerySet, 0, 2, timestampResolveBuffer, 0);
+    encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffer, 0, 16);
+  }
+
   if (isDebugPassEnabled('nopost')) {
     encodeNoPostPass(encoder);
     gpuQueue.submit([encoder.finish()]);

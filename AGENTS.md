@@ -376,7 +376,7 @@ Checklist:
 - I belt/ring particle sono vertex-heavy; usa LOD/culling prima di aumentare i conteggi.
 - Le atmosfere fanno raymarch + shadowCast + ringShadow; riduci step/loop prima di aggiungere altri effetti.
 - `BLOOM_N=5`; il bloom è a metà risoluzione; non aggiungere pass full-res senza budget.
-- Misura con timestamp GPU (da implementare) e con `?perf=1`; non fidarti di rAF in tab in background.
+- Misura con timestamp GPU (`?perf=1`, `timestampQuerySet`) e con `__info`; non fidarti di rAF in tab in background. Il timestamp richiede il feature `timestamp-query`; `requestDevice` fa fallback se unsupported.
 
 ---
 
@@ -517,7 +517,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Build: `source/build.mjs`; entry point: `source/src/main.js`.
 - Test: `source/test/regression.test.mjs`; screenshot: `tools/shoot.mjs`.
-- Debug: `?dbg=...`; performance: `?perf=1` (da implementare).
+- Debug: `?dbg=...`; performance: `?perf=1` (GPU timestamp) e `?adaptive=1` (dynamic resolution opt-in).
 - Fonti dati consigliate: JPL Horizons/DE440, IAU WGCCRE 2015, NASA/GSFC, USGS Astrogeology, Cassini UVIS/RSS, Gaia DR3, Natural Earth, NASA Blue/Black Marble, MOLA/LOLA, ESO Milky Way.
 - Baseline: `0b9cd85`.
 

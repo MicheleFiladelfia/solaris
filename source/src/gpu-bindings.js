@@ -42,6 +42,8 @@ function initSceneBinding() {
       { binding: 4, visibility: VERTEX_FRAGMENT, sampler: {} },
       { binding: 5, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 6, visibility: VERTEX_FRAGMENT, sampler: {} },
+      { binding: 7, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 8, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });
   scenePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [sceneBindGroupLayout] });
@@ -55,6 +57,8 @@ function initSceneBinding() {
       { binding: 4, resource: skySampler },
       { binding: 5, resource: landTexture.createView() },
       { binding: 6, resource: landSampler },
+      { binding: 7, resource: ringLutView },
+      { binding: 8, resource: ringLutSampler },
     ],
   });
 }

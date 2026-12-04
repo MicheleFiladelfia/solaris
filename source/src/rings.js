@@ -82,6 +82,46 @@ function saturnRingAlbedo(radius) {
 }
 
 /**
+ * Build a 1D Saturn optical-depth lookup table entirely at runtime. The same
+ * region boundaries and named gaps as `saturnRingTau` are used, but without
+ * the per-pixel filament octaves: this is the table sampled by shadow rays,
+ * which are evaluated many times per atmosphere pixel. No texture file is
+ * involved; the texture is generated from this function at boot.
+ */
+function buildSaturnRingLut(size = 4096) {
+  const inner = 1.110;
+  const outer = 2.330;
+  const values = new Float32Array(size);
+  const gaps = SATURN_GAPS;
+  for (let i = 0; i < size; i++) {
+    const r = inner + (outer - inner) * (i / (size - 1));
+    let tau = 0;
+    if (r >= 1.110 && r < 1.238) tau = 0.004 + 0.032 * clamp((r - 1.170) / 0.067, 0, 1);
+    else if (r < 1.527) {
+      tau = 0.050
+        + 0.135 * clamp((r - 1.240) / 0.018, 0, 1) * (1 - clamp((r - 1.283) / 0.029, 0, 1))
+        + 0.050 * clamp((r - 1.395) / 0.030, 0, 1)
+        + 0.095 * clamp((r - 1.470) / 0.030, 0, 1);
+    } else if (r < 1.951) {
+      tau = 1.20 + 1.35 * clamp((r - 1.630) / 0.060, 0, 1)
+        + 0.65 * clamp((r - 1.850) / 0.080, 0, 1)
+        - 0.55 * clamp((r - 1.936) / 0.015, 0, 1);
+    } else if (r < 2.027) tau = 0.050 + 0.030 * clamp((r - 1.975) / 0.045, 0, 1);
+    else if (r < 2.269) {
+      tau = 0.38 + 0.16 * clamp((r - 2.035) / 0.040, 0, 1)
+        + 0.20 * clamp((r - 2.190) / 0.025, 0, 1)
+        - 0.10 * clamp((r - 2.250) / 0.016, 0, 1);
+    }
+    for (const [center, halfWidth] of gaps) {
+      const d = abs(r - center);
+      if (d < halfWidth) tau *= 0.08 + 0.92 * (d / halfWidth);
+    }
+    values[i] = clamp(tau, 0, 4.5);
+  }
+  return { values, inner, outer };
+}
+
+/**
  * Build packed ring particles: radius (planet radii), angle, vertical offset,
  * physical radius, albedo, seed, reserved, style.
  * style: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter.

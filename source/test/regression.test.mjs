@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -204,6 +204,17 @@ test('ring particles stay inside the ring regions and avoid Saturn gaps', () => 
     assert.ok(Math.abs(radius - 1.4565) >= 0.0022, `Maxwell gap ${radius}`);
     assert.ok(Math.abs(radius - 1.2870) >= 0.0030, `Colombo gap ${radius}`);
   }
+});
+
+test('Saturn ring shadow LUT is generated, finite, and preserves the main gaps', () => {
+  const lut = m.buildSaturnRingLut(4096);
+  assert.equal(lut.values.length, 4096);
+  assert.equal(lut.inner, 1.110);
+  assert.equal(lut.outer, 2.330);
+  for (const value of lut.values) assert.ok(Number.isFinite(value) && value >= 0 && value <= 4.5);
+  const sample = (radius) => lut.values[Math.round((radius - lut.inner) / (lut.outer - lut.inner) * 4095)];
+  assert.ok(sample(1.9) > 0.8, 'B ring should be optically thick');
+  assert.ok(sample(2.2145) < 0.2, 'Encke gap should be nearly empty');
 });
 
 test('Saturn ring optics are physical, not a normalised density', () => {
