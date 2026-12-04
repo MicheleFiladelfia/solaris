@@ -220,4 +220,4 @@ Poses can carry an optional fifth entry that jumps the clock, so a shot can show
 
 ## License & Credits
 
-Code: MIT (see [LICENSE](LICENSE)). Land mask derived from Natural Earth 1:110m land (public domain).
+Code: MIT (see [LICENSE](LICENSE)). Land mask derived from Natural Earth 1:110m land (public domain). Truncated VSOP87D coefficients derived from the public VSOP87 series via the MIT-licensed `astronomia` data (commenthol). No texture files are used at runtime.
