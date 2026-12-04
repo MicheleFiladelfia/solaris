@@ -47,6 +47,12 @@ let kuiperBuffer;
 let BELT_INSTANCE_COUNT;
 let TROJAN_INSTANCE_COUNT;
 let KUIPER_INSTANCE_COUNT;
+let beltVisibleBuffer;
+let beltIndirectBuffer;
+let kuiperVisibleBuffer;
+let kuiperIndirectBuffer;
+const beltIndirectValues = new Uint32Array([4, 0, 0, 0]);
+const kuiperIndirectValues = new Uint32Array([4, 0, 0, 0]);
 
 // Sub-pixel world / probe markers.
 let markerFloats;
@@ -155,6 +161,14 @@ function initGpuBuffers() {
   kuiperBuffer = device.createBuffer({ size: kuiperData.byteLength, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
   gpuQueue.writeBuffer(beltBuffer, 0, beltData);
   gpuQueue.writeBuffer(kuiperBuffer, 0, kuiperData);
+  const beltTotal = BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT;
+  const indirectUsage = BUFFER_USAGE.STORAGE | BUFFER_USAGE.INDIRECT | BUFFER_USAGE.COPY_DST;
+  beltVisibleBuffer = device.createBuffer({ size: beltTotal * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
+  beltIndirectBuffer = device.createBuffer({ size: 16, usage: indirectUsage });
+  kuiperVisibleBuffer = device.createBuffer({ size: KUIPER_INSTANCE_COUNT * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
+  kuiperIndirectBuffer = device.createBuffer({ size: 16, usage: indirectUsage });
+  gpuQueue.writeBuffer(beltIndirectBuffer, 0, beltIndirectValues);
+  gpuQueue.writeBuffer(kuiperIndirectBuffer, 0, kuiperIndirectValues);
 
   markerFloats = new Float32Array(MAX_MARKERS * 8);
   markerBuffer = device.createBuffer({

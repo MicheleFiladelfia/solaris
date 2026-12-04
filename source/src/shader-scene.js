@@ -47,6 +47,7 @@ const W_BELT = W_LIB + /*wgsl*/`
 @group(0) @binding(0) var<uniform> U: Uni;
 struct A { p0: vec4f, p1: vec4f };
 @group(0) @binding(1) var<storage, read> AST: array<A>;
+@group(0) @binding(2) var<storage, read> VIS: array<u32>;
 struct O {
   @builtin(position) p: vec4f,
   @location(0) c: vec2f,
@@ -57,7 +58,7 @@ struct O {
 };
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
-  let a = AST[ii];
+  let a = AST[VIS[ii]];
   let e = a.p0.y;
   let n = 0.01720209895 / pow(a.p0.x, 1.5); // mean motion in rad/day
   var M = (a.p1.y + n * U.misc.x) % TAU;
@@ -384,5 +385,50 @@ fn projectOrbitVertex(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, t
 }
 @fragment fn fs(in: VO) -> @location(0) vec4f {
   return vec4f(in.vel, in.valid, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// GPU frustum culling for the asteroid/Kuiper belts. Visible instance indices
+// are compacted with an atomic counter that doubles as the indirect instance
+// count, so the render pass only touches on-screen grains.
+// ---------------------------------------------------------------------------
+const W_BELT_CULL = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+struct A { p0: vec4f, p1: vec4f };
+@group(0) @binding(1) var<storage, read> AST: array<A>;
+@group(0) @binding(2) var<storage, read_write> VIS: array<u32>;
+@group(0) @binding(3) var<storage, read_write> IND: array<atomic<u32>>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let ii = id.x;
+  if (ii >= arrayLength(&AST)) { return; }
+  let a = AST[ii];
+  let e = a.p0.y;
+  let n = 0.01720209895 / pow(a.p0.x, 1.5);
+  var M = (a.p1.y + n * U.misc.x) % TAU;
+  if (M > PI) { M -= TAU; } else if (M < -PI) { M += TAU; }
+  var E = M;
+  for (var i = 0; i < 4; i++) { E -= (E - e * sin(E) - M) / (1.0 - e * cos(E)); }
+  let xv = a.p0.x * (cos(E) - e);
+  let yv = a.p0.x * sqrt(max(1.0 - e * e, 0.0)) * sin(E);
+  let rr = sqrt(xv * xv + yv * yv) + 1e-6;
+  let u = atan2(yv, xv) + a.p1.x;
+  let ci = cos(a.p0.z);
+  let si = sin(a.p0.z);
+  let cn = cos(a.p0.w);
+  let sn = sin(a.p0.w);
+  let x = rr * (cn * cos(u) - sn * sin(u) * ci);
+  let y = rr * (sn * cos(u) + cn * sin(u) * ci);
+  let z = rr * (sin(u) * si);
+  let dsp = select(ORBIT_SCALE * pow(rr, ORBIT_EXPONENT), rr * AU_IN_EARTH_RADII, U.misc3.w > 0.5) / rr;
+  let wp = vec3f(x, y, z) * dsp;
+  let d = wp - U.origin.xyz;
+  let zf = dot(d, U.fwd.xyz);
+  if (zf <= 0.01) { return; }
+  let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
+  if (abs(ndc.x) > 1.35 || abs(ndc.y) > 1.35) { return; }
+  let slot = atomicAdd(&IND[1], 1u);
+  if (slot < arrayLength(&VIS)) { VIS[slot] = ii; }
 }
 `;

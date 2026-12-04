@@ -14,6 +14,7 @@ let ringParticlePipeline;
 let orbitPipeline;
 let orbitVelocityPipeline;
 let beltPipeline;
+let beltCullPipeline;
 let beltVelocityPipeline;
 let markerPipeline;
 
@@ -160,6 +161,10 @@ function initBeltPipelines() {
   });
   beltVelocityPipeline = createFullscreenPipeline(createShaderModule(W_BELT_VELOCITY), {
     layout: beltPipelineLayout, topology: 'triangle-strip', ms: 0,
+  });
+  beltCullPipeline = device.createComputePipeline({
+    layout: beltCullPipelineLayout,
+    compute: { module: createShaderModule(W_BELT_CULL), entryPoint: 'main' },
   });
 }
 

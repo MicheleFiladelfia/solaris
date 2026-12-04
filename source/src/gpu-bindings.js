@@ -31,6 +31,10 @@ let beltPipelineLayout;
 let beltBindGroup;
 let kuiperBindGroup;
 let markerBindGroup;
+let beltCullBindGroupLayout;
+let beltCullPipelineLayout;
+let beltCullBindGroup;
+let kuiperCullBindGroup;
 
 let taaBindGroupLayout;
 let taaPipelineLayout;
@@ -182,6 +186,7 @@ function initBeltBindings() {
     entries: [
       { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
       { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
     ],
   });
   beltPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [beltBindGroupLayout] });
@@ -190,6 +195,7 @@ function initBeltBindings() {
     entries: [
       { binding: 0, resource: { buffer: uniformBuffer } },
       { binding: 1, resource: { buffer: beltBuffer } },
+      { binding: 2, resource: { buffer: beltVisibleBuffer } },
     ],
   });
   kuiperBindGroup = device.createBindGroup({
@@ -197,6 +203,7 @@ function initBeltBindings() {
     entries: [
       { binding: 0, resource: { buffer: uniformBuffer } },
       { binding: 1, resource: { buffer: kuiperBuffer } },
+      { binding: 2, resource: { buffer: kuiperVisibleBuffer } },
     ],
   });
   markerBindGroup = device.createBindGroup({
@@ -204,6 +211,35 @@ function initBeltBindings() {
     entries: [
       { binding: 0, resource: { buffer: uniformBuffer } },
       { binding: 1, resource: { buffer: markerBuffer } },
+      { binding: 2, resource: { buffer: beltVisibleBuffer } },
+    ],
+  });
+
+  beltCullBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: SHADER_STAGE.COMPUTE, buffer: {} },
+      { binding: 1, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
+      { binding: 3, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
+    ],
+  });
+  beltCullPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [beltCullBindGroupLayout] });
+  beltCullBindGroup = device.createBindGroup({
+    layout: beltCullBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: beltBuffer } },
+      { binding: 2, resource: { buffer: beltVisibleBuffer } },
+      { binding: 3, resource: { buffer: beltIndirectBuffer } },
+    ],
+  });
+  kuiperCullBindGroup = device.createBindGroup({
+    layout: beltCullBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: kuiperBuffer } },
+      { binding: 2, resource: { buffer: kuiperVisibleBuffer } },
+      { binding: 3, resource: { buffer: kuiperIndirectBuffer } },
     ],
   });
 }

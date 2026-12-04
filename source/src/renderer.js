@@ -110,9 +110,9 @@ function encodeBeltsAndMarkers(pass) {
   if (!isDebugPassEnabled('nobelt')) {
     pass.setPipeline(beltPipeline);
     pass.setBindGroup(0, beltBindGroup);
-    pass.draw(4, max(0, round((BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT) * perfDetail)), 0, 0);
+    pass.drawIndirect(beltIndirectBuffer, 0);
     pass.setBindGroup(0, kuiperBindGroup);
-    pass.draw(4, max(0, round(KUIPER_INSTANCE_COUNT * perfDetail)), 0, 0);
+    pass.drawIndirect(kuiperIndirectBuffer, 0);
   }
 
   if (drawCounts.marker && !isDebugPassEnabled('nomarker')) {
@@ -130,6 +130,20 @@ function encodeGlow(pass) {
   pass.draw(4, drawCounts.glow, 0, drawCounts.opaque);
 }
 
+/** GPU frustum culling for belt/Kuiper instances into indirect draw buffers. */
+function encodeBeltCull(encoder) {
+  if (!beltCullPipeline || isDebugPassEnabled('nobelt')) return;
+  gpuQueue.writeBuffer(beltIndirectBuffer, 4, beltIndirectValues.subarray(1, 2));
+  gpuQueue.writeBuffer(kuiperIndirectBuffer, 4, kuiperIndirectValues.subarray(1, 2));
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(beltCullPipeline);
+  pass.setBindGroup(0, beltCullBindGroup);
+  pass.dispatchWorkgroups(Math.ceil((BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT) / 64));
+  pass.setBindGroup(0, kuiperCullBindGroup);
+  pass.dispatchWorkgroups(Math.ceil(KUIPER_INSTANCE_COUNT / 64));
+  pass.end();
+}
+
 /** Body-motion vectors for TAA, drawn before the scene pass. */
 function encodeVelocityPass(encoder) {
   if ((!taaMode && !photoMode) || !velocityPass || !velocityBindGroup) return;
@@ -140,9 +154,9 @@ function encodeVelocityPass(encoder) {
   if (beltVelocityPipeline && !isDebugPassEnabled('nobelt')) {
     pass.setPipeline(beltVelocityPipeline);
     pass.setBindGroup(0, beltBindGroup);
-    pass.draw(4, max(0, round((BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT) * perfDetail)), 0, 0);
+    pass.drawIndirect(beltIndirectBuffer, 0);
     pass.setBindGroup(0, kuiperBindGroup);
-    pass.draw(4, max(0, round(KUIPER_INSTANCE_COUNT * perfDetail)), 0, 0);
+    pass.drawIndirect(kuiperIndirectBuffer, 0);
   }
   if (orbitVelocityPipeline && visibleMoonOrbitCount) {
     pass.setPipeline(orbitVelocityPipeline);
@@ -255,6 +269,7 @@ function renderFrame() {
     return;
   }
 
+  encodeBeltCull(encoder);
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
   encodeDepthResolve(encoder);
