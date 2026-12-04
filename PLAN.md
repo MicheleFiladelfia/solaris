@@ -1408,4 +1408,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 4. Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
 5. Ring doubling/adding completo al posto dell'integrale radiale e calibrazione radiometrica per l'equinozio.
 
-Il commit corrente è `a7a0944`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `4913eb0`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
