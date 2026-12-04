@@ -287,6 +287,11 @@ function updateFrameUniforms() {
   uniforms[41] = camY;
   uniforms[42] = camZ;
   uniforms[43] = (isDebugPassEnabled('noshadow') ? 1 : 0) + (isDebugPassEnabled('nocloud') ? 2 : 0) + (isDebugPassEnabled('noringox') ? 4 : 0) + (photoMode ? 8 : 0);
+  const focusBody = BODY[focus];
+  uniforms[64] = hypot(camera.x - focusBody.pos[0], camera.y - focusBody.pos[1], camera.z - focusBody.pos[2]);
+  uniforms[65] = 0.02;
+  uniforms[66] = ((photoMode || dofMode) && AA > 1) ? 1 : 0;
+  uniforms[67] = 0;
 
   updateTaaUniforms(uniforms);
 

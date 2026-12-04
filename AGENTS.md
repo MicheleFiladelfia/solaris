@@ -162,7 +162,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 - I nomi degli entry point sono quasi sempre `vs`/`fs`.
 - Il quad fullscreen è un triangolo con UV fuori schermo (`W_QUAD`).
 
-### 5.2 Uniform `Uni` (64 float)
+### 5.2 Uniform `Uni` (68 float)
 
 | Slot | Contenuto |
 |---|---|
@@ -198,6 +198,8 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `prevFwd` | forward camera del frame precedente + tanHalfFov |
 | `prevRgt` | right camera del frame precedente + tanX |
 | `prevUp` | up camera del frame precedente + valid flag |
+| `prevCam` | camera assoluta del frame precedente |
+| `fx` | focus distance, apertura, DOF enable, riservato |
 
 Se aggiungi un uniform, aggiorna `uniformFloats` in `gpu-buffers.js`, `updateFrameUniforms()` e il commento in `Uni`.
 
@@ -481,14 +483,14 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
-- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K photo/motion blur, label canvas dinamica.
+- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K photo/motion blur/DOF, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
 - Test: 37 verdi; matrice 52 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default il p95 scende a 14,5 ms a 906×510 interno. Il target p95 è raggiunto a risoluzione interna ridotta, non nativa; il max resta ~23 ms.
+- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default il p95 scende a ~14,5 ms a 906×510 interno nella migliore misura assestata, ma la varianza headless può salire a ~25 ms. Il target p95 è raggiunto a risoluzione interna ridotta, non nativa.
 - Calibrazione/varianza Monte Carlo ring.
 
 ### P2/P3

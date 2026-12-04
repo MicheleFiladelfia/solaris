@@ -18,6 +18,8 @@ let bloomTextures = [];
 let taaReadTexture = null;
 let taaWriteTexture = null;
 let velocityTexture = null;
+let depthResolveTexture = null;
+let depthResolveBindGroup = null;
 
 let scenePass;
 let taaPass = null;
@@ -57,7 +59,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   canvas.height = renderHeight;
   gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
 
-  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, ...bloomTextures];
+  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, ...bloomTextures];
 
   msaaTexture = AA > 1
     ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
@@ -70,6 +72,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   // write target is copied into the read target after the resolve, so the
   // post/bloom bind groups always sample a stable view.
   velocityTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
+  depthResolveTexture = createRenderTexture(renderWidth, renderHeight, 'r32float', TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING);
   if (taaMode) {
     const taaUsage = TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING
       | TEXTURE_USAGE.COPY_SRC | TEXTURE_USAGE.COPY_DST;
@@ -206,6 +209,19 @@ function buildBloomDescriptors() {
   }
 }
 
+/** Compute bind group for the MSAA depth resolve used by photo DOF. */
+function buildDepthResolveDescriptor() {
+  depthResolveBindGroup = AA > 1 && depthResolvePipeline
+    ? device.createBindGroup({
+      layout: depthResolvePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthTexture.createView() },
+        { binding: 1, resource: depthResolveTexture.createView() },
+      ],
+    })
+    : null;
+}
+
 /** Final composite bind group. */
 function buildPostDescriptor() {
   postBindGroup = device.createBindGroup({
@@ -216,6 +232,7 @@ function buildPostDescriptor() {
       { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
       { binding: 3, resource: bloomTextures[0].createView() },
       { binding: 4, resource: velocityTexture.createView() },
+      { binding: 5, resource: depthResolveTexture.createView() },
     ],
   });
 }
@@ -227,6 +244,7 @@ function buildPassDescriptors() {
   buildVelocityDescriptor();
   buildPrefilterDescriptor();
   buildBloomDescriptors();
+  buildDepthResolveDescriptor();
   buildPostDescriptor();
 }
 

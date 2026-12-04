@@ -29,6 +29,7 @@ let prefilterPipeline;
 let downsamplePipeline;
 let upsamplePipeline;
 let postPipeline;
+let depthResolvePipeline;
 let taaPipeline;
 let velocityPipeline;
 let copyPipeline;
@@ -142,6 +143,10 @@ function initPostPipelines() {
   upsamplePipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsUp', blend: ADDITIVE_BLEND });
   postPipeline = createFullscreenPipeline(createShaderModule(W_POST), { fmt: canvasFormat });
   taaPipeline = createFullscreenPipeline(createShaderModule(W_TAA), { layout: taaPipelineLayout });
+  depthResolvePipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_DEPTH_RESOLVE), entryPoint: 'main' },
+  });
   copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
 }
 

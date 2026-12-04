@@ -53,6 +53,7 @@ const adaptiveMode = queryParams.has('adaptive') || (qualityLevel === 0 && !head
 // have to be recreated. `?detail=0.7` pins it for benchmarks.
 const detailParam = parseFloat(queryParams.get('detail') || '');
 const detailAdaptive = !Number.isFinite(detailParam);
+const dofMode = queryParams.has('dof');
 let perfDetail = detailAdaptive ? 1 : Math.max(0.5, Math.min(1, detailParam));
 
 // Derived feature budgets. Every GPU allocation reads these instead of

@@ -152,6 +152,16 @@ function encodeVelocityPass(encoder) {
   pass.end();
 }
 
+/** Resolve MSAA depth to r32float for photo-mode depth of field. */
+function encodeDepthResolve(encoder) {
+  if ((!photoMode && !dofMode) || !depthResolveBindGroup) return;
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(depthResolvePipeline);
+  pass.setBindGroup(0, depthResolveBindGroup);
+  pass.dispatchWorkgroups(Math.ceil(renderWidth / 8), Math.ceil(renderHeight / 8));
+  pass.end();
+}
+
 /** Main scene pass, in explicit back-to-front draw order. */
 function encodeScenePass(encoder) {
   const pass = encoder.beginRenderPass(scenePass);
@@ -247,6 +257,7 @@ function renderFrame() {
 
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
+  encodeDepthResolve(encoder);
 
   if (taaMode) encodeTaaResolve(encoder);
 

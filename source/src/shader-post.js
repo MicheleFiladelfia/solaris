@@ -154,6 +154,7 @@ const W_POST = W_LIB + W_QUAD + /*wgsl*/`
 @group(0) @binding(2) var tSrc: texture_2d<f32>;
 @group(0) @binding(3) var tBloom: texture_2d<f32>;
 @group(0) @binding(4) var tVelocity: texture_2d<f32>;
+@group(0) @binding(5) var tDepthResolve: texture_2d<f32>;
 fn aces(x: vec3f) -> vec3f {
   let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
@@ -200,6 +201,24 @@ fn fxaa(uv: vec2f) -> vec3f {
       sceneCol = blur / 5.0;
     }
   }
+  // Photo-mode depth of field: circle of confusion from the resolved depth,
+  // focused on the currently selected world.
+  if (U.fx.z > 0.5) {
+    let depth = textureLoad(tDepthResolve, vec2i(in.p.xy), 0).r;
+    if (depth > 0.00001 && depth < 0.9999) {
+      let z = U.upv.w / max(depth, 1e-5);
+      let coc = clamp(abs(z - U.fx.x) / max(U.fx.x, 1e-3) * U.fx.y * U.scr.y, 0.0, 8.0);
+      if (coc > 0.35) {
+        let r = vec2f(coc * U.scr.z, coc * U.scr.w);
+        var dof = sceneCol * 2.0;
+        dof += textureSampleLevel(tSrc, sSrc, clamp(uv + vec2f(r.x, 0.0), vec2f(0.0), vec2f(1.0)), 0.0).rgb;
+        dof += textureSampleLevel(tSrc, sSrc, clamp(uv - vec2f(r.x, 0.0), vec2f(0.0), vec2f(1.0)), 0.0).rgb;
+        dof += textureSampleLevel(tSrc, sSrc, clamp(uv + vec2f(0.0, r.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb;
+        dof += textureSampleLevel(tSrc, sSrc, clamp(uv - vec2f(0.0, r.y), vec2f(0.0), vec2f(1.0)), 0.0).rgb;
+        sceneCol = dof / 6.0;
+      }
+    }
+  }
   var col = sceneCol;
   let bl = textureSampleLevel(tBloom, sSrc, uv, 0.0).rgb;
   col += bl * 0.050;
@@ -222,5 +241,24 @@ fn fxaa(uv: vec2f) -> vec3f {
   col *= 1.0 - 0.34 * pow(v, 2.3);
   col += (hash(uv * U.scr.xy + U.cam.w) - 0.5) / 255.0;
   return vec4f(col, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// Compute depth resolve for photo-mode depth of field. MSAA depth cannot be
+// sampled by the single-sample composite, so resolve it to r32float first.
+// ---------------------------------------------------------------------------
+const W_DEPTH_RESOLVE = /*wgsl*/`
+@group(0) @binding(0) var tDepth: texture_depth_multisampled_2d;
+@group(0) @binding(1) var tOut: texture_storage_2d<r32float, write>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tOut);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  var depth = 0.0;
+  for (var i = 0u; i < ${AA}u; i++) {
+    depth += textureLoad(tDepth, vec2i(id.xy), i);
+  }
+  textureStore(tOut, vec2i(id.xy), vec4f(depth / f32(${AA}), 0.0, 0.0, 0.0));
 }
 `;

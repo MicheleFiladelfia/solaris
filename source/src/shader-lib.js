@@ -60,6 +60,7 @@ struct Uni {
   prevRgt: vec4f, // previous-frame camera right xyz, tanX
   prevUp: vec4f, // previous-frame camera up xyz, valid flag
   prevCam: vec4f, // previous-frame absolute camera position xyz, reserved
+  fx: vec4f, // focus distance (world units), aperture, DOF enable, reserved
 };
 
 fn vnoise(p: vec3f) -> f32 {
