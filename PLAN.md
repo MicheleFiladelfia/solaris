@@ -1405,4 +1405,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 4. Accessibilità completa e audio feedback.
 5. Ring self-shadowing e multiple scattering fisico completo.
 
-Il commit corrente è `5ba1ecb`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `0207c05`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
