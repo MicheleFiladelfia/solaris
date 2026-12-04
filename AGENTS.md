@@ -377,7 +377,7 @@ Checklist:
 - `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=8`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
 - `ringGroups` creati una volta per pianeta con anelli; `initRingParticleGroups`.
 - `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler), la **doubling/adding LUT** R/T (binding 9 texture, 10 sampler) e la **radial-vertical adding LUT** per il ring-on-ring (binding 11 texture, 12 sampler): sono generate da `buildSaturnRingLut()`, `buildRingDoublingLut()` e `buildRingShadowLut()` e non sono file. Non sostituirle con texture esterne.
-- `bakeSkyCubemap()` al boot; `skyTexture` cubemap 6 facce; mip manuali.
+- `bakeSkyCubemap()` al boot: facce in compute su `skyTexture` (storage rgba16float, 6 facce) e mip chain compute con un dispatch per livello.
 - `gpuQueue.writeBuffer` per frame; evita allocazioni per frame.
 
 ---
@@ -385,7 +385,7 @@ Checklist:
 ## 11. Performance e qualità
 
 - Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low (1× + FXAA); `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
-- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: p95 15,6–17,2 ms a 800–834×470 interno, max 20–27 ms secondo il run headless.
+- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: p95 15,6–24,3 ms a 800–834×470 interno, max 20–30 ms secondo il run headless; il target 16,7 ms non è stabile.
 - TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection depth-aware di rotazione e traslazione, **velocity pass** con traslazione/rotazione per-pixel dei corpi, particelle belt/Kuiper e orbite lunari, clamp del vicinato e riduzione del peso sui bordi di profondità. La storia viene invalidata su cambio FOV, resize, focus, teleport e salti di tempo >0,05 d; un normale passo di simulazione la conserva. TAA forza AA 4×.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
@@ -488,15 +488,15 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
-- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con occlusion culling dei ring, label canvas dinamica.
+- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con occlusion culling dei ring, compute sky bake/mip, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 40 verdi; matrice 52 pose headless senza errori.
+- Test: 41 verdi; matrice 52 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default (floor 36e4) il p95 scende a ~15,6–17,2 ms a 800–834×470 interno (p50 3–6 ms, max 20–27 ms secondo il run). Il target p95 è raggiunto a risoluzione interna ridotta, non nativa.
-- Calibrazione MC/doubling corretta e testata; il bake cielo è già GPU (pipeline frammento); resta la conversione a compute, non necessaria al boot.
+- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default (floor 36e4) il p95 scende a ~15,6–24,3 ms a 800–834×470 interno (p50 3–6 ms, max 20–30 ms secondo il run); il target 16,7 ms non è stabile in headless. Il target p95 è raggiunto a risoluzione interna ridotta, non nativa.
+- Calibrazione MC/doubling corretta e testata; sky bake e mip chain sono compute (storage rgba16float, un dispatch per livello). Resta l'occlusion culling gerarchico generale.
 - C4: ACES/AgX/PBR Neutral selezionabili (`?tone=`, tasto J). C5: displacement solo bump, niente texture array/data pack per vincolo.
 
 ### P2/P3

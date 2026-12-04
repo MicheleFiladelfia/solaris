@@ -7,13 +7,9 @@
 // sky: baked once into a cubemap. Stars are gathered per texel from a hash
 // grid, so they are crisp at any resolution and never clipped at face seams.
 // ---------------------------------------------------------------------------
-const W_SKYBAKE = W_LIB + /*wgsl*/`
+const W_SKY_COMMON = W_LIB + /*wgsl*/`
 struct SKY { g0: vec4f, g1: vec4f, g2: vec4f, face: f32, res: f32, q: f32 };
 @group(0) @binding(0) var<uniform> sk: SKY;
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  var p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
-  return vec4f(p[i], 0.0, 1.0);
-}
 fn faceDir(uv: vec2f, face: u32) -> vec3f {
   if (face == 0u) { return normalize(vec3f(1.0, -uv.y, -uv.x)); }
   if (face == 1u) { return normalize(vec3f(-1.0, -uv.y, uv.x)); }
@@ -66,12 +62,6 @@ fn galaxy(dir: vec3f) -> vec3f {
     + vec3f(0.95, 0.45, 0.72) * m42 * 0.0065
     + vec3f(0.58, 0.78, 1.0) * m45 * 0.0050
     + vec3f(1.0, 0.34, 0.42) * hii * 0.0045;
-}
-@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let uv = vec2f(pos.x / sk.res * 2.0 - 1.0, pos.y / sk.res * 2.0 - 1.0);
-  let face = u32(sk.face);
-  let dir = faceDir(uv, face);
-  return vec4f(galaxy(dir), 1.0);
 }
 `;
 
@@ -127,5 +117,44 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   let sp = (exp(-abs(in.uv.x) * 9.0 - abs(in.uv.y) * 1.8) + exp(-abs(in.uv.y) * 9.0 - abs(in.uv.x) * 1.8)) * in.spikes * 0.035;
   let a = (core + halo * 0.5 + sp) * win;
   return vec4f(in.col * a * U.misc2.y, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// C8 compute bake: reuse the galaxy()/faceDir() half of the fragment shader and
+// write each face directly into an rgba16float storage texture. No render pass
+// and no fullscreen quad are involved in the sky bake anymore.
+// ---------------------------------------------------------------------------
+const W_SKYBAKE_COMPUTE = W_SKY_COMMON + /*wgsl*/`
+@group(0) @binding(1) var tSkyOut: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let res = u32(sk.res);
+  if (id.x >= res || id.y >= res) { return; }
+  let uv = vec2f((f32(id.x) + 0.5) / sk.res * 2.0 - 1.0,
+                 (f32(id.y) + 0.5) / sk.res * 2.0 - 1.0);
+  textureStore(tSkyOut, vec2i(id.xy), vec4f(galaxy(faceDir(uv, u32(sk.face))), 1.0));
+}
+`;
+
+// ---------------------------------------------------------------------------
+// C8 compute mip chain for the galaxy cubemap. Each face/mip is a 2D view, so
+// a plain 2x2 box filter writes straight into rgba16float storage textures.
+// One dispatch per level keeps the write→read dependency explicit.
+// ---------------------------------------------------------------------------
+const W_SKY_MIP_COMPUTE = /*wgsl*/`
+@group(0) @binding(0) var tSrc: texture_2d<f32>;
+@group(0) @binding(1) var tDst: texture_storage_2d<rgba16float, write>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dstSize = textureDimensions(tDst);
+  if (id.x >= dstSize.x || id.y >= dstSize.y) { return; }
+  let s = vec2i(id.xy * 2u);
+  let a = textureLoad(tSrc, s, 0).rgb;
+  let b = textureLoad(tSrc, s + vec2i(1, 0), 0).rgb;
+  let c = textureLoad(tSrc, s + vec2i(0, 1), 0).rgb;
+  let d = textureLoad(tSrc, s + vec2i(1, 1), 0).rgb;
+  textureStore(tDst, vec2i(id.xy), vec4f((a + b + c + d) * 0.25, 1.0));
 }
 `;

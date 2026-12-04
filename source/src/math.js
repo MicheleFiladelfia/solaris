@@ -158,3 +158,14 @@ function toneMapperIndex(name) {
   if (key === 'pbr' || key === 'pbrneutral' || key === 'neutral') return 2;
   return 0;
 }
+
+
+/** Number of mip levels for a power-of-two texture whose base edge is `base`. */
+function mipChainLevels(base) {
+  return 1 + Math.floor(Math.log2(max(base, 1)));
+}
+
+/** Edge length of mip `level` for a square power-of-two texture. */
+function mipChainSize(base, level) {
+  return Math.max(1, base >> level);
+}

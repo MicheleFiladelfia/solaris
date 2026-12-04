@@ -34,6 +34,33 @@ function generateMipChain(encoder, texture, baseLayer, mipCount, pipeline, sampl
   }
 }
 
+/** Compute box-downsample the sky mips, one dispatch per face and level. */
+function generateSkyMipChain(encoder, texture, baseLayer, mipCount) {
+  for (let level = 1; level < mipCount; level++) {
+    const sourceView = texture.createView({
+      dimension: '2d', baseArrayLayer: baseLayer, arrayLayerCount: 1,
+      baseMipLevel: level - 1, mipLevelCount: 1,
+    });
+    const targetView = texture.createView({
+      dimension: '2d', baseArrayLayer: baseLayer, arrayLayerCount: 1,
+      baseMipLevel: level, mipLevelCount: 1,
+    });
+    const bindGroup = device.createBindGroup({
+      layout: skyMipComputePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: sourceView },
+        { binding: 1, resource: targetView },
+      ],
+    });
+    const size = mipChainSize(SKY, level);
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(skyMipComputePipeline);
+    pass.setBindGroup(0, bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
+    pass.end();
+  }
+}
+
 /** Bake all six faces of the Milky Way cubemap, then their mips. */
 function bakeSkyCubemap() {
   const encoder = device.createCommandEncoder();
@@ -54,22 +81,25 @@ function bakeSkyCubemap() {
     });
     gpuQueue.writeBuffer(faceUniformBuffer, 0, uniforms);
 
-    const bindGroup = device.createBindGroup({
-      layout: skyBakePipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: faceUniformBuffer } }],
-    });
     const faceView = skyTexture.createView({
       dimension: '2d', baseArrayLayer: face, arrayLayerCount: 1,
       baseMipLevel: 0, mipLevelCount: 1,
     });
+    const bindGroup = device.createBindGroup({
+      layout: skyBakeComputePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: faceUniformBuffer } },
+        { binding: 1, resource: faceView },
+      ],
+    });
 
-    const pass = encoder.beginRenderPass({ colorAttachments: [clearAttachment(faceView)] });
-    pass.setPipeline(skyBakePipeline);
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(skyBakeComputePipeline);
     pass.setBindGroup(0, bindGroup);
-    pass.draw(3);
+    pass.dispatchWorkgroups(Math.ceil(SKY / 8), Math.ceil(SKY / 8));
     pass.end();
 
-    generateMipChain(encoder, skyTexture, face, skyMipLevels, mipPipeline, mipSampler);
+    generateSkyMipChain(encoder, skyTexture, face, skyMipLevels);
   }
 
   generateMipChain(encoder, landTexture, 0, 12, landMipPipeline, landMipSampler);

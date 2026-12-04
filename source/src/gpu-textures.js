@@ -112,12 +112,12 @@ function initGpuTextures() {
 
   // Galaxy cubemap: filled by bakeSkyCubemap() after the pipelines exist.
   skyMatrix = galacticMatrix();
-  skyMipLevels = 1 + floor(log2(SKY));
+  skyMipLevels = mipChainLevels(SKY);
   skyTexture = device.createTexture({
     size: [SKY, SKY, 6],
     format: HDR_FORMAT,
     mipLevelCount: skyMipLevels,
-    usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.RENDER_ATTACHMENT,
+    usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.STORAGE_BINDING,
   });
   skyTextureView = skyTexture.createView({ dimension: 'cube' });
 

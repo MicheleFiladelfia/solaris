@@ -19,8 +19,9 @@ let beltCullPipeline;
 let beltVelocityPipeline;
 let markerPipeline;
 
-let skyBakePipeline;
+let skyBakeComputePipeline;
 let mipPipeline;
+let skyMipComputePipeline;
 let landMipPipeline;
 let mipSampler;
 let landMipSampler;
@@ -155,7 +156,14 @@ function initSkyAndMipPipelines() {
     magFilter: 'linear', minFilter: 'linear',
     addressModeU: 'repeat', addressModeV: 'clamp-to-edge',
   });
-  skyBakePipeline = createFullscreenPipeline(createShaderModule(W_SKYBAKE));
+  skyBakeComputePipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_SKYBAKE_COMPUTE), entryPoint: 'main' },
+  });
+  skyMipComputePipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_SKY_MIP_COMPUTE), entryPoint: 'main' },
+  });
   mipPipeline = createFullscreenPipeline(mipShader);
   landMipPipeline = createFullscreenPipeline(mipShader, { fmt: 'rgba8unorm' });
 }

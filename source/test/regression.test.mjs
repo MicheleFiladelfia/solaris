@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -496,6 +496,22 @@ test('Monte Carlo ring LUT converges as samples increase', () => {
   }
   assert.ok(sum / count < 0.12, `mean convergence ${sum / count}`);
   assert.ok(max < 0.5, `max convergence ${max}`);
+});
+
+test('sky compute mip chain has the expected power-of-two dimensions', () => {
+  // The compute bake writes one level per dispatch. A wrong level count or a
+  // non-halving edge would bind a 2x2 source to a 1x1 target incorrectly.
+  for (const base of [512, 1024]) {
+    const levels = m.mipChainLevels(base);
+    assert.equal(levels, 1 + Math.log2(base));
+    assert.equal(m.mipChainSize(base, 0), base);
+    for (let level = 0; level < levels; level++) {
+      const size = m.mipChainSize(base, level);
+      assert.ok(Number.isInteger(size) && size >= 1, `size ${size} at ${level}`);
+      if (level > 0) assert.equal(size, Math.max(1, m.mipChainSize(base, level - 1) >> 1));
+    }
+    assert.equal(m.mipChainSize(base, levels - 1), 1);
+  }
 });
 
 test('tone-mapper query resolves to ACES by default and AgX/PBR aliases', () => {
