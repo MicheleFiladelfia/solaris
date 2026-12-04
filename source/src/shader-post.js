@@ -159,6 +159,53 @@ fn aces(x: vec3f) -> vec3f {
   let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
 }
+// AgX (minimal iolite/Troy Sobotka approximation). The inset/outset matrices
+// are the linear-sRGB primaries; the contrast curve is the fitted polynomial.
+fn agxContrast(x: vec3f) -> vec3f {
+  let x2 = x * x;
+  let x4 = x2 * x2;
+  return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+fn agx(x: vec3f) -> vec3f {
+  let inset = mat3x3f(
+    vec3f(0.856627153315983, 0.137318972929847, 0.11189821299995),
+    vec3f(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+    vec3f(0.0482516061458583, 0.101439036467562, 0.811302368396859)
+  );
+  let outset = mat3x3f(
+    vec3f(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+    vec3f(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+    vec3f(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405)
+  );
+  var v = inset * max(x, vec3f(0.0));
+  v = max(v, vec3f(1e-10));
+  v = log2(v);
+  v = clamp((v + vec3f(12.47393)) / 16.5, vec3f(0.0), vec3f(1.0));
+  v = agxContrast(v);
+  v = outset * v;
+  return pow(max(v, vec3f(0.0)), vec3f(2.2));
+}
+// Khronos PBR Neutral: hue-preserving highlight compression for PBR assets.
+fn pbrNeutral(x: vec3f) -> vec3f {
+  let startCompression = 0.76;
+  let desaturation = 0.15;
+  let minc = min(x.r, min(x.g, x.b));
+  let offset = select(0.04, minc - 6.25 * minc * minc, minc < 0.08);
+  var c = x - vec3f(offset);
+  let peak = max(c.r, max(c.g, c.b));
+  if (peak < startCompression) { return c; }
+  let d = 1.0 - startCompression;
+  let newPeak = 1.0 - d * d / (peak + d - startCompression);
+  c *= newPeak / max(peak, 1e-6);
+  let g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return mix(c, vec3f(newPeak), g);
+}
+fn tonemap(x: vec3f) -> vec3f {
+  let id = u32(max(U.tone.x, 0.0) + 0.5);
+  if (id == 1u) { return agx(x); }
+  if (id == 2u) { return pbrNeutral(x); }
+  return aces(x);
+}
 fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 fn fxaa(uv: vec2f) -> vec3f {
@@ -248,7 +295,7 @@ fn fxaa(uv: vec2f) -> vec3f {
     col += vec3f(0.55, 0.72, 1.0) * exp(-gd * 26.0) * (0.006 * sv);
   }
   col *= U.misc2.z;
-  col = aces(col);
+  col = tonemap(col);
   let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
   col = mix(vec3f(luma), col, 1.08);
   col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));

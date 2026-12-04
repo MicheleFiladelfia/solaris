@@ -127,6 +127,10 @@ function handleCommandKey(event) {
         showToast(`${T('filter')} · ${T(['filterNone', 'filterMono', 'filterWarm', 'filterCool'][photoFilter])}`);
       }
       break;
+    case 'KeyJ':
+      toneMapper = (toneMapper + 1) % 3;
+      showToast(`${T('toneMapping')} · ${T(['toneAces', 'toneAgx', 'tonePbr'][toneMapper])}`);
+      break;
     case 'KeyM': toggleMute(); break;
     case 'KeyG':
       followFocus = !followFocus;

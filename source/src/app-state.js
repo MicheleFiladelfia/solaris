@@ -40,6 +40,7 @@ let minimapVisible = !headlessMode;
 let infoVisible = false;
 let photoMode = false;
 let photoFilter = 0; // 0 none, 1 mono, 2 warm, 3 cool
+let toneMapper = toneMapperIndex(queryParams.get('tone')); // 0 ACES, 1 AgX, 2 PBR Neutral
 let activePopover = null;   // 'pick' | 'evp' | null
 
 // ---------------------------------------------------------------------------

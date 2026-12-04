@@ -1905,6 +1905,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let M = q.y + nn * U.misc.x;
   let local = vec3f(r * cos(M), r * sin(M), q.z) * b.e.x;
   let wp = b.c.xyz + b2w(b, local);
+  // Body records are camera-relative in the scene pass, so wp is already the
+  // camera-to-particle vector. Cull boulders hidden by the planet's globe:
+  // nothing behind the body and inside its projected silhouette can be seen.
+  let toBody = b.c.xyz;
+  let bodyLen = length(toBody);
+  if (bodyLen > 1e-4) {
+    let along = dot(wp, toBody / bodyLen);
+    let perp = sqrt(max(dot(wp, wp) - along * along, 0.0));
+    let rBody = max(b.e.x, max(b.e.y, b.e.z)) * 1.01;
+    if (along > bodyLen && perp < rBody) { return; }
+  }
   let d = wp - U.cam.xyz;
   let zf = dot(d, U.fwd.xyz);
   if (zf <= 0.01) { return; }

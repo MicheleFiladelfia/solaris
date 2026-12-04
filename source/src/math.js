@@ -145,3 +145,16 @@ const earthRotationAngle = (days) => (280.46061837 + 360.98564736629 * days) * D
 function histogramEV(meanLum) {
   return clamp(Math.log2(0.10 / max(meanLum, 1e-5)), -2.5, 2.5);
 }
+
+
+/**
+ * Display transform selector. 0 ACES (default), 1 AgX, 2 Khronos PBR Neutral.
+ * Kept as a plain function so quality.js can resolve the query parameter
+ * before the rest of the math module is initialised.
+ */
+function toneMapperIndex(name) {
+  const key = String(name || '').toLowerCase();
+  if (key === 'agx') return 1;
+  if (key === 'pbr' || key === 'pbrneutral' || key === 'neutral') return 2;
+  return 0;
+}
