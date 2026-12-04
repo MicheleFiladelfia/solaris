@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, AU_KM, stateToElements, elementsPosition, l2ProbePosition };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -358,6 +358,49 @@ test('Uranian, Neptunian and Charon mean elements match JPL J2000 vectors', () =
     const dz = offset[2] * 6371 - reference[2];
     const error = Math.sqrt(dx * dx + dy * dy + dz * dz);
     assert.ok(error < tolerance, `${id} J2000 error ${error.toFixed(0)} km`);
+  }
+});
+
+test('spacecraft state vectors match JPL and propagate realistically', () => {
+  const epoch = 9834; // 2026-12-04 12:00 TDB
+  for (const probe of m.PROBES) {
+    assert.equal(probe.epoch, epoch, `${probe.id} epoch`);
+    assert.ok(probe.state || (probe.l2Offset && probe.l2Distance), `${probe.id} state`);
+  }
+  const leo = [
+    ['iss', [3894.259689500647, 1036.819861568468, -5481.998075737918]],
+    ['hubble', [2239.630881262118, -6463.631301687379, -283.3648754541327]],
+  ];
+  for (const [id, ref1] of leo) {
+    const probe = m.PROBES.find((item) => item.id === id);
+    const elements = m.stateToElements(probe.state.slice(0, 3), probe.state.slice(3), probe.mu);
+    const at0 = m.elementsPosition(elements, 0);
+    const err0 = Math.hypot(at0[0] - probe.state[0], at0[1] - probe.state[1], at0[2] - probe.state[2]);
+    assert.ok(err0 < 0.01, `${id} epoch error ${err0}`);
+    const at1 = m.elementsPosition(elements, 1);
+    const err1 = Math.hypot(at1[0] - ref1[0], at1[1] - ref1[1], at1[2] - ref1[2]);
+    assert.ok(err1 < 2000, `${id} +1 d drift ${err1.toFixed(0)} km`);
+  }
+  // JWST: Earth's JPL vector plus the stored rotating-frame offset must
+  // reconstruct the JPL JWST state at the epoch.
+  const earth = [4.564636182463127e7, 1.402099652560472e8, -8.658159934692085e3];
+  const jwstProbe = m.PROBES.find((item) => item.id === 'jwst');
+  const jwst = m.l2ProbePosition(earth, jwstProbe.l2Offset, jwstProbe.l2Distance);
+  const jwstRef = [4.592742257834428e7, 1.418494778925621e8, -3.552134172650948e5];
+  const jwstErr = Math.hypot(jwst[0] - jwstRef[0], jwst[1] - jwstRef[1], jwst[2] - jwstRef[2]);
+  assert.ok(jwstErr < 500, `JWST L2 error ${jwstErr.toFixed(0)} km`);
+  // Voyager linear propagation to 2050 must stay within half an AU.
+  const day2050 = 18263;
+  const far = [
+    ['voyager1', [-6314966050.794306, -30421082634.42684, 22001211447.13039]],
+    ['voyager2', [9042895048.090792, -22586763177.13420, -21687853109.68453]],
+  ];
+  for (const [id, ref] of far) {
+    const probe = m.PROBES.find((item) => item.id === id);
+    const dt = (day2050 - probe.epoch) * 86400;
+    const pos = [0, 1, 2].map((i) => probe.state[i] + probe.state[i + 3] * dt);
+    const errAU = Math.hypot(pos[0] - ref[0], pos[1] - ref[1], pos[2] - ref[2]) / m.AU_KM;
+    assert.ok(errAU < 0.5, `${id} 2050 error ${errAU.toFixed(3)} AU`);
   }
 });
 

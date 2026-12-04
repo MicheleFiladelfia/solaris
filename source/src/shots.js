@@ -298,6 +298,19 @@ window.__project = (id) => {
   return { id, point: project(body.pos[0], body.pos[1], body.pos[2]), distance: bodyDistances[BODY.indexOf(body)] };
 };
 
+window.__probes = () => JSON.stringify(PROBES.map((probe) => {
+  const body = BODY.find((item) => item.id === probe.id);
+  const parent = BODY[body.parent];
+  const km = Math.hypot(
+    body.pos[0] - parent.pos[0],
+    body.pos[1] - parent.pos[1],
+    body.pos[2] - parent.pos[2],
+  ) * 6371;
+  return {
+    id: probe.id, mode: probe.mode,
+    parentKm: Math.round(km), rAU: +body.rAU.toFixed(4),
+  };
+}));
 window.__hist = () => (histogramStats ? JSON.stringify(histogramStats) : 'null');
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],

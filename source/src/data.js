@@ -124,12 +124,31 @@ const MOONS = [
 ];
 
 // iconic spacecraft tracked in real time
+// Probe state vectors: JPL Horizons, 2026-12-04 12:00 TDB, ecliptic J2000,
+// km and km/s. LEO probes use an Earth-centred two-body propagation; Voyager
+// uses its heliocentric state with linear interstellar propagation; JWST is
+// anchored to the Sun-Earth L2 point with the local halo offset measured at
+// the same epoch (sunward, transverse, north, km).
 const PROBES = [
-  { id: 'iss', name: 'ISS', parent: 'earth', mode: 'leo', a: 6779, P: 0.0643, inc: 51.6, node: 110, phase: 0.5, meta: ['Spacecraft', '420 t', '—', '21 °C', '92.9 m', 'LEO 408 km'] },
-  { id: 'hubble', name: 'Hubble', parent: 'earth', mode: 'leo', a: 6910, P: 0.0663, inc: 28.5, node: 210, phase: 2.2, meta: ['Spacecraft', '11.1 t', '—', '15 °C', '95.4 m', 'LEO 535 km'] },
-  { id: 'jwst', name: 'JWST', parent: 'earth', mode: 'l2', a: 1500000, meta: ['Spacecraft', '6.2 t', '—', '-233 °C', '—', 'Sun–Earth L2'] },
-  { id: 'voyager1', name: 'Voyager 1', parent: 'sun', mode: 'deep', r0: 76.2, v: 3.57, ra: 258.5, dec: 12.1, meta: ['Spacecraft', '722 kg', '—', '-270 °C', '—', 'Interstellar'] },
-  { id: 'voyager2', name: 'Voyager 2', parent: 'sun', mode: 'deep', r0: 59.5, v: 3.25, ra: 301.2, dec: -58.9, meta: ['Spacecraft', '722 kg', '—', '-270 °C', '—', 'Interstellar'] },
+  { id: 'iss', name: 'ISS', parent: 'earth', mode: 'kepler-earth', epoch: 9834,
+    state: [-3885.614462534179, -1271.223457739532, 5416.498381077567,
+      6.283037006818851, -1.401007317602842, 4.166938410646853], mu: 398600.4418,
+    meta: ['Spacecraft', '420 t', '—', '21 °C', '92.9 m', 'LEO 408 km'] },
+  { id: 'hubble', name: 'Hubble', parent: 'earth', mode: 'kepler-earth', epoch: 9834,
+    state: [-6665.596494847594, 1543.473057434800, -148.0667310402455,
+      -1.703051208388968, -7.410453063201004, -0.7128851302392936], mu: 398600.4418,
+    meta: ['Spacecraft', '11.1 t', '—', '15 °C', '95.4 m', 'LEO 535 km'] },
+  { id: 'jwst', name: 'JWST', parent: 'earth', mode: 'l2', epoch: 9834,
+    l2Distance: 1500000, l2Offset: [146004, 240282, -346459],
+    meta: ['Spacecraft', '6.2 t', '—', '-233 °C', '—', 'Sun–Earth L2'] },
+  { id: 'voyager1', name: 'Voyager 1', parent: 'sun', mode: 'state', epoch: 9834,
+    state: [-4823053130.904042, -20544521780.26886, 14864265754.37829,
+      -2.069205527375360, -13.61140425249139, 9.831322115029032],
+    meta: ['Spacecraft', '722 kg', '—', '-270 °C', '—', 'Interstellar'] },
+  { id: 'voyager2', name: 'Voyager 2', parent: 'sun', mode: 'state', epoch: 9834,
+    state: [5990924493.404827, -15829293096.54811, -13482488041.54243,
+      4.203449748994037, -9.340151587184511, -11.31581507284281],
+    meta: ['Spacecraft', '722 kg', '—', '-270 °C', '—', 'Interstellar'] },
 ];
 
 // atmosphere: thickness in radii, density 0..1 (fog), colour

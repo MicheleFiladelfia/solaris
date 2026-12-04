@@ -137,36 +137,66 @@ function applyPlutoCharonBarycenter(charon) {
   charon.pos[0] -= dx; charon.pos[1] -= dy; charon.pos[2] -= dz;
 }
 
+/**
+ * LEO probes: propagate the JPL osculating state with Earth's two-body field.
+ * J2/nodal precession and drag are not modelled; the epoch state is exact and
+ * the drift is a few hundred km after one day.
+ */
 function positionProbeInLowEarthOrbit(body, probe, parent, days) {
-  const theta = probe.phase + TAU * days / probe.P;
-  const plane = orbitRotationMatrix(parent.pole, probe.inc * DEG, probe.node * DEG, moonMatrix);
-  const radius = probe.a * KM_TO_EARTH_RADII;
-  const x = radius * cos(theta);
-  const y = radius * sin(theta);
-  body.pos[0] = parent.pos[0] + plane[0] * x + plane[1] * y;
-  body.pos[1] = parent.pos[1] + plane[3] * x + plane[4] * y;
-  body.pos[2] = parent.pos[2] + plane[6] * x + plane[7] * y;
+  if (!probe.elements) {
+    probe.elements = stateToElements(probe.state.slice(0, 3), probe.state.slice(3), probe.mu);
+  }
+  const offset = elementsPosition(probe.elements, days - probe.epoch);
+  body.pos[0] = parent.pos[0] + offset[0] * KM_TO_EARTH_RADII;
+  body.pos[1] = parent.pos[1] + offset[1] * KM_TO_EARTH_RADII;
+  body.pos[2] = parent.pos[2] + offset[2] * KM_TO_EARTH_RADII;
   body.rAU = parent.rAU;
   body.flux = parent.flux;
 }
 
+/** Sun-Earth L2 probes: L2 point plus the rotating-frame halo offset. */
 function positionProbeAtLagrangePoint(body, probe, parent) {
   const parentDistance = hypot(parent.pos[0], parent.pos[1], parent.pos[2]) || 1;
-  const offset = probe.a * KM_TO_EARTH_RADII;
-  body.pos[0] = parent.pos[0] + parent.pos[0] / parentDistance * offset;
-  body.pos[1] = parent.pos[1] + parent.pos[1] / parentDistance * offset;
-  body.pos[2] = parent.pos[2] + parent.pos[2] / parentDistance * offset;
-  body.rAU = parent.rAU + 0.01;
-  body.flux = parent.flux;
+  const direction = [
+    parent.pos[0] / parentDistance,
+    parent.pos[1] / parentDistance,
+    parent.pos[2] / parentDistance,
+  ];
+  // Rebuild in a local frame whose first axis is the anti-sun direction.
+  const zx = direction[2];
+  const zh = [-direction[0] * zx, -direction[1] * zx, 1 - direction[2] * zx];
+  const zn = hypot(zh[0], zh[1], zh[2]) || 1;
+  zh[0] /= zn; zh[1] /= zn; zh[2] /= zn;
+  const y = [
+    zh[1] * direction[2] - zh[2] * direction[1],
+    zh[2] * direction[0] - zh[0] * direction[2],
+    zh[0] * direction[1] - zh[1] * direction[0],
+  ];
+  const off = probe.l2Offset;
+  const along = probe.l2Distance + off[0];
+  const kmToR = KM_TO_EARTH_RADII;
+  body.pos[0] = parent.pos[0] + (direction[0] * along + y[0] * off[1] + zh[0] * off[2]) * kmToR;
+  body.pos[1] = parent.pos[1] + (direction[1] * along + y[1] * off[1] + zh[1] * off[2]) * kmToR;
+  body.pos[2] = parent.pos[2] + (direction[2] * along + y[2] * off[1] + zh[2] * off[2]) * kmToR;
+  body.rAU = parent.rAU + probe.l2Distance / AU_KM;
+  body.flux = 1.0 / max(body.rAU * body.rAU, 1e-6);
 }
 
-function positionProbeOnDeepSpaceTrack(body, probe, days) {
-  const distanceAU = max(1, probe.r0 + probe.v * (days / DAYS_PER_YEAR));
-  const direction = iauPoleToEcliptic(probe.ra, probe.dec);
+/**
+ * Interstellar probes: linear propagation of the JPL heliocentric state.
+ * Solar deceleration over 24 years is ~0.3–0.4 AU, below the display scale.
+ */
+function positionProbeOnStateTrack(body, probe, days) {
+  const dt = (days - probe.epoch) * 86400;
+  const x = probe.state[0] + probe.state[3] * dt;
+  const y = probe.state[1] + probe.state[4] * dt;
+  const z = probe.state[2] + probe.state[5] * dt;
+  const distanceAU = hypot(x, y, z) / AU_KM;
   const displayRadius = compressHeliocentricRadius(distanceAU);
-  body.pos[0] = direction[0] * displayRadius;
-  body.pos[1] = direction[1] * displayRadius;
-  body.pos[2] = direction[2] * displayRadius;
+  const inv = displayRadius / max(hypot(x, y, z), 1e-6);
+  body.pos[0] = x * inv;
+  body.pos[1] = y * inv;
+  body.pos[2] = z * inv;
   body.rAU = distanceAU;
   body.flux = 1.0 / max(distanceAU * distanceAU, 1e-6);
 }
@@ -178,9 +208,9 @@ function updateSpacecraft(days) {
 
     const probe = body.probe;
     const parent = BODY[body.parent];
-    if (probe.mode === 'leo') positionProbeInLowEarthOrbit(body, probe, parent, days);
+    if (probe.mode === 'kepler-earth') positionProbeInLowEarthOrbit(body, probe, parent, days);
     else if (probe.mode === 'l2') positionProbeAtLagrangePoint(body, probe, parent);
-    else positionProbeOnDeepSpaceTrack(body, probe, days);
+    else positionProbeOnStateTrack(body, probe, days);
   }
 }
 
