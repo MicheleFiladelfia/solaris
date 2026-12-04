@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -150,6 +150,35 @@ test('Besselian-equivalent predictor matches the 2026 and 2027 NASA eclipses', (
     assert.ok(Math.abs(contacts.duration - reference.duration) < 25, `duration ${contacts.duration}`);
     assert.ok(contacts.first < contacts.second && contacts.second < contacts.third && contacts.third < contacts.fourth,
       'contacts must be ordered');
+  }
+});
+
+test('Besselian path table matches the NASA 2026 and 2027 limits/widths', () => {
+  const cases = [
+    { iso: '2026-08-12T17:47:00Z', refTime: '2026-08-12T17:44:42Z', lat: 65.83, lon: -25.48, width: 294, duration: 138.2 },
+    { iso: '2027-08-02T10:07:00Z', refTime: '2027-08-02T10:00:21Z', lat: 26.82, lon: 31.13, width: 258, duration: 383.2 },
+  ];
+  for (const reference of cases) {
+    const guess = (Date.parse(reference.iso) - m.EPOCH) / 864e5;
+    const table = m.eclipsePathTable(guess, 2, false);
+    assert.ok(table && table.rows.length > 3);
+    const greatest = m.findGreatestEclipse(guess, 0.25);
+    const local = m.eclipseLocal(greatest.day, greatest.latitude, greatest.longitude, { noHorizon: true });
+    const row = table.rows.reduce((best, item) =>
+      Math.abs(item.day - greatest.day) < Math.abs(best.day - greatest.day) ? item : best, table.rows[0]);
+    assert.ok(Math.abs(row.latitude - greatest.latitude) < 1.5, `central latitude ${row.latitude}`);
+    assert.ok(Math.abs(row.longitude - greatest.longitude) < 1.5, `central longitude ${row.longitude}`);
+    assert.ok(row.north.latitude > row.south.latitude, 'north limit must be north of south limit');
+    assert.ok(row.width > reference.width * 0.7 && row.width < reference.width * 1.3,
+      `width ${row.width} vs ${reference.width}`);
+    assert.ok(local.magnitude > 1, 'greatest point should be total');
+    const duration = table.greatestDuration;
+    assert.ok(duration, 'greatest duration missing');
+    const timeError = Math.abs(duration.day - (Date.parse(reference.refTime) - m.EPOCH) / 864e5) * 86400;
+    assert.ok(timeError < 360, `greatest-duration time error ${timeError.toFixed(0)} s`);
+    assert.ok(Math.abs(duration.latitude - reference.lat) < 1.5, `greatest-duration latitude ${duration.latitude}`);
+    assert.ok(Math.abs(duration.longitude - reference.lon) < 1.5, `greatest-duration longitude ${duration.longitude}`);
+    assert.ok(Math.abs(duration.duration - reference.duration) < 20, `greatest-duration duration ${duration.duration}`);
   }
 });
 

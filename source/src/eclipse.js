@@ -91,24 +91,96 @@ function eclipseLocal(days, latitude, longitude, options = {}) {
   const magnitude = (sunAngular + moonAngular - separation) / (2 * sunAngular);
   const visibility = sunVisibilityFraction(moonAngular, sunAngular, separation);
   const obscuration = 1 - visibility;
-  const altitude = options.noHorizon ? 1 : (() => {
-    // Local zenith = observer direction; Sun altitude is the angle above it.
-    const up = [observer[0] / (hypot(observer[0], observer[1], observer[2]) || 1),
-      observer[1] / (hypot(observer[0], observer[1], observer[2]) || 1),
-      observer[2] / (hypot(observer[0], observer[1], observer[2]) || 1)];
-    const sinAlt = (sunTopo[0] * up[0] + sunTopo[1] * up[1] + sunTopo[2] * up[2]) / sunDistance;
-    return asin(clamp(sinAlt, -1, 1)) / DEG;
-  })();
+  // Local zenith = observer direction; Sun altitude is the angle above it.
+  const observerLength = hypot(observer[0], observer[1], observer[2]) || 1;
+  const sinAlt = (sunTopo[0] * observer[0] + sunTopo[1] * observer[1] + sunTopo[2] * observer[2])
+    / (observerLength * sunDistance);
+  const altitude = asin(clamp(sinAlt, -1, 1)) / DEG;
   return {
     separation: separation / DEG,
     sunAngular: sunAngular / DEG,
     moonAngular: moonAngular / DEG,
     magnitude,
+    moonDistanceKm: moonDistance,
     obscuration,
     visibility,
     total: separation <= moonAngular - sunAngular,
     annular: sunAngular > moonAngular && separation <= sunAngular - moonAngular,
     altitude,
+  };
+}
+
+/** Central point on Earth at a given day, or null if the axis misses. */
+function eclipseCentralPoint(day) {
+  const axis = shadowAxisClosest(day);
+  if (axis.distance >= 6378.137) return null;
+  const offset = sqrt(max(6378.137 * 6378.137 - axis.distance * axis.distance, 0));
+  const point = [
+    axis.px - axis.kx * offset,
+    axis.py - axis.ky * offset,
+    axis.pz - axis.kz * offset,
+  ];
+  return equatorialToGeographic(point, day);
+}
+
+/** Great-circle bearing from point 1 to point 2, radians. */
+function greatCircleBearing(lat1, lon1, lat2, lon2) {
+  const p1 = lat1 * DEG, p2 = lat2 * DEG;
+  const dl = (lon2 - lon1) * DEG;
+  return atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl));
+}
+
+/** Destination point from a start, bearing (radians) and distance (km). */
+function greatCircleDestination(latitude, longitude, bearing, distance) {
+  const delta = distance / 6371;
+  const p1 = latitude * DEG, l1 = longitude * DEG;
+  const sinP2 = sin(p1) * cos(delta) + cos(p1) * sin(delta) * cos(bearing);
+  const p2 = asin(clamp(sinP2, -1, 1));
+  const l2 = l1 + atan2(sin(bearing) * sin(delta) * cos(p1), cos(delta) - sin(p1) * sinP2);
+  return { latitude: p2 / DEG, longitude: ((l2 / DEG + 540) % 360) - 180 };
+}
+
+/**
+ * Umbra/antumbra path width on the ground. The cone diameter is projected onto
+ * the curved surface by 1/sin(altitude).
+ */
+function eclipsePathWidth(local) {
+  const moonDistance = MOON_RADIUS_KM / tan(max(local.moonAngular * DEG, 1e-6));
+  const angularDiff = Math.abs(local.moonAngular - local.sunAngular) * DEG;
+  const altitude = max(sin(local.altitude * DEG), sin(25 * DEG));
+  return 2 * moonDistance * angularDiff / altitude;
+}
+
+/** Path width and northern/southern limit coordinates at one central point. */
+function eclipsePathLimits(day) {
+  const central = eclipseCentralPoint(day);
+  if (!central) return null;
+  const local = eclipseLocal(day, central.latitude, central.longitude, { noHorizon: true });
+  if (local.altitude <= 0) return null;
+  const width = eclipsePathWidth(local);
+  const before = eclipseCentralPoint(day - 2 / 1440);
+  const after = eclipseCentralPoint(day + 2 / 1440);
+  let bearing = 0;
+  if (before && after) {
+    bearing = greatCircleBearing(before.latitude, before.longitude, after.latitude, after.longitude);
+  } else if (after) {
+    bearing = greatCircleBearing(central.latitude, central.longitude, after.latitude, after.longitude);
+  } else if (before) {
+    bearing = greatCircleBearing(before.latitude, before.longitude, central.latitude, central.longitude);
+  }
+  let north = greatCircleDestination(central.latitude, central.longitude, bearing + PI / 2, width / 2);
+  let south = greatCircleDestination(central.latitude, central.longitude, bearing - PI / 2, width / 2);
+  if (north.latitude < south.latitude) {
+    const swap = north; north = south; south = swap;
+  }
+  return {
+    ...central,
+    width,
+    bearing,
+    north,
+    south,
+    magnitude: local.magnitude,
+    altitude: local.altitude,
   };
 }
 
@@ -195,4 +267,80 @@ function eclipseContacts(days, latitude, longitude, windowDays = 0.12) {
   }
   const duration = second !== null && third !== null ? (third - second) * 86400 : 0;
   return { first, second, third, fourth, duration };
+}
+
+/** Greatest central-line duration in a time interval. */
+function findGreatestDuration(startDay, endDay, stepMinutes = 2) {
+  let best = null;
+  const step = stepMinutes / 1440;
+  for (let day = startDay; day <= endDay; day += step) {
+    const central = eclipseCentralPoint(day);
+    if (!central) continue;
+    const contacts = eclipseContacts(day, central.latitude, central.longitude, 0.025);
+    if (!best || contacts.duration > best.duration) {
+      best = {
+        day,
+        latitude: central.latitude,
+        longitude: central.longitude,
+        duration: contacts.duration,
+      };
+    }
+  }
+  if (!best) return null;
+  // Refine around the coarse maximum at 20-second resolution.
+  const lo = best.day - step;
+  const hi = best.day + step;
+  let refined = best;
+  for (let day = lo; day <= hi; day += 20 / 86400) {
+    const central = eclipseCentralPoint(day);
+    if (!central) continue;
+    const contacts = eclipseContacts(day, central.latitude, central.longitude, 0.025);
+    if (contacts.duration > refined.duration) {
+      refined = { day, latitude: central.latitude, longitude: central.longitude, duration: contacts.duration };
+    }
+  }
+  return refined;
+}
+
+/**
+ * Complete path table: central line, northern/southern limits, width and
+ * (optionally) central duration. Times are UT ISO strings.
+ */
+function eclipsePathTable(guessDay, stepMinutes = 2, includeDuration = false) {
+  const scanStep = 1 / 1440;
+  let start = null;
+  let end = null;
+  for (let day = guessDay - 0.35; day <= guessDay + 0.35; day += scanStep) {
+    if (!eclipseCentralPoint(day)) continue;
+    if (start === null) start = day;
+    end = day;
+  }
+  if (start === null) return null;
+  const step = stepMinutes / 1440;
+  const rows = [];
+  for (let day = start; day <= end; day += step) {
+    const limits = eclipsePathLimits(day);
+    if (!limits) continue;
+    const contacts = includeDuration
+      ? eclipseContacts(day, limits.latitude, limits.longitude, 0.025)
+      : null;
+    rows.push({
+      day,
+      utc: new Date(EPOCH + day * 864e5).toISOString(),
+      latitude: limits.latitude,
+      longitude: limits.longitude,
+      north: limits.north,
+      south: limits.south,
+      width: limits.width,
+      magnitude: limits.magnitude,
+      altitude: limits.altitude,
+      duration: contacts ? contacts.duration : null,
+    });
+  }
+  return {
+    start,
+    end,
+    rows,
+    greatestDuration: findGreatestDuration(start, end, 2),
+  };
 }

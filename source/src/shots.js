@@ -352,3 +352,9 @@ window.__advanceSimulation = (days = 0.01) => {
   renderFrame();
   return window.__info();
 };
+
+/** Complete Besselian-equivalent path table for a UT ISO date. */
+window.__eclipsePath = (iso, stepMinutes = 2) => {
+  const day = (Date.parse(iso) - EPOCH) / 864e5;
+  return eclipsePathTable(day, stepMinutes, false);
+};
