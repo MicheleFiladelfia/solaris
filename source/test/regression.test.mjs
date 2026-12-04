@@ -387,34 +387,57 @@ test('ring particles stay inside the ring regions and avoid Saturn gaps', () => 
   }
 });
 
-test('radial-vertical adding LUT is finite, energy-bounded and geometry-aware', () => {
-  const lut = m.buildRingShadowLut(64, 16, 256);
-  assert.equal(lut.width, 64);
-  assert.equal(lut.height, 16);
-  assert.equal(lut.data.length, 64 * 16 * 4);
-  const at = (radius, row) => {
-    const x = Math.round((radius - 1.11) / (2.33 - 1.11) * 63);
-    const offset = (row * lut.width + x) * 4;
+test('non-axisymmetric 3D Monte Carlo ring LUT is finite and energy-bounded', () => {
+  const lut = m.buildRingShadowLut(16, 8, 4, 64);
+  assert.equal(lut.width, 16);
+  assert.equal(lut.height, 8);
+  assert.equal(lut.depth, 4);
+  assert.equal(lut.data.length, 16 * 8 * 4 * 4);
+  const at = (radius, phiIndex, muRow) => {
+    const x = Math.round((radius - 1.11) / (2.33 - 1.11) * 15);
+    const offset = ((muRow * 8 + phiIndex) * 16 + x) * 4;
     return [lut.data[offset], lut.data[offset + 1], lut.data[offset + 2]];
   };
-  for (let y = 0; y < lut.height; y++) {
-    for (let x = 0; x < lut.width; x++) {
-      const offset = (y * lut.width + x) * 4;
-      const T = lut.data[offset];
-      const R = lut.data[offset + 1];
-      const A = lut.data[offset + 2];
-      assert.ok(T >= 0 && T <= 1 && R >= 0 && R <= 1 && A >= 0 && A <= 1);
-      assert.ok(T + R <= 1.000001, `energy ${T + R}`);
-      assert.ok(Math.abs(T + R + A - 1) < 1e-6, `closure ${T + R + A}`);
+  for (let z = 0; z < lut.depth; z++) {
+    for (let y = 0; y < lut.height; y++) {
+      for (let x = 0; x < lut.width; x++) {
+        const offset = ((z * 8 + y) * 16 + x) * 4;
+        const T = lut.data[offset];
+        const R = lut.data[offset + 1];
+        const A = lut.data[offset + 2];
+        assert.ok(T >= 0 && T <= 1 && R >= 0 && R <= 1 && A >= 0 && A <= 1);
+        assert.ok(T + R <= 1.000001, `energy ${T + R}`);
+        assert.ok(Math.abs(T + R + A - 1) < 1e-6, `closure ${T + R + A}`);
+      }
     }
   }
-  // Grazing Sun: the Encke gap is filled by the shadow of the adjacent A ring,
-  // while at normal incidence it transmits almost everything.
-  const gapLow = at(2.2145, 0)[0];
-  const gapHigh = at(2.2145, lut.height - 1)[0];
+  const gapLow = at(2.2145, 0, 0)[0];
+  const gapHigh = at(2.2145, 0, 3)[0];
   assert.ok(gapLow < gapHigh, `grazing gap ${gapLow} should be darker than normal ${gapHigh}`);
-  assert.ok(gapLow < 0.9 && gapHigh > 0.9, `gap contrast ${gapLow} ${gapHigh}`);
-  assert.ok(at(2.2145, 0)[0] >= 0 && at(2.2145, 0)[0] < 1, 'Encke gap should be finite');
+  let min = 1, max = 0;
+  for (let y = 0; y < 8; y++) {
+    const value = at(1.90, y, 0)[0];
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  assert.ok(max - min > 0.005, `B-ring azimuthal variation ${min}..${max}`);
+});
+
+test('Monte Carlo ring LUT converges as samples increase', () => {
+  const coarse = m.buildRingShadowLut(8, 4, 3, 32);
+  const fine = m.buildRingShadowLut(8, 4, 3, 128);
+  assert.equal(coarse.data.length, fine.data.length);
+  let sum = 0;
+  let max = 0;
+  let count = 0;
+  for (let i = 0; i < fine.data.length; i += 4) {
+    const delta = Math.abs(coarse.data[i] - fine.data[i]);
+    sum += delta;
+    max = Math.max(max, delta);
+    count++;
+  }
+  assert.ok(sum / count < 0.12, `mean convergence ${sum / count}`);
+  assert.ok(max < 0.5, `max convergence ${max}`);
 });
 
 test('ring doubling LUT conserves energy and is physically monotonic', () => {

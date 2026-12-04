@@ -173,17 +173,18 @@ function buildRingDoublingLut(tauSamples = 32, omegaSamples = 64) {
 
 
 /**
- * Axisymmetric 3D Monte Carlo ring-on-ring LUT. For every radius and solar
- * elevation, backward photons are traced from the mid-plane toward the Sun
- * through a finite-thickness slab whose density follows the measured optical
- * depth. Collisions use the single-scattering albedo and isotropic scattering;
- * paths can migrate radially across gaps, so all lateral scattering orders are
- * included. The stored transmittance is the fraction of photons that escape
- * without absorption. No texture file is used.
+ * Non-axisymmetric 3D Monte Carlo ring-on-ring LUT. The ring is sampled on a
+ * radial x azimuthal x elevation grid; backward photons start at the local
+ * mid-plane and travel toward the Sun through a finite-thickness slab. The
+ * optical depth includes the measured radial profile, B-ring spokes and the
+ * braided F ring, and every photon can scatter laterally and azimuthally.
+ * First-collision distances are stratified (variance reduction); the stored
+ * transmittance is the escape fraction, so T + absorbed = 1 by construction.
  */
-function buildRingShadowLut(radiusSamples = 128, muSamples = 32, samples = 512) {
+function buildRingShadowLut(radiusSamples = 64, phiSamples = 24, muSamples = 12, samples = 96) {
   const width = max(2, radiusSamples);
-  const height = max(2, muSamples);
+  const height = max(2, phiSamples);
+  const depth = max(2, muSamples);
   const profile = buildSaturnRingLut(1024);
   const inner = profile.inner;
   const outer = profile.outer;
@@ -197,68 +198,89 @@ function buildRingShadowLut(radiusSamples = 128, muSamples = 32, samples = 512) 
     const b = profileValues[min(i + 1, profileValues.length - 1)] || a;
     return a + (b - a) * f;
   };
+  const tauAt = (r, angle) => {
+    let tau = profileAt(r);
+    // B-ring spokes: a slow azimuthal modulation that fades out at the edges.
+    const spokeBand = smoothstep(1.56, 1.64, r) * (1 - smoothstep(1.84, 1.90, r));
+    const spokes = 0.5 + 0.5 * sin(3.0 * angle + r * 42.0) * sin(5.0 * angle - r * 17.0 + 0.7);
+    tau *= max(0.55, 1.0 + spokeBand * (spokes - 0.5) * 0.85);
+    // Braided F ring just outside the A ring.
+    const braid = 0.5 + 0.5 * sin(3.0 * angle + r * 240.0);
+    if (r > 2.305 && r < 2.335) tau += 0.12 * (0.55 + 0.75 * braid);
+    return tau;
+  };
   const halfThickness = 0.00004;
   const totalThickness = halfThickness * 2;
   const albedo = 0.8;
-  const data = new Float32Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    const mu = max(y / (height - 1), 0.0005);
+  const data = new Float32Array(width * height * depth * 4);
+  for (let z = 0; z < depth; z++) {
+    const mu = max(z / (depth - 1), 0.0005);
     const horizontal = sqrt(max(1 - mu * mu, 0));
-    for (let x = 0; x < width; x++) {
-      const radius = inner + (outer - inner) * (x / (width - 1));
-      const random = createRandom((x * 73856093) ^ (y * 19349663) ^ 0x9e3779b9);
-      let transmitted = 0;
-      for (let sample = 0; sample < samples; sample++) {
-        let px = radius;
-        let pz = 0;
-        let dx = horizontal;
-        let dy = 0;
-        let dz = mu;
-        let escaped = false;
-        for (let bounce = 0; bounce < 20; bounce++) {
-          const tau = profileAt(px);
-          if (tau <= 0) { escaped = true; break; }
-          const density = tau / totalThickness;
-          const distance = -Math.log(max(1 - random(), 1e-9)) / density;
-          const nextX = px + dx * distance;
-          const nextZ = pz + dz * distance;
-          if (nextX < inner || nextX > outer || nextZ < -halfThickness || nextZ > halfThickness) {
-            escaped = true; break;
+    for (let y = 0; y < height; y++) {
+      const phi = (y / (height - 1)) * TAU;
+      for (let x = 0; x < width; x++) {
+        const radius = inner + (outer - inner) * (x / (width - 1));
+        const random = createRandom((x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ 0x9e3779b9);
+        let transmitted = 0;
+        for (let sample = 0; sample < samples; sample++) {
+          let px = radius * cos(phi);
+          let py = radius * sin(phi);
+          let pz = 0;
+          let dx = horizontal;
+          let dy = 0;
+          let dz = mu;
+          let escaped = false;
+          for (let bounce = 0; bounce < 20; bounce++) {
+            const r = hypot(px, py);
+            if (r < inner || r > outer) { escaped = true; break; }
+            const tau = tauAt(r, atan2(py, px));
+            if (tau <= 0) { escaped = true; break; }
+            const density = tau / totalThickness;
+            // Stratify the first collision distance, then use the deterministic
+            // stream for the scattering directions; this cuts variance at the
+            // low-transmission grazing angles without changing the estimator.
+            const u = bounce === 0 ? (sample + 0.5) / samples : random();
+            const distance = -Math.log(max(1 - u, 1e-9)) / density;
+            const nextX = px + dx * distance;
+            const nextY = py + dy * distance;
+            const nextZ = pz + dz * distance;
+            const nextR = hypot(nextX, nextY);
+            if (nextR < inner || nextR > outer || nextZ < -halfThickness || nextZ > halfThickness) {
+              escaped = true; break;
+            }
+            px = nextX; py = nextY; pz = nextZ;
+            if (random() > albedo) break;
+            const cosT = 2 * random() - 1;
+            const sinT = sqrt(max(1 - cosT * cosT, 0));
+            const scatterPhi = 2 * PI * random();
+            let ux, uy, uz;
+            if (abs(dz) < 0.999) {
+              const norm = hypot(dx, dy) || 1;
+              ux = -dy / norm; uy = dx / norm; uz = 0;
+            } else {
+              ux = 1; uy = 0; uz = 0;
+            }
+            const vx = dy * uz - dz * uy;
+            const vy = dz * ux - dx * uz;
+            const vz = dx * uy - dy * ux;
+            const nx = dx * cosT + (ux * cos(scatterPhi) + vx * sin(scatterPhi)) * sinT;
+            const ny = dy * cosT + (uy * cos(scatterPhi) + vy * sin(scatterPhi)) * sinT;
+            const nz = dz * cosT + (uz * cos(scatterPhi) + vz * sin(scatterPhi)) * sinT;
+            const norm = hypot(nx, ny, nz) || 1;
+            dx = nx / norm; dy = ny / norm; dz = nz / norm;
           }
-          px = nextX;
-          pz = nextZ;
-          if (random() > albedo) break;
-          // Isotropic scattering around the current direction.
-          const cosT = 2 * random() - 1;
-          const sinT = sqrt(max(1 - cosT * cosT, 0));
-          const phi = 2 * PI * random();
-          let ux, uy, uz;
-          if (abs(dz) < 0.999) {
-            const norm = sqrt(dx * dx + dy * dy) || 1;
-            ux = -dy / norm; uy = dx / norm; uz = 0;
-          } else {
-            ux = 1; uy = 0; uz = 0;
-          }
-          const vx = dy * uz - dz * uy;
-          const vy = dz * ux - dx * uz;
-          const vz = dx * uy - dy * ux;
-          const nx = dx * cosT + (ux * cos(phi) + vx * sin(phi)) * sinT;
-          const ny = dy * cosT + (uy * cos(phi) + vy * sin(phi)) * sinT;
-          const nz = dz * cosT + (uz * cos(phi) + vz * sin(phi)) * sinT;
-          const norm = sqrt(nx * nx + ny * ny + nz * nz) || 1;
-          dx = nx / norm; dy = ny / norm; dz = nz / norm;
+          if (escaped) transmitted++;
         }
-        if (escaped) transmitted++;
+        const tOut = clamp(transmitted / samples, 0, 1);
+        const offset = ((z * height + y) * width + x) * 4;
+        data[offset] = tOut;
+        data[offset + 1] = 0;
+        data[offset + 2] = 1 - tOut;
+        data[offset + 3] = 1;
       }
-      const tOut = clamp(transmitted / samples, 0, 1);
-      const offset = (y * width + x) * 4;
-      data[offset] = tOut;
-      data[offset + 1] = 0;
-      data[offset + 2] = 1 - tOut;
-      data[offset + 3] = 1;
     }
   }
-  return { width, height, data };
+  return { width, height, depth, data };
 }
 
 function buildRingParticles(count, style, seed) {

@@ -364,7 +364,7 @@ struct Body {
 @group(0) @binding(8) var sRingLut: sampler;
 @group(0) @binding(9) var tRingMs: texture_2d<f32>;
 @group(0) @binding(10) var sRingMs: sampler;
-@group(0) @binding(11) var tRingShadow: texture_2d<f32>;
+@group(0) @binding(11) var tRingShadow: texture_3d<f32>;
 @group(0) @binding(12) var sRingShadow: sampler;
 
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
@@ -450,7 +450,10 @@ fn ringSelfShadow(b: Body, pObj: vec3f, sunDir: vec3f) -> f32 {
   if (mu > 0.035) { return 1.0; }
   let r = length(pObj.xy) / b.e.x;
   let nr = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
-  return clamp(textureSampleLevel(tRingShadow, sRingShadow, vec2f(nr, clamp(mu, 0.0, 1.0)), 0.0).r, 0.0, 1.0);
+  let ang = atan2(pObj.y, pObj.x);
+  let sunAng = atan2(sunDir.y, sunDir.x);
+  let relative = fract((ang - sunAng) / TAU);
+  return clamp(textureSampleLevel(tRingShadow, sRingShadow, vec3f(nr, relative, clamp(mu, 0.0, 1.0)), 0.0).r, 0.0, 1.0);
 }
 fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
   if (b.g.w <= 0.0) { return 1.0; }

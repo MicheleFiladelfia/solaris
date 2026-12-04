@@ -54,7 +54,7 @@ function initSceneBinding() {
       { binding: 8, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 9, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 10, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 11, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 11, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
       { binding: 12, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
     ],
   });

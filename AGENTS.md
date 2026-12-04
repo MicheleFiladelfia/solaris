@@ -481,16 +481,16 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
-- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo, predittore eclissi 2026/2027, audio UI, label canvas dinamica.
+- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi 2026/2027, audio UI, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 35 verdi; matrice 52 pose headless senza errori.
+- Test: 36 verdi; matrice 52 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Adaptive ladder più raffinata (TAA corpi, belt e orbite lunari coperto).
 - Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~30–37 ms; il target 60 fps stabile (p95) non è garantito.
 - Tour screen reader dedicato e audio feedback per picker/eventi (restano da completare).
-- Varianza Monte Carlo/calibrazione ring e path table Besseliana completa.
+- Calibrazione/varianza Monte Carlo ring e path table Besseliana completa.
 
 ### P2/P3
 
