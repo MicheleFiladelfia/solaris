@@ -491,14 +491,14 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati, lune irregolari Phoebe/Hyperion/Nereid/Proteus con elementi osculanti JPL 2026 e test di drift 2050, sonde con state vector JPL 2026 (LEO/L2/interstellari).
 - TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con Hi-Z occlusion culling, compute sky bake/mip, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 44 verdi; matrice 56 pose headless senza errori.
+- Test: 45 verdi; matrice 56 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance high: native 1600×900 p50 16,9 ms, p95 ~30 ms; con adaptive default (floor 36e4) il p50 scende a ~2,4 ms a 834×470. Il p95 non è validabile a 16,7 ms perché anche una scena vuota misura 19,0 ms nel harness; il p50 è invece entro 0,3 ms dal floor della scena vuota (16,6 ms).
+- Performance high: native 1600×900 p50 16,9 ms, p95 ~30 ms; con adaptive default (floor 36e4) il p50 scende a ~2,4 ms a 834×470. In Chrome non-headless l'adaptive a 792×806 misura GPU p95 **16,52 ms** (rAF p95 19,3 ms contro un floor di scena vuota 19,5 ms); il target GPU è quindi raggiunto, mentre il p95 rAF resta limitato dal compositor.
 - Calibrazione MC/doubling corretta e testata; sky bake e mip chain sono compute (storage rgba16float, un dispatch per livello); Hi-Z occlusion culling half-res per belt/Kuiper/ring.
-- C4: ACES/AgX/PBR Neutral selezionabili (`?tone=`, tasto J). C5: displacement solo bump, niente texture array/data pack per vincolo.
+- C4: ACES/AgX/PBR Neutral selezionabili (`?tone=`, tasto J). C5: displacement geometrico radiale small-body in close-up; niente texture array/data pack per vincolo.
 
 ### P2/P3
 

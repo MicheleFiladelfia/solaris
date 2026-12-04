@@ -1053,9 +1053,24 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   return s;
 }
 
+/**
+ * Negative radial displacement for small-body silhouettes. Craters and
+ * valleys pull the surface inward from the base ellipsoid; ridges stay on the
+ * ellipsoid. Always negative means the analytic intersection cannot miss a
+ * raised feature, so no expanded-sphere bound or hole repair is needed.
+ */
+fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
+  let a = fbm(dir * 2.7 + seed * 1.31, 3) - 0.5;
+  let b = fbm(dir * 7.3 + seed * 2.17, 3) - 0.5;
+  let c = fbm(dir * 16.0 + seed * 0.73, 2) - 0.5;
+  let h = clamp(0.5 + a + 0.55 * b + 0.25 * c, 0.0, 1.0);
+  return -(0.022 + 0.062 * h);
+}
+
 @fragment fn fs(in: VS) -> FO {
   var o: FO;
   let b = B[in.id];
+  let kind = u32(b.e.w + 0.5);
   let rd = rayDir(in.p.xy);
   let rel = U.cam.xyz - b.c.xyz;
   let ro = w2b(b, rel) / b.e.xyz;
@@ -1069,12 +1084,24 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   var t = (-Bq - sq) / (2.0 * A);
   if (t < 0.0) { t = (-Bq + sq) / (2.0 * A); }
   if (t <= 0.0) { discard; }
-  let q = ro + rdo * t;
+  let fp0 = max(t * 2.0 * U.fwd.w / U.scr.y / b.e.x, 1e-7);
+  let displaceable = kind == 27u || kind == 28u || kind == 29u || kind == 31u || kind == 32u;
+  var q = ro + rdo * t;
+  if (displaceable && fp0 < 0.020) {
+    // The base ellipsoid gives the ray parameter; the visible surface is the
+    // displaced radial shell. Rays whose impact parameter exceeds the local
+    // shell are carved away, producing a real irregular silhouette instead of
+    // a smooth rim with bump-only relief.
+    let dirq = normalize(q);
+    let localR = 1.0 + asteroidDisplacement(dirq, b.m0.w);
+    let lineDist = length(cross(ro, rdo)) / max(length(rdo), 1e-6);
+    if (lineDist > localR + 0.004) { discard; }
+    q = dirq * localR;
+  }
   let pobj = q * b.e.xyz;
   var nObj = normalize(q / b.e.xyz);
   var n = b2w(b, nObj);
   let hitW = b.c.xyz + b2w(b, pobj);
-  let kind = u32(b.e.w + 0.5);
   let fp = max(t * 2.0 * U.fwd.w / U.scr.y / b.e.x, 1e-7);
   // Close-up detail budget: when one pixel covers only a tiny fraction of the
   // body, spend the extra octaves that are invisible from orbit. This is what

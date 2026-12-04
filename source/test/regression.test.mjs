@@ -705,6 +705,17 @@ test('only an optically thick ring system occludes what is drawn behind it', () 
   assert.deepEqual([...thick.map((planet) => planet.id)], ['saturn']);
 });
 
+test('small bodies use a geometric radial displacement in the surface shader', () => {
+  const shader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(shader, /fn asteroidDisplacement\(/);
+  assert.match(shader, /lineDist > localR/);
+  assert.match(shader, /kind == 31u/);
+  assert.match(shader, /kind == 32u/);
+  // The displacement is close-up only, so a distant orrery frame keeps the
+  // analytic ellipsoid intersection and its cheap silhouette.
+  assert.match(shader, /fp0 < 0.020/);
+});
+
 test('verification poses stay inside the supported clock range', () => {
   for (const pose of Object.values(m.SHOT_POSES)) {
     const day = pose[4];
