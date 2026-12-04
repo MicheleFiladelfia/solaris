@@ -18,6 +18,10 @@ let uniformFloats;
 let uniformBuffer;
 let bodyFloats;
 let bodyBuffer;
+let velocityFloats;
+let velocityBuffer;
+let prevBodyFloats;
+let prevBodyBuffer;
 let casterFloats;
 let casterBuffer;
 
@@ -59,6 +63,25 @@ function initGpuBuffers() {
     size: bodyFloats.byteLength,
     usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
   });
+
+  // Motion-vector pass: one world-space centre + radius per catalogue body,
+  // plus the previous frame's copy. Indexed by BODY index, not draw slot.
+  velocityFloats = new Float32Array(MAX_BODIES * 4);
+  velocityBuffer = device.createBuffer({
+    size: velocityFloats.byteLength,
+    usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
+  });
+  prevBodyFloats = new Float32Array(MAX_BODIES * 4);
+  prevBodyBuffer = device.createBuffer({
+    size: prevBodyFloats.byteLength,
+    usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
+  });
+  for (let i = 0; i < BODY.length; i++) {
+    prevBodyFloats[i * 4] = BODY[i].pos[0];
+    prevBodyFloats[i * 4 + 1] = BODY[i].pos[1];
+    prevBodyFloats[i * 4 + 2] = BODY[i].pos[2];
+    prevBodyFloats[i * 4 + 3] = BODY[i].R;
+  }
 
   casterFloats = new Float32Array(MAX_SHADOW_CASTERS * 4);
   casterBuffer = device.createBuffer({

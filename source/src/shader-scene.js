@@ -176,3 +176,61 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   return vec4f(in.col * a * exposureComp, a);
 }
 `;
+
+// ---------------------------------------------------------------------------
+// Motion vectors for the TAA history. One quad per catalogue body, using the
+// previous world centre uploaded by scene-instances. The fragment stores the
+// screen-space UV displacement; a zero flag leaves the depth reprojection in
+// charge for static geometry and the sky.
+// ---------------------------------------------------------------------------
+const W_VELOCITY = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> C: array<vec4f>;
+@group(0) @binding(2) var<storage, read> P: array<vec4f>;
+struct VO {
+  @builtin(position) p: vec4f,
+  @location(0) @interpolate(flat) vel: vec2f,
+  @location(1) @interpolate(flat) valid: f32,
+};
+fn projectQuadV(bPos: vec3f, r: f32, scale: f32, pad: f32, corner: vec2f) -> vec4f {
+  let d = bPos - U.cam.xyz;
+  let dist = length(d);
+  let zf = dot(d, U.fwd.xyz);
+  let rs = r * scale;
+  if (zf <= -rs) { return vec4f(9.0, 9.0, 0.0, 1.0); }
+  if (zf <= rs * 1.15 || dist <= rs * 1.35) { return vec4f(corner, 0.0, 1.0); }
+  let cx = dot(d, U.rgt.xyz) / zf / U.rgt.w;
+  let cy = dot(d, U.upv.xyz) / zf / U.fwd.w;
+  let k = rs / max(zf - rs, 1e-4);
+  let ex = k * sqrt(1.0 / (U.rgt.w * U.rgt.w) + cx * cx) + pad;
+  let ey = k * sqrt(1.0 / (U.fwd.w * U.fwd.w) + cy * cy) + pad;
+  return vec4f(vec2f(cx, cy) + corner * vec2f(ex, ey), 0.0, 1.0);
+}
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o: VO;
+  let current = C[ii].xyz;
+  let previous = P[ii].xyz;
+  let radius = C[ii].w;
+  let dc = current - U.cam.xyz;
+  let dp = previous - U.prevCam.xyz;
+  let zc = dot(dc, U.fwd.xyz);
+  let zp = dot(dp, U.prevFwd.xyz);
+  var velocity = vec2f(0.0);
+  var valid = 0.0;
+  if (zc > 1e-3 && zp > 1e-3 && U.prevUp.w > 0.5) {
+    let nc = vec2f(dot(dc, U.rgt.xyz) / (zc * U.rgt.w), dot(dc, U.upv.xyz) / (zc * U.fwd.w));
+    let np = vec2f(dot(dp, U.prevRgt.xyz) / (zp * U.prevRgt.w), dot(dp, U.prevUp.xyz) / (zp * U.prevFwd.w));
+    velocity = (nc - np) * vec2f(0.5, -0.5);
+    valid = select(0.0, 1.0, length(velocity) > 2e-6);
+  }
+  let moved = length(current - previous);
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  o.p = projectQuadV(current, radius + moved * 0.55, 1.05, 0.003, corner);
+  o.vel = velocity;
+  o.valid = valid;
+  return o;
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  return vec4f(in.vel, in.valid, 1.0);
+}
+`;

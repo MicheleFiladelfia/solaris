@@ -17,10 +17,12 @@ let prefilterTexture;
 let bloomTextures = [];
 let taaReadTexture = null;
 let taaWriteTexture = null;
+let velocityTexture = null;
 
 let scenePass;
 let taaPass = null;
 let taaBindGroup = null;
+let velocityPass = null;
 let prefilterPass;
 let downsamplePasses = [];
 let downsampleGroups = [];
@@ -46,7 +48,7 @@ function resizeRenderer(force) {
   canvas.height = renderHeight;
   gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
 
-  for (const texture of [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, ...bloomTextures]) {
+  for (const texture of [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, ...bloomTextures]) {
     texture?.destroy();
   }
 
@@ -65,9 +67,11 @@ function resizeRenderer(force) {
       | TEXTURE_USAGE.COPY_SRC | TEXTURE_USAGE.COPY_DST;
     taaReadTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, taaUsage);
     taaWriteTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, taaUsage);
+    velocityTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
   } else {
     taaReadTexture = null;
     taaWriteTexture = null;
+    velocityTexture = null;
   }
 
   bloomTextures = [];
@@ -117,6 +121,7 @@ function buildTaaDescriptor() {
     return;
   }
   taaPass = { colorAttachments: [clearAttachment(taaWriteTexture.createView())] };
+  velocityPass = { colorAttachments: [clearAttachment(velocityTexture.createView())] };
   taaBindGroup = device.createBindGroup({
     layout: taaPipeline.getBindGroupLayout(0),
     entries: [
@@ -125,6 +130,7 @@ function buildTaaDescriptor() {
       { binding: 2, resource: sceneTexture.createView() },
       { binding: 3, resource: taaReadTexture.createView() },
       { binding: 4, resource: depthTexture.createView() },
+      { binding: 5, resource: velocityTexture.createView() },
     ],
   });
 }

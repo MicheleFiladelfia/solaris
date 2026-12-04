@@ -249,4 +249,19 @@ function fillSceneBuffers() {
 
   uploadMarkers();
   uploadShadowCasters(camX, camY, camZ);
+  uploadVelocityBodies();
+}
+
+/** Upload current body centres and the previous frame's copy for TAA. */
+function uploadVelocityBodies() {
+  for (let i = 0; i < BODY.length; i++) {
+    const body = BODY[i];
+    velocityFloats[i * 4] = body.pos[0];
+    velocityFloats[i * 4 + 1] = body.pos[1];
+    velocityFloats[i * 4 + 2] = body.pos[2];
+    velocityFloats[i * 4 + 3] = body.R;
+  }
+  gpuQueue.writeBuffer(velocityBuffer, 0, velocityFloats);
+  gpuQueue.writeBuffer(prevBodyBuffer, 0, prevBodyFloats);
+  prevBodyFloats.set(velocityFloats);
 }

@@ -124,6 +124,16 @@ function encodeGlow(pass) {
   pass.draw(4, drawCounts.glow, 0, drawCounts.opaque);
 }
 
+/** Body-motion vectors for TAA, drawn before the scene pass. */
+function encodeVelocityPass(encoder) {
+  if (!taaMode || !velocityPass || !velocityBindGroup) return;
+  const pass = encoder.beginRenderPass(velocityPass);
+  pass.setPipeline(velocityPipeline);
+  pass.setBindGroup(0, velocityBindGroup);
+  pass.draw(4, BODY.length, 0, 0);
+  pass.end();
+}
+
 /** Main scene pass, in explicit back-to-front draw order. */
 function encodeScenePass(encoder) {
   const pass = encoder.beginRenderPass(scenePass);
@@ -217,6 +227,7 @@ function renderFrame() {
     return;
   }
 
+  encodeVelocityPass(encoder);
   encodeScenePass(encoder);
 
   if (taaMode) encodeTaaResolve(encoder);

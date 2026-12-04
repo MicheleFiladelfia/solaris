@@ -342,3 +342,13 @@ window.__eclipsePredict = (iso) => {
     annular: local.annular,
   };
 };
+
+/** Advance the simulation and render one frame (used by moving-TAA tests). */
+window.__advanceSimulation = (days = 0.01) => {
+  clock.simDays = clampSimulationDays(clock.simDays + days);
+  updateWorld(clock.simDays);
+  exposure = exposureTarget = computeExposureTarget();
+  updateHud();
+  renderFrame();
+  return window.__info();
+};

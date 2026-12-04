@@ -133,6 +133,7 @@ let taaIndex = 0;
 let taaPrevCamera = null;
 let taaPrevCam = null;
 let taaPrevBasis = null;
+let taaPrevSimDays = null;
 
 /** Keep the Halton jitter, history weight and reprojection basis in sync. */
 function updateTaaUniforms(uniforms) {
@@ -140,17 +141,20 @@ function updateTaaUniforms(uniforms) {
     for (let i = 44; i < 64; i++) uniforms[i] = 0;
     taaPrevBasis = null;
     taaPrevCam = null;
+    taaPrevSimDays = null;
     return;
   }
-  // Position changes are reprojected through the scene depth buffer; only FOV,
-  // simulation time and target resizes invalidate the history. A teleport
-  // (focus change / interplanetary travel) is too large for the history to be
-  // meaningful, so it resets instead of reprojecting across the whole scene.
-  const snapshot = [fovDegrees, clock.simDays, renderWidth, renderHeight, focus];
+  // Camera motion is reprojected through depth; body motion has its own
+  // velocity texture. Only FOV, resize, focus and a large time jump invalidate
+  // the history. A normal time step keeps it so the velocity buffer can do its
+  // job; a date teleport resets.
+  const snapshot = [fovDegrees, renderWidth, renderHeight, focus];
   const teleported = taaPrevCam
     && hypot(camera.x - taaPrevCam[0], camera.y - taaPrevCam[1], camera.z - taaPrevCam[2])
       > max(BODY[focus].R * 50, 100);
-  const invalid = !taaPrevCamera || teleported
+  const timeJump = taaPrevSimDays !== null && Math.abs(clock.simDays - taaPrevSimDays) > 0.05;
+  taaPrevSimDays = clock.simDays;
+  const invalid = !taaPrevCamera || teleported || timeJump
     || taaPrevCamera.some((value, index) => Math.abs(value - snapshot[index]) > 1e-6);
   taaPrevCamera = snapshot;
   if (invalid) taaIndex = 0;

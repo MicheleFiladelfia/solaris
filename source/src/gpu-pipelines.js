@@ -28,6 +28,7 @@ let downsamplePipeline;
 let upsamplePipeline;
 let postPipeline;
 let taaPipeline;
+let velocityPipeline;
 let copyPipeline;
 
 const ringGroups = [];
@@ -55,6 +56,9 @@ function initScenePipelines() {
   });
   ringParticlePipeline = createScenePipeline(W_RINGPART, 'vs', 'fs', {
     layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
+  });
+  velocityPipeline = createFullscreenPipeline(createShaderModule(W_VELOCITY), {
+    layout: velocityPipelineLayout, topology: 'triangle-strip', ms: 0,
   });
 }
 

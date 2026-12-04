@@ -34,6 +34,10 @@ let markerBindGroup;
 let taaBindGroupLayout;
 let taaPipelineLayout;
 
+let velocityBindGroupLayout;
+let velocityPipelineLayout;
+let velocityBindGroup;
+
 /** Main world pass: camera/body/caster uniforms, sky cubemap, land mask. */
 function initSceneBinding() {
   sceneBindGroupLayout = device.createBindGroupLayout({
@@ -204,9 +208,30 @@ function initTaaBinding() {
       { binding: 2, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 3, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 4, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'depth', multisampled: true } },
+      { binding: 5, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
     ],
   });
   taaPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [taaBindGroupLayout] });
+}
+
+/** Motion-vector pass: uniform + current/previous body centres. */
+function initVelocityBinding() {
+  velocityBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+    ],
+  });
+  velocityPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [velocityBindGroupLayout] });
+  velocityBindGroup = device.createBindGroup({
+    layout: velocityBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: velocityBuffer } },
+      { binding: 2, resource: { buffer: prevBodyBuffer } },
+    ],
+  });
 }
 
 /** Create every layout and bind group used by the frame encoder. */
@@ -218,4 +243,5 @@ function initGpuBindings() {
   initOrbitBindings();
   initBeltBindings();
   initTaaBinding();
+  initVelocityBinding();
 }
