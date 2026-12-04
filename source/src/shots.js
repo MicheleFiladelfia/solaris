@@ -33,6 +33,9 @@ const SHOT_POSES = {
   earthnight: ['earth', 2.38, 0.30, 0.55], earthlimb: ['earth', 1.52, 0.14, 0.34],
   // Ring-system views: face-on (radial structure) and near edge-on (ansae).
   saturnrings: ['saturn', 0.95, 1.25, 1.45], saturnedge: ['saturn', 0.95, 0.47, 0.72],
+  // 2025 ring-plane crossing: the Sun is within a fraction of a degree of the
+  // ring plane, so the finite slab casts ring-on-ring shadows across the gaps.
+  saturnequinox: ['saturn', 0.95, 0.47, 0.72, 9246.19],
   // 2016: the rings are near their maximum opening and the Sun is 26 deg north
   // of the ring plane, so the ring shadow sweeps across the northern hemisphere.
   saturnwide: ['saturn', 0.95, 0.78, 1.0, 5844],
@@ -57,17 +60,8 @@ function eclipseAxisPoint() {
   const earth = BODY.find((body) => body.id === 'earth');
   const moon = BODY.find((body) => body.id === 'moon');
   if (!earth || !moon) return null;
-  const axisLength = hypot(moon.pos[0], moon.pos[1], moon.pos[2]) || 1;
-  const ax = moon.pos[0] / axisLength;
-  const ay = moon.pos[1] / axisLength;
-  const az = moon.pos[2] / axisLength;
-  const projected = earth.pos[0] * ax + earth.pos[1] * ay + earth.pos[2] * az;
-  const perp2 = earth.pos[0] * earth.pos[0] + earth.pos[1] * earth.pos[1] + earth.pos[2] * earth.pos[2]
-    - projected * projected;
-  const disc = earth.R * earth.R - perp2;
-  if (disc < 0) return null;
-  const distance = projected - sqrt(disc);
-  return [ax * distance, ay * distance, az * distance];
+  const axis = solarEclipseAxis(earth.pos, moon.pos, earth.R, moon.R, SUN_RADIUS_TRUE);
+  return axis ? axis.point : null;
 }
 
 /** Apply a named camera pose, render twice, and wait for the GPU to settle. */

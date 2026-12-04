@@ -52,9 +52,45 @@ const LUNAR_DISTANCE_TERMS = [
   [2, -1, -2, 0, 10056], [1, 0, 1, 0, 6322], [2, -2, 0, 0, -9884],
 ];
 
+/**
+ * Solar-eclipse axis geometry. Sun at the origin, all positions in the same
+ * length unit. Returns null when the Sun-Moon axis misses the Earth; otherwise
+ * the sunward intersection point, angular radii, separation and the fraction of
+ * the solar disc still visible there. Pure; used by the eclipse pose and tests.
+ */
+function solarEclipseAxis(earthPos, moonPos, earthRadius, moonRadius, sunRadius) {
+  const axisLength = hypot(moonPos[0], moonPos[1], moonPos[2]);
+  if (!(axisLength > 0)) return null;
+  const ax = moonPos[0] / axisLength;
+  const ay = moonPos[1] / axisLength;
+  const az = moonPos[2] / axisLength;
+  const projected = earthPos[0] * ax + earthPos[1] * ay + earthPos[2] * az;
+  const perp2 = earthPos[0] * earthPos[0] + earthPos[1] * earthPos[1] + earthPos[2] * earthPos[2]
+    - projected * projected;
+  const disc = earthRadius * earthRadius - perp2;
+  if (disc < 0) return null;
+  const t = projected - sqrt(disc);
+  const point = [ax * t, ay * t, az * t];
+  const toSun = [-point[0], -point[1], -point[2]];
+  const toMoon = [moonPos[0] - point[0], moonPos[1] - point[1], moonPos[2] - point[2]];
+  const sunLength = hypot(toSun[0], toSun[1], toSun[2]);
+  const moonLength = hypot(toMoon[0], toMoon[1], toMoon[2]);
+  const cosine = clamp((toSun[0] * toMoon[0] + toSun[1] * toMoon[1] + toSun[2] * toMoon[2])
+    / (sunLength * moonLength), -1, 1);
+  const caster = moonRadius / moonLength;
+  const sunAng = sunRadius / sunLength;
+  const separation = acos(cosine);
+  return {
+    point,
+    caster,
+    sunAng,
+    separation,
+    visibility: sunVisibilityFraction(caster, sunAng, separation),
+  };
+}
+
 /** Longitude/latitude/distance of the Moon, geocentric, at J2000+days. */
-function lunarGeocentricPosition(days) {
-  const T = days / 36525;
+function lunarGeocentricPosition(days) {  const T = days / 36525;
   const T2 = T * T;
   const T3 = T2 * T;
   const T4 = T3 * T;

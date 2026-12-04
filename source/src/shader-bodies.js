@@ -1718,7 +1718,8 @@ fn ringPlanetShine(b: Body, pObj: vec3f, sunDir: vec3f) -> vec3f {
   // seen on their unlit face. It scales with the local optical depth, so the
   // tenuous C ring and Cassini division gain little while the B ring lifts.
   let shine = alb * ringPlanetShine(b, p, sd) * clamp(tau, 0.0, 1.0);
-  o.col = vec4f(hue * b.s.x * ((refl * lane + trans) * shadow + shine) * edge, opacity * edge);
+  let selfShadow = select(1.0, ringSelfShadow(b, p, tau, sd), (i32(U.origin.w + 0.5) & 4) == 0);
+  o.col = vec4f(hue * b.s.x * ((refl * lane + trans) * shadow * selfShadow + shine) * edge, opacity * edge);
   o.d = depthOf(t, rd);
   return o;
 }

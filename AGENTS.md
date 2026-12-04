@@ -410,7 +410,7 @@ node ../tools/shoot.mjs \
   --w 1600 --h 900 --wait 500
 ```
 
-Pose speciali in `shots.js`: `saturnwide`, `saturnshadow`, `earthnight`, `earthlimb`, `neptunenight`, `jupitergrs`, `jupiterpolar`, `ringclose`, `belt`, `beltfield`, `orrery`, `milky`.
+Pose speciali in `shots.js`: `saturnwide`, `saturnshadow`, `saturnequinox`, `earthnight`, `earthlimb`, `neptunenight`, `jupitergrs`, `jupiterpolar`, `ringclose`, `belt`, `beltfield`, `orrery`, `milky`.
 
 Per una posa arbitraria:
 
@@ -422,7 +422,7 @@ node ../tools/shoot.mjs --url "file://.../index.html?shot=1" --out ../shots \
 Debug:
 
 ```text
-?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,face,noshadow,nocloud
+?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,face,noshadow,nocloud,noringox
 ?q=high|medium|low
 ?taa=1
 ?perf=1
@@ -480,15 +480,15 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
-- TAA opt-in, ring Hapke/self-shadow/ring-shine, eclissi a overlap esatto, audio UI, label canvas dinamica.
-- Test: 31 verdi; matrice 50 pose headless senza errori.
+- TAA opt-in, ring Hapke/self-shadow/ring-shine/ring-on-ring a equinozio, eclissi a overlap esatto, audio UI, label canvas dinamica.
+- Test: 33 verdi; matrice 51 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Motion vector per il moto dei corpi e adaptive ladder più raffinata (TAA camera già depth-aware).
-- Performance 1080p high: il close-up 1600×900 ha p50 ~14–16 ms ma p95 ~35–37 ms; il target 1080p 60 fps non è garantito.
+- Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~35–37 ms; il target 60 fps stabile (p95) non è garantito.
 - Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
-- Ring doubling/adding completo e ring-on-ring a equinozio; Besselian eclipse predictor.
+- Ring doubling/adding completo al posto dell'integrale radiale a 7 campioni; Besselian eclipse predictor.
 
 ### P2/P3
 

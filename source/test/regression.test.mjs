@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, hapkeH, ringMultipleScattering, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, hapkeH, ringMultipleScattering, ringRadialTransmission, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -100,6 +100,26 @@ test('solar eclipse visibility uses exact disc overlap', () => {
   const partial = m.sunVisibilityFraction(0.006, 0.0047, 0.005);
   assert.ok(partial > 0 && partial < 1, `partial ${partial}`);
   assert.ok(m.sunVisibilityFraction(0.006, 0.0047, 0.009) > partial);
+});
+
+test('solar-eclipse axis intersects Earth at the 2026 and 2027 total eclipses', () => {
+  const axisAt = (iso) => {
+    const day = (Date.parse(iso) - m.EPOCH) / 864e5;
+    const earth = m.vsop87Position('earth', day);
+    const auKm = m.AU_IN_EARTH_RADII * 6371;
+    const earthPos = [earth.x * auKm, earth.y * auKm, earth.z * auKm];
+    const lunar = m.lunarGeocentricPosition(day);
+    const moonPos = [earthPos[0] + lunar.x, earthPos[1] + lunar.y, earthPos[2] + lunar.z];
+    return m.solarEclipseAxis(earthPos, moonPos, 6371, 1737.4, 696340);
+  };
+  const total = axisAt('2026-08-12T17:47:00Z');
+  assert.ok(total, '2026 axis should hit Earth');
+  assert.ok(total.visibility < 0.02, `2026 visibility ${total.visibility}`);
+  const total27 = axisAt('2027-08-02T10:07:00Z');
+  assert.ok(total27, '2027 axis should hit Earth');
+  assert.ok(total27.visibility < 0.02, `2027 visibility ${total27.visibility}`);
+  const quiet = axisAt('2026-01-04T12:00:00Z');
+  assert.ok(!quiet || quiet.visibility > 0.9, `quiet visibility ${quiet && quiet.visibility}`);
 });
 
 test('Moon distance stays in the real perigee/apogee band', () => {
@@ -344,6 +364,16 @@ test('Hapke H-function and multiple scattering are physical', () => {
   assert.ok(Number.isFinite(dark) && dark >= 0);
   assert.ok(Number.isFinite(bright) && bright > dark);
   assert.ok(bright < 0.5, `unexpected multiple-scattering energy ${bright}`);
+});
+
+test('ring-on-ring transmission only reacts to excess radial optical depth', () => {
+  assert.equal(m.ringRadialTransmission(0.8, 0.8, 0.01), 1);
+  assert.equal(m.ringRadialTransmission(0.1, 0.05, 0.01), 1);
+  const shadowed = m.ringRadialTransmission(0.05, 1.8, 0.001);
+  const milder = m.ringRadialTransmission(0.05, 1.8, 0.02);
+  assert.ok(shadowed >= 0 && shadowed < 0.1, `shadowed ${shadowed}`);
+  assert.ok(milder > shadowed && milder < 1, `milder ${milder}`);
+  assert.ok(Number.isFinite(m.ringRadialTransmission(0, 4.5, 0)));
 });
 
 test('Saturn ring shadow LUT is generated, finite, and preserves the main gaps', () => {

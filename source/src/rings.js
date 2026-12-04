@@ -147,6 +147,11 @@ function ringMultipleScattering(mu0, mu, w) {
   return (albedo / (4 * PI)) * (a / max(a + b, 1e-4)) * max(hapkeH(a, albedo) * hapkeH(b, albedo) - 1, 0);
 }
 
+/** Excess transmittance from ring material at neighbouring radii. */
+function ringRadialTransmission(tauLocal, tauPath, muSun) {
+  return exp(-max(tauPath - tauLocal, 0) / (2 * max(muSun, 0.0008)));
+}
+
 function buildRingParticles(count, style, seed) {
   const random = createRandom(seed);
   const data = new Float32Array(count * 8);
