@@ -18,6 +18,8 @@ let starBindGroup;
 
 let ringParticleBindGroupLayout;
 let ringParticlePipelineLayout;
+let ringCullBindGroupLayout;
+let ringCullPipelineLayout;
 
 let orbitBindGroupLayout;
 let orbitPipelineLayout;
@@ -131,9 +133,21 @@ function initRingParticleBinding() {
       { binding: 3, visibility: VERTEX_FRAGMENT, buffer: {} },
       { binding: 4, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 5, visibility: VERTEX_FRAGMENT, sampler: {} },
+      { binding: 6, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
     ],
   });
   ringParticlePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ringParticleBindGroupLayout] });
+  ringCullBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: SHADER_STAGE.COMPUTE, buffer: {} },
+      { binding: 1, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'read-only-storage' } },
+      { binding: 2, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'read-only-storage' } },
+      { binding: 3, visibility: SHADER_STAGE.COMPUTE, buffer: {} },
+      { binding: 4, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
+      { binding: 5, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
+    ],
+  });
+  ringCullPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ringCullBindGroupLayout] });
 }
 
 /** Heliocentric and local moon orbit polylines, with one palette per draw. */

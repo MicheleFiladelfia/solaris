@@ -11,6 +11,7 @@ let thinRingPipeline;
 let skyPipeline;
 let starPipeline;
 let ringParticlePipeline;
+let ringCullPipeline;
 let orbitPipeline;
 let orbitVelocityPipeline;
 let beltPipeline;
@@ -61,6 +62,10 @@ function initScenePipelines() {
   ringParticlePipeline = createScenePipeline(W_RINGPART, 'vs', 'fs', {
     layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
   });
+  ringCullPipeline = device.createComputePipeline({
+    layout: ringCullPipelineLayout,
+    compute: { module: createShaderModule(W_RINGPART_CULL), entryPoint: 'main' },
+  });
   velocityPipeline = createFullscreenPipeline(createShaderModule(W_VELOCITY), {
     layout: velocityPipelineLayout, topology: 'triangle-strip', ms: 0,
   });
@@ -87,6 +92,13 @@ function initRingParticleGroups() {
     gpuQueue.writeBuffer(particleBuffer, 0, particleData);
 
     const paramsBuffer = device.createBuffer({ size: 16, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+    const visibleBuffer = device.createBuffer({ size: count * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
+    const indirectBuffer = device.createBuffer({
+      size: 16,
+      usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.INDIRECT | BUFFER_USAGE.COPY_DST,
+    });
+    const indirectValues = new Uint32Array([4, 0, 0, 0]);
+    gpuQueue.writeBuffer(indirectBuffer, 0, indirectValues);
     const bindGroup = device.createBindGroup({
       layout: ringParticleBindGroupLayout,
       entries: [
@@ -96,6 +108,18 @@ function initRingParticleGroups() {
         { binding: 3, resource: { buffer: paramsBuffer } },
         { binding: 4, resource: ringLutView },
         { binding: 5, resource: ringLutSampler },
+        { binding: 6, resource: { buffer: visibleBuffer } },
+      ],
+    });
+    const cullBindGroup = device.createBindGroup({
+      layout: ringCullBindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformBuffer } },
+        { binding: 1, resource: { buffer: bodyBuffer } },
+        { binding: 2, resource: { buffer: particleBuffer } },
+        { binding: 3, resource: { buffer: paramsBuffer } },
+        { binding: 4, resource: { buffer: visibleBuffer } },
+        { binding: 5, resource: { buffer: indirectBuffer } },
       ],
     });
 
@@ -103,6 +127,9 @@ function initRingParticleGroups() {
       bodyIndex,
       paramsBuffer,
       bindGroup,
+      cullBindGroup,
+      indirectBuffer,
+      indirectValues,
       count,
       period: body.ring[3] || 0.16,
     });

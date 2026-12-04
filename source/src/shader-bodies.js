@@ -1744,6 +1744,7 @@ struct RP { v: vec4f }; // body slot, first particle, count, period at 1 R
 @group(0) @binding(3) var<uniform> RPU: RP;
 @group(0) @binding(4) var tRingLut: texture_2d<f32>;
 @group(0) @binding(5) var sRingLut: sampler;
+@group(0) @binding(6) var<storage, read> VIS: array<u32>;
 // Normal optical depth from the same runtime LUT as the analytic ring surface.
 fn particleTau(b: Body, r: f32) -> f32 {
   let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
@@ -1762,8 +1763,9 @@ struct O {
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
   let b = B[u32(RPU.v.x)];
-  let q = P[ii * 2u];
-  let q1 = P[ii * 2u + 1u];
+  let src = VIS[ii];
+  let q = P[src * 2u];
+  let q1 = P[src * 2u + 1u];
   let r = q.x;
   let nn = TAU / (max(RPU.v.w, 0.01) * pow(r, 1.5));
   let M = q.y + nn * U.misc.x;
@@ -1843,5 +1845,41 @@ struct O {
   let nl = clamp(in.light.x * in.uv.x + in.light.y * in.uv.y + in.light.z * nz, 0.0, 1.0);
   let lit = mix(1.0, smoothstep(0.0, 0.16, nl) * (0.22 + 0.95 * nl), (1.0 - in.tiny) * 0.85);
   return vec4f(in.col * (mask * lit + glint), mask * lit);
+}
+`;
+
+// ---------------------------------------------------------------------------
+// GPU culling for ring boulders. The compacted visible indices feed an indirect
+// draw; the main ring-particle shader uses VIS[ii] instead of the raw slot.
+// ---------------------------------------------------------------------------
+const W_RINGPART_CULL = W_LIB + /*wgsl*/`
+struct Body { c: vec4f, e: vec4f, m0: vec4f, m1: vec4f, m2: vec4f, g: vec4f, k: vec4f, s: vec4f };
+struct RP { v: vec4f };
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> B: array<Body>;
+@group(0) @binding(2) var<storage, read> P: array<vec4f>;
+@group(0) @binding(3) var<uniform> RPU: RP;
+@group(0) @binding(4) var<storage, read_write> VIS: array<u32>;
+@group(0) @binding(5) var<storage, read_write> IND: array<atomic<u32>>;
+fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let ii = id.x;
+  let count = u32(RPU.v.z);
+  if (ii >= count) { return; }
+  let b = B[u32(RPU.v.x)];
+  let q = P[ii * 2u];
+  let r = q.x;
+  let nn = TAU / (max(RPU.v.w, 0.01) * pow(r, 1.5));
+  let M = q.y + nn * U.misc.x;
+  let local = vec3f(r * cos(M), r * sin(M), q.z) * b.e.x;
+  let wp = b.c.xyz + b2w(b, local);
+  let d = wp - U.cam.xyz;
+  let zf = dot(d, U.fwd.xyz);
+  if (zf <= 0.01) { return; }
+  let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
+  if (abs(ndc.x) > 1.35 || abs(ndc.y) > 1.35) { return; }
+  let slot = atomicAdd(&IND[1], 1u);
+  if (slot < count) { VIS[slot] = ii; }
 }
 `;

@@ -68,14 +68,8 @@ function encodeBodiesAndRings(pass) {
   if (ringGroups.length && !isDebugPassEnabled('noringpart')) {
     pass.setPipeline(ringParticlePipeline);
     for (const group of ringGroups) {
-      const body = BODY[group.bodyIndex];
-      const distance = bodyDistances[group.bodyIndex] || 0;
-      // Distant ring boulders are sub-pixel; keep the close-up budget while
-      // culling the orrery view where they cannot be resolved.
-      const farScale = distance > (body.R || 1) * 900 ? 0.28
-        : distance > (body.R || 1) * 220 ? 0.55 : 1;
       pass.setBindGroup(0, group.bindGroup);
-      pass.draw(4, max(0, round(group.count * perfDetail * farScale)), 0, 0);
+      pass.drawIndirect(group.indirectBuffer, 0);
     }
     pass.setBindGroup(0, sceneBindGroup);
   }
@@ -128,6 +122,20 @@ function encodeGlow(pass) {
   pass.setPipeline(glowPipeline);
   pass.setBindGroup(0, sceneBindGroup);
   pass.draw(4, drawCounts.glow, 0, drawCounts.opaque);
+}
+
+/** GPU frustum culling for ring boulders into indirect draw buffers. */
+function encodeRingCull(encoder) {
+  if (!ringCullPipeline || !ringGroups.length || isDebugPassEnabled('noringpart')) return;
+  for (const group of ringGroups) group.indirectValues[1] = 0;
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(ringCullPipeline);
+  for (const group of ringGroups) {
+    gpuQueue.writeBuffer(group.indirectBuffer, 4, group.indirectValues.subarray(1, 2));
+    pass.setBindGroup(0, group.cullBindGroup);
+    pass.dispatchWorkgroups(Math.ceil(group.count / 64));
+  }
+  pass.end();
 }
 
 /** GPU frustum culling for belt/Kuiper instances into indirect draw buffers. */
@@ -269,6 +277,7 @@ function renderFrame() {
     return;
   }
 
+  encodeRingCull(encoder);
   encodeBeltCull(encoder);
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
