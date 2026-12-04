@@ -16,6 +16,7 @@ let fpsSeconds = 0;
 let adaptiveSeconds = 0;
 let adaptiveFrames = 0;
 let adaptiveCooldown = 0;
+let adaptiveSamples = [];
 let detailSeconds = 0;
 let detailFrames = 0;
 let detailCooldown = 0;
@@ -154,23 +155,31 @@ function updateAdaptiveResolution(dt) {
   // Dynamic resolution is opt-in: destroying/recreating every HDR target was
   // visible as a black flash on slower GPUs. `?adaptive=1` restores it for
   // users who prefer a steadier frame rate over a stable native image.
-  if (!queryParams.has('adaptive') || headlessMode || dt <= 0 || document.hidden) return;
+  if (!adaptiveMode || dt <= 0 || document.hidden) return;
   adaptiveCooldown = max(0, adaptiveCooldown - dt);
   adaptiveSeconds += dt;
   adaptiveFrames++;
+  if (gpuFrameMs > 0) {
+    adaptiveSamples.push(gpuFrameMs);
+    if (adaptiveSamples.length > 120) adaptiveSamples.shift();
+  }
   if (adaptiveSeconds <= 1.5) return;
 
   const averageFrameSeconds = adaptiveSeconds / max(adaptiveFrames, 1);
+  let p95 = 0;
+  if (adaptiveSamples.length > 12) {
+    const sorted = [...adaptiveSamples].sort((a, b) => a - b);
+    p95 = sorted[Math.floor(sorted.length * 0.95)] / 1000;
+  }
   const maximumPixels = min(2560 * 1440, displayWidth * displayHeight);
 
-  // Only downshift, with a long cooldown. The old 90% step every 1.5 s
-  // destroyed/recreated every HDR target while the GPU still had work in
-  // flight, producing the black flash and the visible resolution pumping.
-  if (averageFrameSeconds > 0.024 && pixelBudget > PIXMIN && adaptiveCooldown <= 0) {
-    pixelBudget = max(PIXMIN, pixelBudget * 0.82);
-    adaptiveCooldown = 5.0;
+  // The controller watches p95, not just the mean: a 60 Hz target needs the
+  // slow tail under 16.6 ms, not only a fast median.
+  if ((p95 > 0.017 || averageFrameSeconds > 0.020) && pixelBudget > PIXMIN && adaptiveCooldown <= 0) {
+    pixelBudget = max(PIXMIN, pixelBudget * 0.85);
+    adaptiveCooldown = 2.0;
     resizeRenderer(true);
-  } else if (averageFrameSeconds < 0.009 && pixelBudget < maximumPixels && adaptiveCooldown <= 0) {
+  } else if (p95 > 0 && p95 < 0.012 && averageFrameSeconds < 0.012 && pixelBudget < maximumPixels && adaptiveCooldown <= 0) {
     pixelBudget = min(maximumPixels, pixelBudget * 1.04);
     adaptiveCooldown = 12.0;
     resizeRenderer(true);
@@ -178,6 +187,7 @@ function updateAdaptiveResolution(dt) {
 
   adaptiveSeconds = 0;
   adaptiveFrames = 0;
+  adaptiveSamples = [];
 }
 
 function frame(now) {

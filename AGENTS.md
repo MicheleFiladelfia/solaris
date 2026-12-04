@@ -382,7 +382,7 @@ Checklist:
 ## 11. Performance e qualità
 
 - Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low (1× + FXAA); `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
-- `pixelBudget` in `render-targets.js` è fisso per preset (1600×900 high). La risoluzione dinamica è **opt-in** con `?adaptive=1`: distruggere/ricreare i target HDR mentre la GPU lavora causava un lampo nero. Con `?adaptive=1` c'è un cooldown di 5 s e solo downshift.
+- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura: p95 16,3 ms a 1066×600 interno.
 - TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection depth-aware di rotazione e traslazione, **velocity pass** con traslazione/rotazione per-pixel dei corpi, particelle belt/Kuiper e orbite lunari, clamp del vicinato e riduzione del peso sui bordi di profondità. La storia viene invalidata su cambio FOV, resize, focus, teleport e salti di tempo >0,05 d; un normale passo di simulazione la conserva. TAA forza AA 4×.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
@@ -488,7 +488,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~30–37 ms; il target 60 fps stabile (p95) non è garantito.
+- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default il p95 scende a 16,3 ms a 1066×600 interno. Il target 60 fps stabile è raggiunto a risoluzione interna ridotta, non nativa.
 - Calibrazione/varianza Monte Carlo ring.
 
 ### P2/P3

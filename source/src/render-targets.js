@@ -31,6 +31,15 @@ let upsampleGroups = [];
 let prefilterBindGroup;
 let postBindGroup;
 
+/** Destroy old targets only after the GPU has finished their last submit. */
+function deferredDestroy(textures) {
+  const list = textures.filter(Boolean);
+  if (!list.length) return;
+  gpuQueue.onSubmittedWorkDone().then(() => {
+    for (const texture of list) texture.destroy();
+  }).catch(() => {});
+}
+
 /** Allocate a target and (re)build the pass descriptors that reference it. */
 function resizeRenderer(force) {
   displayWidth = max(2, round((canvas.clientWidth || innerWidth) * min(devicePixelRatio || 1, DPRMAX)));
@@ -48,9 +57,7 @@ function resizeRenderer(force) {
   canvas.height = renderHeight;
   gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
 
-  for (const texture of [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, ...bloomTextures]) {
-    texture?.destroy();
-  }
+  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, ...bloomTextures];
 
   msaaTexture = AA > 1
     ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
@@ -85,6 +92,7 @@ function resizeRenderer(force) {
   }
 
   buildPassDescriptors();
+  deferredDestroy(oldTextures);
 }
 
 /** Main scene pass: MSAA resolve target + depth. */

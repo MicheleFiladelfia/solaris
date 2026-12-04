@@ -48,6 +48,7 @@ const qualityLevel = resolveQualityLevel();
 const headlessMode = queryParams.has('shot');
 /** Opt-in temporal supersampling; off by default because it needs a reset on camera motion. */
 const taaMode = queryParams.has('taa');
+const adaptiveMode = queryParams.has('adaptive') || (qualityLevel === 0 && !headlessMode && !queryParams.has('noadaptive'));
 // Detail ladder: quality drops before resolution, so the render targets never
 // have to be recreated. `?detail=0.7` pins it for benchmarks.
 const detailParam = parseFloat(queryParams.get('detail') || '');
@@ -61,6 +62,6 @@ const AA = taaMode ? 4 : qualityLevel > 1 ? 1 : 4;   // MSAA sample count (TAA n
 const OCT = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 6; // octaves for procedural detail
 const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
 const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.2 : 1.35;
-const PIXMIN = qualityLevel > 1 ? 40e4 : 70e4;       // adaptive-resolution floor
+const PIXMIN = qualityLevel > 1 ? 32e4 : 45e4;       // adaptive-resolution floor
 const RING_PART_N = qualityLevel > 1 ? 12000 : qualityLevel ? 28000 : 60000;
 const BLOOM_N = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 5;
