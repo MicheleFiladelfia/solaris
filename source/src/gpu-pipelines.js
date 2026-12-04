@@ -12,6 +12,7 @@ let skyPipeline;
 let starPipeline;
 let ringParticlePipeline;
 let orbitPipeline;
+let orbitVelocityPipeline;
 let beltPipeline;
 let beltVelocityPipeline;
 let markerPipeline;
@@ -110,6 +111,9 @@ function initRingParticleGroups() {
 function initOrbitPipeline() {
   orbitPipeline = createFullscreenPipeline(createShaderModule(W_ORBIT), {
     layout: orbitPipelineLayout, blend: ADDITIVE_BLEND, topology: 'line-strip', depth: 'greater', ms: 1,
+  });
+  orbitVelocityPipeline = createFullscreenPipeline(createShaderModule(W_ORBIT_VELOCITY), {
+    layout: orbitPipelineLayout, topology: 'line-strip', ms: 0,
   });
 }
 

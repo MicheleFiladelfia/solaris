@@ -341,3 +341,48 @@ fn projectBelt(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, tanX: f3
   return vec4f(in.vel, in.valid, 1.0);
 }
 `;
+
+// Moon-orbit motion vectors: the path vertices move with the parent body, so
+// the screen displacement is the parent's current-vs-previous projection.
+const W_ORBIT_VELOCITY = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> P: array<vec4f>;
+struct PV { current: vec4f, previous: vec4f };
+@group(0) @binding(2) var<uniform> PVU: PV;
+struct VO {
+  @builtin(position) p: vec4f,
+  @location(0) @interpolate(flat) vel: vec2f,
+  @location(1) @interpolate(flat) valid: f32,
+};
+fn projectOrbitVertex(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, tanX: f32, tanY: f32) -> vec3f {
+  let d = w - cam;
+  let zf = dot(d, fwd);
+  if (zf <= 1e-4) { return vec3f(-9.0); }
+  let ndc = vec2f(dot(d, rgt) / (zf * tanX), dot(d, up) / (zf * tanY));
+  return vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, zf);
+}
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o: VO;
+  let stride = ${MOON_N}u;
+  let wp = P[ii * stride + vi].xyz;
+  let d = wp - U.origin.xyz;
+  let zf = dot(d, U.fwd.xyz);
+  let xc = dot(d, U.rgt.xyz) / U.rgt.w;
+  let yc = dot(d, U.upv.xyz) / U.fwd.w;
+  o.p = vec4f(xc, yc, U.upv.w, zf);
+  let c = projectOrbitVertex(PVU.current.xyz, U.origin.xyz, U.fwd.xyz, U.rgt.xyz, U.upv.xyz, U.rgt.w, U.fwd.w);
+  let p = projectOrbitVertex(PVU.previous.xyz, U.prevCam.xyz, U.prevFwd.xyz, U.prevRgt.xyz, U.prevUp.xyz, U.prevRgt.w, U.prevFwd.w);
+  var velocity = vec2f(0.0);
+  var valid = 0.0;
+  if (c.z > 0.0 && p.z > 0.0) {
+    velocity = c.xy - p.xy;
+    valid = select(0.0, 1.0, length(velocity) > 2e-6);
+  }
+  o.vel = velocity;
+  o.valid = valid;
+  return o;
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  return vec4f(in.vel, in.valid, 1.0);
+}
+`;

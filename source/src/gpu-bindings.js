@@ -24,6 +24,7 @@ let orbitPipelineLayout;
 let orbitDimBindGroup;
 let orbitHotBindGroup;
 let orbitMoonBindGroup;
+let orbitVelocityBindGroup;
 
 let beltBindGroupLayout;
 let beltPipelineLayout;
@@ -163,6 +164,14 @@ function initOrbitBindings() {
       { binding: 0, resource: { buffer: uniformBuffer } },
       { binding: 1, resource: { buffer: moonOrbitBuffer } },
       { binding: 2, resource: { buffer: orbitMoonUniformBuffer } },
+    ],
+  });
+  orbitVelocityBindGroup = device.createBindGroup({
+    layout: orbitBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: moonOrbitBuffer } },
+      { binding: 2, resource: { buffer: moonOrbitVelocityBuffer } },
     ],
   });
 }

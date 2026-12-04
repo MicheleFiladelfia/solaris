@@ -138,6 +138,11 @@ function encodeVelocityPass(encoder) {
     pass.setBindGroup(0, kuiperBindGroup);
     pass.draw(4, KUIPER_INSTANCE_COUNT, 0, 0);
   }
+  if (orbitVelocityPipeline && visibleMoonOrbitCount) {
+    pass.setPipeline(orbitVelocityPipeline);
+    pass.setBindGroup(0, orbitVelocityBindGroup);
+    pass.draw(MOON_N, visibleMoonOrbitCount, 0, 0);
+  }
   pass.end();
 }
 

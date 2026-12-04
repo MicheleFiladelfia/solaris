@@ -102,6 +102,9 @@ function computeSunScreenVisibility(sunDistance, tanX) {
 }
 
 /** Rebuild the local moon-orbit geometry for the focused planet. */
+let moonOrbitParentIndex = -1;
+let moonOrbitPrevParent = new Float64Array(3);
+
 function updateMoonOrbitGeometry() {
   const focused = BODY[focus];
   const moonParent = focused.el ? focus : focused.parent > 0 ? focused.parent : -1;
@@ -111,6 +114,27 @@ function updateMoonOrbitGeometry() {
 
   if (visibleMoonOrbitCount) {
     gpuQueue.writeBuffer(moonOrbitBuffer, 0, moonOrbitData, 0, visibleMoonOrbitCount * MOON_N * 4);
+    const parent = BODY[moonParent];
+    if (moonOrbitParentIndex !== moonParent) {
+      moonOrbitParentIndex = moonParent;
+      moonOrbitPrevParent[0] = parent.pos[0];
+      moonOrbitPrevParent[1] = parent.pos[1];
+      moonOrbitPrevParent[2] = parent.pos[2];
+    }
+    moonOrbitVelocityFloats[0] = parent.pos[0];
+    moonOrbitVelocityFloats[1] = parent.pos[1];
+    moonOrbitVelocityFloats[2] = parent.pos[2];
+    moonOrbitVelocityFloats[3] = 1;
+    moonOrbitVelocityFloats[4] = moonOrbitPrevParent[0];
+    moonOrbitVelocityFloats[5] = moonOrbitPrevParent[1];
+    moonOrbitVelocityFloats[6] = moonOrbitPrevParent[2];
+    moonOrbitVelocityFloats[7] = 1;
+    gpuQueue.writeBuffer(moonOrbitVelocityBuffer, 0, moonOrbitVelocityFloats);
+    moonOrbitPrevParent[0] = parent.pos[0];
+    moonOrbitPrevParent[1] = parent.pos[1];
+    moonOrbitPrevParent[2] = parent.pos[2];
+  } else {
+    moonOrbitParentIndex = -1;
   }
 }
 

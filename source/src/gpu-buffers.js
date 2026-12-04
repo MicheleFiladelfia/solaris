@@ -36,6 +36,8 @@ let orbitMoonValues;
 let orbitDimUniformBuffer;
 let orbitHotUniformBuffer;
 let orbitMoonUniformBuffer;
+let moonOrbitVelocityFloats;
+let moonOrbitVelocityBuffer;
 
 // Asteroid belts.
 let beltData;
@@ -135,6 +137,8 @@ function initGpuBuffers() {
   orbitDimUniformBuffer = device.createBuffer({ size: 16, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
   orbitHotUniformBuffer = device.createBuffer({ size: 16, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
   orbitMoonUniformBuffer = device.createBuffer({ size: 16, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+  moonOrbitVelocityFloats = new Float32Array(8);
+  moonOrbitVelocityBuffer = device.createBuffer({ size: 32, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
   gpuQueue.writeBuffer(orbitDimUniformBuffer, 0, orbitDimValues);
   gpuQueue.writeBuffer(orbitHotUniformBuffer, 0, orbitHotValues);
   gpuQueue.writeBuffer(orbitMoonUniformBuffer, 0, orbitMoonValues);
