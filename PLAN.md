@@ -1383,7 +1383,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB, exposure compensation `+/-` con HUD EV.
 - **Venere:** clamp del continuum del cloud deck; il piccolo punto nero procedurale che compariva a distanza è stato rimosso, e il dettaglio close-up non usa più il layer di bump universale (che creava rughe poco credibili).
 - **Frame pacing:** AA 4× high / FXAA low, `?adaptive=1` opt-in con cooldown 5 s, budget fisso 1600×900 high; niente più pump di risoluzione e niente ricreazione dei target HDR nel percorso predefinito.
-- **Test:** 22 test verdi; nuova copertura per assi, rotazioni IAU, epoca orbite, tutte le pose; build/check verdi; screenshot di tutte le 43 pose.
+- **Test:** 27 test verdi; copertura per assi, rotazioni IAU, VSOP87D, epoca orbite, LUT anelli, Galileiane, Saturniane e tutte le pose; build/check verdi; matrice di 50 pose headless senza errori.
 
 ### 14.2 Parziale / da rifinire
 
@@ -1406,4 +1406,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 4. Accessibilità completa e audio feedback.
 5. Ring self-shadowing e multiple scattering fisico completo.
 
-Il commit corrente è `93e2176`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `6a8ea09`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
