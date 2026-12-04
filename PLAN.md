@@ -1408,4 +1408,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 4. Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
 5. Full-3D ring radiative transfer con più ordini laterali e calibrazione radiometrica per l'equinozio.
 
-Il commit corrente è `772a679`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `f95f5a3`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
