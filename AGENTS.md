@@ -387,7 +387,7 @@ Checklist:
 ## 11. Performance e qualità
 
 - Preset: `qualityLevel 0=high, 1=medium, 2=low`; default **AA=1 + FXAA** su tutti i preset, MSAA 4× solo con `?msaa=4` o TAA; `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
-- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: adaptive p50 2,4 ms a 834×470; il default high FXAA 1× misura GPU p95 **13,17 ms headless** e **11,21 ms non-headless** sull'intero frame (scene + post), quindi il target 16,7 ms è raggiunto. `?msaa=4` è la modalità qualità opzionale (~30 ms).
+- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: adaptive p50 2,4 ms a 834×470; il default high FXAA 1× misura GPU p95 **13,76 ms headless** e **10,75 ms non-headless** sull'intero frame (scene + post), quindi il target 16,7 ms è raggiunto. `?msaa=4` è la modalità qualità opzionale (~30 ms).
 - TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection depth-aware di rotazione e traslazione, **velocity pass** con traslazione/rotazione per-pixel dei corpi, particelle belt/Kuiper e orbite lunari, clamp del vicinato e riduzione del peso sui bordi di profondità. La storia viene invalidata su cambio FOV, resize, focus, teleport e salti di tempo >0,05 d; un normale passo di simulazione la conserva. TAA forza AA 4×.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
@@ -494,13 +494,13 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati, lune irregolari Phoebe/Hyperion/Nereid/Proteus e le 12 Uraniane/Nettuniane con elementi osculanti JPL 2026 e test di drift 2050, sonde con state vector JPL 2026 (LEO/L2/interstellari).
 - TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con Hi-Z occlusion culling, compute sky bake/mip, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 47 verdi; matrice 70 pose headless senza errori.
+- Test: 48 verdi; matrice 70 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance high: default FXAA 1× a 1600×900 misura GPU p95 **11,21 ms non-headless** e **13,17 ms headless** sull'intero frame; `?msaa=4` è la modalità qualità (~30 ms). Adaptive a 792×806 misura GPU p95 16,52 ms. Il p95 rAF resta limitato dal compositor (19,3 ms contro un floor di scena vuota 19,5 ms).
-- Calibrazione MC/doubling corretta e testata; sky bake e mip chain sono compute (storage rgba16float, un dispatch per livello); Hi-Z occlusion culling half-res per belt/Kuiper/ring con reprojection; update compute delle posizioni ring; crater AO ambientale.
+- Performance high: default FXAA 1× a 1600×900 misura GPU p95 **10,75 ms non-headless** e **13,76 ms headless** sull'intero frame; `?msaa=4` è la modalità qualità (~30 ms). Adaptive a 792×806 misura GPU p95 16,52 ms. Il p95 rAF resta limitato dal compositor (19,3 ms contro un floor di scena vuota 19,5 ms).
+- Calibrazione MC/doubling corretta e testata; sky bake e mip chain sono compute (storage rgba16float, un dispatch per livello); Hi-Z occlusion culling half-res per belt/Kuiper/ring con reprojection; update compute delle posizioni ring; crater AO ambientale; SSAO screen-space (`?ssao=1`); compute bloom.
 - C4: ACES/AgX/PBR Neutral selezionabili (`?tone=`, tasto J). C5: displacement geometrico radiale small-body in close-up; niente texture array/data pack per vincolo.
 
 ### P2/P3

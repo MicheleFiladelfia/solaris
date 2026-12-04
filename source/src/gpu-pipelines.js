@@ -33,6 +33,10 @@ let downsamplePipeline;
 let upsamplePipeline;
 let postPipeline;
 let depthResolvePipeline;
+let depthResolve1xPipeline;
+let ssaoPipeline;
+let bloomPrefilterCompute;
+let bloomDownCompute;
 let histogramPipeline;
 let hiZPipeline;
 let noopPipeline;
@@ -189,6 +193,22 @@ function initPostPipelines() {
   depthResolvePipeline = device.createComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_DEPTH_RESOLVE), entryPoint: 'main' },
+  });
+  depthResolve1xPipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_DEPTH_RESOLVE_1X), entryPoint: 'main' },
+  });
+  ssaoPipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_SSAO), entryPoint: 'main' },
+  });
+  bloomPrefilterCompute = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_BLOOM_PREFILTER_C), entryPoint: 'main' },
+  });
+  bloomDownCompute = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_BLOOM_DOWN_C), entryPoint: 'main' },
   });
   histogramPipeline = device.createComputePipeline({
     layout: 'auto',

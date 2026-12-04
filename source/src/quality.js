@@ -59,6 +59,7 @@ const detailParam = parseFloat(queryParams.get('detail') || '');
 const detailAdaptive = !Number.isFinite(detailParam);
 const dofMode = queryParams.has('dof');
 const histogramMode = queryParams.has('histogram');
+const ssaoMode = queryParams.has('ssao');
 let perfDetail = detailAdaptive ? 1 : Math.max(0.5, Math.min(1, detailParam));
 
 // Derived feature budgets. Every GPU allocation reads these instead of

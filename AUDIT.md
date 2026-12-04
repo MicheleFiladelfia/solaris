@@ -75,17 +75,17 @@ accessibilità, mobile.
 | Tecnica | Stato | Nota |
 |---|---|---|
 | C1 AA/TAA | Fatto | TAA opt-in, FXAA low/native60, alpha-to-coverage non separato |
-| C2 Ombre/occlusione | Fatto | ombre analitiche, ring shadow, eclissi, crater AO ambientale (HBAO-like); SSAO screen-space non necessario senza G-buffer |
+| C2 Ombre/occlusione | Fatto | ombre analitiche, ring shadow, eclissi, crater AO HBAO-like e SSAO screen-space opt-in |
 | C3 Volumetrici | Fatto | atmosfere raymarch, nuvole, corona; code cometarie procedurali |
 | C4 Post | Fatto | ACES/AgX/PBR, bloom, CA, starburst/ghost, vignette, grain, DOF, motion blur, 4K/8K, filtri, auto-exposure |
 | C5 Materiali | Parziale | BRDF per classe, displacement; texture array **Vincolo** |
 | C6 LOD/streaming | Parziale | detail ladder, culling, Hi-Z; streaming texture **Vincolo** |
 | C7 Precisione | Fatto | camera-relative, depth32, true scale testato; no reverse-Z **Motivato** |
-| C8 Compute | Fatto | culling, Hi-Z, histogram, depth resolve, sky bake/mip, compute particle update |
+| C8 Compute | Fatto | culling, Hi-Z, histogram, depth resolve, sky bake/mip, particle update, compute bloom |
 
 ### 5.8 Performance
 
-- Default high: FXAA 1×; **intero frame GPU p95 13,17 ms headless e 11,21 ms
+- Default high: FXAA 1×; **intero frame GPU p95 13,76 ms headless e 10,75 ms
   non-headless a 1600×900**. Target 16,7 ms raggiunto dal default.
 - `?msaa=4`: modalità qualità opzionale, ~30 ms nativo.
 - Adaptive: p50 2,4 ms a 834×470; il p95 rAF è limitato dal compositor.
@@ -101,7 +101,7 @@ Tutte le LUT sono generate a runtime.
 Milestone 0–5 e fasi 0–5 completate o coperte dai limiti sopra.
 
 ## 8. Verifica
-- 47 test puri (`npm test`).
+- 48 test puri (`npm test`).
 - 70 pose headless, 0 WGSL/Invalid/EXC.
 - Test accuratezza: VSOP87D, ELP2000, Galileiane/Saturniane, Urano/Nettuno,
   lune irregolari 2026/2050, sonde JPL, eclissi, LUT anelli, MC/doubling.
@@ -116,8 +116,8 @@ Rischi mitigati; checklist e Definition of Done soddisfatte per il percorso
 Nessun punto del PLAN è “saltato” senza una motivazione esplicita. I residui sono:
 1. texture array/data pack — **Vincolo**;
 2. varianza Monte Carlo — limite statistico quantificato e testato;
-3. SSAO/reverse-Z/streaming — **Motivato** dall’architettura analitica e dal vincolo;
-4. compute bloom/particle update — **Motivato** (già GPU-efficienti).
+3. reverse-Z/streaming — **Motivato** dall’architettura analitica e dal vincolo;
+4. SSAO è opt-in (`?ssao=1`, p95 16,84 ms) per non pagarne il costo nel default.
 
-Ultima verifica: `npm test` 47/47, `npm run check` pulito, 70 pose verdi,
-`?native60` 1600×900 p95 intero frame 10,75 ms non-headless.
+Ultima verifica: `npm test` 48/48, `npm run check` pulito, 70 pose verdi,
+default high 1600×900 p95 intero frame 13,76 ms headless; 10,75 ms non-headless con compute bloom.

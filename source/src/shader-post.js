@@ -155,6 +155,8 @@ const W_POST = W_LIB + W_QUAD + /*wgsl*/`
 @group(0) @binding(3) var tBloom: texture_2d<f32>;
 @group(0) @binding(4) var tVelocity: texture_2d<f32>;
 @group(0) @binding(5) var tDepthResolve: texture_2d<f32>;
+@group(0) @binding(6) var tSSAO: texture_2d<f32>;
+@group(0) @binding(7) var tBloom2: texture_2d<f32>;
 fn aces(x: vec3f) -> vec3f {
   let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
@@ -236,6 +238,10 @@ fn fxaa(uv: vec2f) -> vec3f {
   let uv = in.uv;
   var sceneCol = textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb;
   if (U.misc2.w > 0.5) { sceneCol = fxaa(uv); }
+  if (U.tone.w > 0.5) {
+    let ao = textureLoad(tSSAO, vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * vec2f(textureDimensions(tSSAO, 0))), 0).r;
+    sceneCol *= mix(1.0, ao, 0.60);
+  }
   // C4 chromatic aberration: a sub-pixel radial channel split, photo only.
   if ((i32(U.origin.w + 0.5) & 8) != 0) {
     let ca = (uv - vec2f(0.5)) * 0.0022;
@@ -274,7 +280,8 @@ fn fxaa(uv: vec2f) -> vec3f {
   }
   var col = sceneCol;
   let bl = textureSampleLevel(tBloom, sSrc, uv, 0.0).rgb;
-  col += bl * 0.050;
+  let bl2 = textureSampleLevel(tBloom2, sSrc, uv, 0.0).rgb;
+  col += bl * 0.050 + bl2 * 0.032;
   let sunUV = U.misc3.xy;
   let sv = U.misc3.z;
   if (sv > 0.001) {
@@ -381,5 +388,127 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let c = textureLoad(tSrc, vec2i(s.x, min(s.y + 1, srcDims.y - 1)), 0).r;
   let d = textureLoad(tSrc, s1, 0).r;
   textureStore(tDst, vec2i(id.xy), vec4f(min(min(a, b), min(c, d)), 0.0, 0.0, 0.0));
+}
+`;
+
+
+// Single-sample depth resolve for the default FXAA path (no MSAA depth).
+const W_DEPTH_RESOLVE_1X = /*wgsl*/`
+@group(0) @binding(0) var tDepth: texture_depth_2d;
+@group(0) @binding(1) var tOut: texture_storage_2d<r32float, write>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tOut);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  textureStore(tOut, vec2i(id.xy), vec4f(textureLoad(tDepth, vec2i(id.xy), 0), 0.0, 0.0, 0.0));
+}
+`;
+
+// Screen-space ambient occlusion from the resolved depth buffer. Normals are
+// reconstructed from neighbouring positions; 8 hemisphere taps reject samples
+// behind the surface. This is deliberately opt-in (?ssao=1): it costs a
+// half-resolution compute pass and is only meaningful on close-up bodies.
+const W_SSAO = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var tDepth: texture_2d<f32>;
+@group(0) @binding(1) var tOut: texture_storage_2d<r32float, write>;
+@group(0) @binding(2) var<uniform> U: Uni;
+fn posAt(uv: vec2f) -> vec3f {
+  let dims = vec2f(textureDimensions(tDepth));
+  let p = vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * dims);
+  let d = textureLoad(tDepth, p, 0).r;
+  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+  let rd = normalize(U.fwd.xyz + U.rgt.xyz * ndc.x * U.rgt.w + U.upv.xyz * ndc.y * U.fwd.w);
+  return rd * (U.upv.w / max(d, 1e-5));
+}
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tOut);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  let uv = (vec2f(id.xy) + 0.5) / vec2f(dims);
+  let depthDims = vec2f(textureDimensions(tDepth));
+  let depth = textureLoad(tDepth, vec2i(uv * depthDims), 0).r;
+  if (depth < 1e-5 || depth > 0.9999) {
+    textureStore(tOut, vec2i(id.xy), vec4f(1.0));
+    return;
+  }
+  let p = posAt(uv);
+  let texel = 1.0 / depthDims;
+  let px = posAt(uv + vec2f(texel.x, 0.0));
+  let py = posAt(uv + vec2f(0.0, texel.y));
+  var n = normalize(cross(px - p, py - p));
+  let toCam = normalize(-p);
+  if (dot(n, toCam) < 0.0) { n = -n; }
+  let z = length(p);
+  var occ = 0.0;
+  for (var i = 0; i < 8; i++) {
+    let angle = f32(i) * 0.785398 + hash13(vec3f(uv * 931.0, 3.7)) * 1.3;
+    let radius = (2.5 + f32(i % 3) * 3.2) * 0.0016;
+    let su = uv + vec2f(cos(angle), sin(angle)) * radius;
+    if (su.x <= 0.002 || su.x >= 0.998 || su.y <= 0.002 || su.y >= 0.998) { continue; }
+    let sd = textureLoad(tDepth, vec2i(su * depthDims), 0).r;
+    if (sd < 1e-5 || sd > 0.9999) { continue; }
+    let sp = posAt(su);
+    let diff = sp - p;
+    if (dot(diff, n) > 0.012 * z && length(diff) < z * 0.55) { occ += 1.0; }
+  }
+  let ao = clamp(1.0 - occ / 8.0 * 0.80, 0.0, 1.0);
+  textureStore(tOut, vec2i(id.xy), vec4f(ao));
+}
+`;
+
+
+// ---------------------------------------------------------------------------
+// Compute bloom: HDR prefilter, 2x2 downsample and multi-scale accumulation.
+// ---------------------------------------------------------------------------
+const W_BLOOM_PREFILTER_C = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var tSrc: texture_2d<f32>;
+@group(0) @binding(1) var tDst: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(2) var<uniform> U: Uni;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tDst);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  let srcDims = vec2i(textureDimensions(tSrc));
+  let s = vec2i(id.xy * 2u);
+  let a = textureLoad(tSrc, min(s, srcDims - 1), 0).rgb;
+  let b = textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb;
+  let c = textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb;
+  let d = textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb;
+  let col = (a + b + c + d) * 0.25;
+  let lum = max(max(col.r, col.g), col.b) * U.misc2.z;
+  let w = smoothstep(0.0, 1.10, lum - 2.20);
+  textureStore(tDst, vec2i(id.xy), vec4f(col * w, 1.0));
+}
+`;
+const W_BLOOM_DOWN_C = /*wgsl*/`
+@group(0) @binding(0) var tSrc: texture_2d<f32>;
+@group(0) @binding(1) var tDst: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tDst);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  let srcDims = vec2i(textureDimensions(tSrc));
+  let s = vec2i(id.xy * 2u);
+  let a = textureLoad(tSrc, min(s, srcDims - 1), 0).rgb;
+  let b = textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb;
+  let c = textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb;
+  let d = textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb;
+  textureStore(tDst, vec2i(id.xy), vec4f((a + b + c + d) * 0.25, 1.0));
+}
+`;
+const W_BLOOM_ACCUM_C = /*wgsl*/`
+struct BP { v: vec4f };
+@group(0) @binding(0) var tSrc: texture_2d<f32>;
+@group(0) @binding(1) var tAccum: texture_storage_2d<rgba16float, read_write>;
+@group(0) @binding(2) var<uniform> P: BP;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tAccum);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  let uv = (vec2f(id.xy) + 0.5) / vec2f(dims);
+  let srcDims = vec2f(textureDimensions(tSrc));
+  let c = textureLoad(tSrc, vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * srcDims), 0).rgb;
+  let prev = select(textureLoad(tAccum, vec2i(id.xy)).rgb, vec3f(0.0), P.v.y > 0.5);
+  textureStore(tAccum, vec2i(id.xy), vec4f(prev + c * P.v.x, 1.0));
 }
 `;

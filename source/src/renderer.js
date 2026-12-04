@@ -249,12 +249,22 @@ function encodeDepthResolve(encoder) {
   // Hi-Z only needs a depth sample every other frame; the cull passes use the
   // previous pyramid anyway, so halving the update rate is invisible. Photo
   // mode keeps a fresh resolve for DOF.
-  hiZThisFrame = (hiZFrameCounter++ & 1) === 0 || photoMode || dofMode;
+  hiZThisFrame = (hiZFrameCounter++ & 1) === 0 || photoMode || dofMode || ssaoMode;
   if (!hiZThisFrame) return;
   const pass = encoder.beginComputePass();
-  pass.setPipeline(depthResolvePipeline);
+  pass.setPipeline(AA > 1 ? depthResolvePipeline : depthResolve1xPipeline);
   pass.setBindGroup(0, depthResolveBindGroup);
   pass.dispatchWorkgroups(Math.ceil(renderWidth / 8), Math.ceil(renderHeight / 8));
+  pass.end();
+}
+
+/** Screen-space ambient occlusion from the resolved depth buffer. */
+function encodeSSAO(encoder) {
+  if (!ssaoMode || !ssaoBindGroup) return;
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(ssaoPipeline);
+  pass.setBindGroup(0, ssaoBindGroup);
+  pass.dispatchWorkgroups(Math.ceil(ssaoTexture.width / 8), Math.ceil(ssaoTexture.height / 8));
   pass.end();
 }
 
@@ -300,27 +310,15 @@ function encodeTaaResolve(encoder) {
   );
 }
 
-/** Bloom: prefilter the scene, then downsample and upsample. */
+/** Compute bloom: prefilter/downsample then accumulate every scale. */
 function encodeBloomChain(encoder) {
-  let pass = encoder.beginRenderPass(prefilterPass);
-  pass.setPipeline(prefilterPipeline);
-  pass.setBindGroup(0, prefilterBindGroup);
-  pass.draw(3);
-  pass.end();
-
-  for (let i = 0; i < downsamplePasses.length; i++) {
-    pass = encoder.beginRenderPass(downsamplePasses[i]);
-    pass.setPipeline(downsamplePipeline);
-    pass.setBindGroup(0, downsampleGroups[i]);
-    pass.draw(3);
-    pass.end();
-  }
-
-  for (let i = 0; i < upsamplePasses.length; i++) {
-    pass = encoder.beginRenderPass(upsamplePasses[i]);
-    pass.setPipeline(upsamplePipeline);
-    pass.setBindGroup(0, upsampleGroups[i]);
-    pass.draw(3);
+  if (!bloomDownGroups.length) return;
+  for (let i = 0; i < bloomDownGroups.length; i++) {
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(i === 0 ? bloomPrefilterCompute : bloomDownCompute);
+    pass.setBindGroup(0, bloomDownGroups[i]);
+    const tex = bloomTextures[i];
+    pass.dispatchWorkgroups(Math.ceil(tex.width / 8), Math.ceil(tex.height / 8));
     pass.end();
   }
 }
@@ -385,6 +383,88 @@ function renderFrame() {
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
   encodeDepthResolve(encoder);
+  encodeSSAO(encoder);
+  encodeHiZ(encoder);
+  encodeHistogram(encoder);
+
+  if (taaMode) encodeTaaResolve(encoder);
+
+  if (isDebugPassEnabled('nopost')) {
+    encodeNoPostPass(encoder);
+    resolveFrameTimestamp(encoder, timestampSlot);
+    gpuQueue.submit([encoder.finish()]);
+    readGpuTimestamp(timestampSlot);
+    return;
+  }
+
+  if (!isDebugPassEnabled('nobloom') && !(native60Mode && perfDetail < 0.45)) encodeBloomChain(encoder);
+  encodeComposite(encoder);
+  resolveFrameTimestamp(encoder, timestampSlot);
+  gpuQueue.submit([encoder.finish()]);
+  readGpuTimestamp(timestampSlot);
+  mapHistogram();
+}
+/** Final ACES/composite pass to the swap chain. */
+function encodeComposite(encoder) {
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
+    timestampWrites: timestampQuerySet
+      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
+      : undefined,
+  });
+  pass.setPipeline(postPipeline);
+  pass.setBindGroup(0, postBindGroup);
+  pass.draw(3);
+  pass.end();
+}
+
+/** Debug path: copy the HDR scene directly to the canvas, skipping bloom. */
+function encodeNoPostPass(encoder) {
+  const bindGroup = device.createBindGroup({
+    layout: copyPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: sceneTexture.createView() },
+      { binding: 1, resource: blitSampler },
+    ],
+  });
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
+    timestampWrites: timestampQuerySet
+      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
+      : undefined,
+  });
+  pass.setPipeline(copyPipeline);
+  pass.setBindGroup(0, bindGroup);
+  pass.draw(3);
+  pass.end();
+}
+
+function resolveFrameTimestamp(encoder, slot) {
+  if (slot < 0) return;
+  encoder.resolveQuerySet(timestampQuerySet, 0, 4, timestampResolveBuffer, 0);
+  encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffers[slot], 0, 32);
+}
+
+/** Render one complete frame. */
+function renderFrame() {
+  updateCameraBasis();
+  updateFrameUniforms();
+
+  const encoder = device.createCommandEncoder();
+
+  if (isDebugPassEnabled('face')) {
+    encodeSkyFacePreview(encoder);
+    gpuQueue.submit([encoder.finish()]);
+    return;
+  }
+
+  const timestampSlot = acquireTimestampSlot();
+  encodeRingCull(encoder);
+  encodeBeltCull(encoder);
+  encodeVelocityPass(encoder);
+  encodeScenePass(encoder);
+  encodeDepthResolve(encoder);
+  encodeSSAO(encoder);
   encodeHiZ(encoder);
   encodeHistogram(encoder);
 

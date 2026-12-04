@@ -780,6 +780,15 @@ test('ring particles are position-updated in compute and solids get crater AO', 
   assert.match(shader, /parLit \* 0\.048 \* s\.ao/);
 });
 
+test('screen-space SSAO and compute bloom shaders are present and wired', () => {
+  const shader = readFileSync(path.join(src, 'shader-post.js'), 'utf8');
+  assert.match(shader, /const W_SSAO =/);
+  assert.match(shader, /texture_storage_2d<r32float, write>/);
+  assert.match(shader, /const W_BLOOM_PREFILTER_C =/);
+  assert.match(shader, /texture_storage_2d<rgba16float, write>/);
+  assert.match(shader, /@binding\(7\) var tBloom2/);
+});
+
 test('verification poses stay inside the supported clock range', () => {
   for (const pose of Object.values(m.SHOT_POSES)) {
     const day = pose[4];

@@ -295,7 +295,7 @@ function updateFrameUniforms() {
   uniforms[68] = toneMapper;
   uniforms[69] = (hiZValid && !travel && !isDebugPassEnabled('nohiz')) ? 1 : 0;
   uniforms[70] = perfDetail;
-  uniforms[71] = 0;
+  uniforms[71] = ssaoMode ? 1 : 0;
 
   updateTaaUniforms(uniforms);
 

@@ -21,6 +21,9 @@ let velocityTexture = null;
 let depthResolveTexture = null;
 let depthResolveBindGroup = null;
 let histogramBindGroup = null;
+let ssaoTexture = null;
+let ssaoBindGroup = null;
+let bloomDownGroups = [];
 let hiZTexture = null;
 let hiZLevels = 0;
 let hiZBindGroups = [];
@@ -65,7 +68,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   canvas.height = renderHeight;
   gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
 
-  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ...bloomTextures];
+  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ssaoTexture, ...bloomTextures];
 
   msaaTexture = AA > 1
     ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
@@ -86,6 +89,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   hiZLevels = Math.min(4, hiZLevelCount(hiZWidth, hiZHeight));
   hiZTexture = createRenderTexture(hiZWidth, hiZHeight, 'r32float', TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_SRC, { mips: hiZLevels });
   hiZValid = false;
+  ssaoTexture = createRenderTexture(max(1, Math.ceil(renderWidth / 2)), max(1, Math.ceil(renderHeight / 2)), 'r32float', TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING);
   if (taaMode) {
     const taaUsage = TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING
       | TEXTURE_USAGE.COPY_SRC | TEXTURE_USAGE.COPY_DST;
@@ -99,10 +103,10 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   bloomTextures = [];
   for (let i = 0; i < BLOOM_N; i++) {
     bloomTextures.push(createRenderTexture(
-      renderWidth >> (i + 2),
-      renderHeight >> (i + 2),
+      max(1, renderWidth >> (i + 1)),
+      max(1, renderHeight >> (i + 1)),
       HDR_FORMAT,
-      TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING,
+      TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING,
     ));
   }
 
@@ -177,59 +181,52 @@ function buildPrefilterDescriptor() {
   });
 }
 
-/** Downsample then additive upsample through the bloom mip chain. */
+/** Compute bloom: HDR prefilter and 2x2 downsample chain. */
 function buildBloomDescriptors() {
-  downsamplePasses = [];
-  downsampleGroups = [];
-  upsamplePasses = [];
-  upsampleGroups = [];
-
-  downsampleGroups.push(device.createBindGroup({
-    layout: downsamplePipeline.getBindGroupLayout(0),
+  bloomDownGroups = [];
+  if (!bloomPrefilterCompute || !bloomDownCompute) return;
+  bloomDownGroups.push(device.createBindGroup({
+    layout: bloomPrefilterCompute.getBindGroupLayout(0),
     entries: [
-      { binding: 0, resource: prefilterTexture.createView() },
-      { binding: 1, resource: blitSampler },
+      { binding: 0, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
+      { binding: 1, resource: bloomTextures[0].createView() },
+      { binding: 2, resource: { buffer: uniformBuffer } },
     ],
   }));
-  downsamplePasses.push({ colorAttachments: [clearAttachment(bloomTextures[0].createView())] });
-
   for (let i = 1; i < BLOOM_N; i++) {
-    downsampleGroups.push(device.createBindGroup({
-      layout: downsamplePipeline.getBindGroupLayout(0),
+    bloomDownGroups.push(device.createBindGroup({
+      layout: bloomDownCompute.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: bloomTextures[i - 1].createView() },
-        { binding: 1, resource: blitSampler },
+        { binding: 1, resource: bloomTextures[i].createView() },
       ],
     }));
-    downsamplePasses.push({ colorAttachments: [clearAttachment(bloomTextures[i].createView())] });
-  }
-
-  for (let i = BLOOM_N - 1; i >= 1; i--) {
-    upsampleGroups.push(device.createBindGroup({
-      layout: upsamplePipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: bloomTextures[i].createView() },
-        { binding: 1, resource: blitSampler },
-      ],
-    }));
-    upsamplePasses.push({
-      colorAttachments: [{
-        view: bloomTextures[i - 1].createView(),
-        loadOp: 'load',
-        storeOp: 'store',
-      }],
-    });
   }
 }
 
 /** Compute bind group for the MSAA depth resolve used by photo DOF. */
 function buildDepthResolveDescriptor() {
-  depthResolveBindGroup = AA > 1 && depthResolvePipeline
+  const resolvePipeline = AA > 1 ? depthResolvePipeline : depthResolve1xPipeline;
+  depthResolveBindGroup = resolvePipeline && depthResolveTexture
     ? device.createBindGroup({
-      layout: depthResolvePipeline.getBindGroupLayout(0),
+      layout: resolvePipeline.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: depthTexture.createView() },
         { binding: 1, resource: depthResolveTexture.createView() },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for screen-space ambient occlusion. */
+function buildSSAODescriptor() {
+  ssaoBindGroup = ssaoPipeline && ssaoTexture && depthResolveBindGroup
+    ? device.createBindGroup({
+      layout: ssaoPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthResolveTexture.createView() },
+        { binding: 1, resource: ssaoTexture.createView() },
+        { binding: 2, resource: { buffer: uniformBuffer } },
       ],
     })
     : null;
@@ -281,8 +278,10 @@ function buildPostDescriptor() {
       { binding: 1, resource: blitSampler },
       { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
       { binding: 3, resource: bloomTextures[0].createView() },
+      { binding: 7, resource: bloomTextures[BLOOM_N - 1].createView() },
       { binding: 4, resource: velocityTexture.createView() },
       { binding: 5, resource: depthResolveTexture.createView() },
+      { binding: 6, resource: ssaoTexture.createView() },
     ],
   });
 }
@@ -296,6 +295,328 @@ function buildPassDescriptors() {
   buildBloomDescriptors();
   buildDepthResolveDescriptor();
   buildHiZDescriptor();
+  buildSSAODescriptor();
+  buildHistogramDescriptor();
+  buildPostDescriptor();
+}
+
+/** Configure the canvas for the current size and register the resize handler. */
+function setupResizeHandler() {
+  let pendingFrame = 0;
+  addEventListener('resize', () => {
+    if (pendingFrame) return;
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = 0;
+      resizeRenderer();
+    });
+  });
+}
+/** Compute bind group for the MSAA depth resolve used by photo DOF. */
+function buildDepthResolveDescriptor() {
+  const resolvePipeline = AA > 1 ? depthResolvePipeline : depthResolve1xPipeline;
+  depthResolveBindGroup = resolvePipeline && depthResolveTexture
+    ? device.createBindGroup({
+      layout: resolvePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthTexture.createView() },
+        { binding: 1, resource: depthResolveTexture.createView() },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for screen-space ambient occlusion. */
+function buildSSAODescriptor() {
+  ssaoBindGroup = ssaoPipeline && ssaoTexture && depthResolveBindGroup
+    ? device.createBindGroup({
+      layout: ssaoPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthResolveTexture.createView() },
+        { binding: 1, resource: ssaoTexture.createView() },
+        { binding: 2, resource: { buffer: uniformBuffer } },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for the scene luminance histogram. */
+function buildHistogramDescriptor() {
+  histogramBindGroup = histogramPipeline
+    ? device.createBindGroup({
+      layout: histogramPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: sceneTexture.createView() },
+        { binding: 1, resource: { buffer: histogramBuffer } },
+      ],
+    })
+    : null;
+}
+
+/** Depth-pyramid bind groups and the shared cull-pass sampler. */
+function buildHiZDescriptor() {
+  hiZBindGroups = [];
+  hiZCullBindGroup = null;
+  if (!hiZPipeline || !hiZTexture || !depthResolveTexture || !hiZCullBindGroupLayout) return;
+  hiZCullBindGroup = device.createBindGroup({
+    layout: hiZCullBindGroupLayout,
+    entries: [{ binding: 0, resource: hiZTexture.createView() }],
+  });
+  for (let level = 0; level < hiZLevels; level++) {
+    const source = level === 0
+      ? depthResolveTexture.createView()
+      : hiZTexture.createView({ baseMipLevel: level - 1, mipLevelCount: 1 });
+    const target = hiZTexture.createView({ baseMipLevel: level, mipLevelCount: 1 });
+    hiZBindGroups.push(device.createBindGroup({
+      layout: hiZPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: source },
+        { binding: 1, resource: target },
+      ],
+    }));
+  }
+}
+
+/** Final composite bind group. */
+function buildPostDescriptor() {
+  postBindGroup = device.createBindGroup({
+    layout: postPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: blitSampler },
+      { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
+      { binding: 3, resource: bloomTextures[0].createView() },
+      { binding: 7, resource: bloomTextures[BLOOM_N - 1].createView() },
+      { binding: 4, resource: velocityTexture.createView() },
+      { binding: 5, resource: depthResolveTexture.createView() },
+      { binding: 6, resource: ssaoTexture.createView() },
+    ],
+  });
+}
+
+/** Rebuild the render-pass descriptors and bloom bind groups for the new size. */
+function buildPassDescriptors() {
+  buildScenePassDescriptor();
+  buildTaaDescriptor();
+  buildVelocityDescriptor();
+  buildPrefilterDescriptor();
+  buildBloomDescriptors();
+  buildDepthResolveDescriptor();
+  buildHiZDescriptor();
+  buildSSAODescriptor();
+  buildHistogramDescriptor();
+  buildPostDescriptor();
+}
+
+/** Configure the canvas for the current size and register the resize handler. */
+function setupResizeHandler() {
+  let pendingFrame = 0;
+  addEventListener('resize', () => {
+    if (pendingFrame) return;
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = 0;
+      resizeRenderer();
+    });
+  });
+}
+/** Compute bind group for the MSAA depth resolve used by photo DOF. */
+function buildDepthResolveDescriptor() {
+  const resolvePipeline = AA > 1 ? depthResolvePipeline : depthResolve1xPipeline;
+  depthResolveBindGroup = resolvePipeline && depthResolveTexture
+    ? device.createBindGroup({
+      layout: resolvePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthTexture.createView() },
+        { binding: 1, resource: depthResolveTexture.createView() },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for screen-space ambient occlusion. */
+function buildSSAODescriptor() {
+  ssaoBindGroup = ssaoPipeline && ssaoTexture && depthResolveBindGroup
+    ? device.createBindGroup({
+      layout: ssaoPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthResolveTexture.createView() },
+        { binding: 1, resource: ssaoTexture.createView() },
+        { binding: 2, resource: { buffer: uniformBuffer } },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for the scene luminance histogram. */
+function buildHistogramDescriptor() {
+  histogramBindGroup = histogramPipeline
+    ? device.createBindGroup({
+      layout: histogramPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: sceneTexture.createView() },
+        { binding: 1, resource: { buffer: histogramBuffer } },
+      ],
+    })
+    : null;
+}
+
+/** Depth-pyramid bind groups and the shared cull-pass sampler. */
+function buildHiZDescriptor() {
+  hiZBindGroups = [];
+  hiZCullBindGroup = null;
+  if (!hiZPipeline || !hiZTexture || !depthResolveTexture || !hiZCullBindGroupLayout) return;
+  hiZCullBindGroup = device.createBindGroup({
+    layout: hiZCullBindGroupLayout,
+    entries: [{ binding: 0, resource: hiZTexture.createView() }],
+  });
+  for (let level = 0; level < hiZLevels; level++) {
+    const source = level === 0
+      ? depthResolveTexture.createView()
+      : hiZTexture.createView({ baseMipLevel: level - 1, mipLevelCount: 1 });
+    const target = hiZTexture.createView({ baseMipLevel: level, mipLevelCount: 1 });
+    hiZBindGroups.push(device.createBindGroup({
+      layout: hiZPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: source },
+        { binding: 1, resource: target },
+      ],
+    }));
+  }
+}
+
+/** Final composite bind group. */
+function buildPostDescriptor() {
+  postBindGroup = device.createBindGroup({
+    layout: postPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: blitSampler },
+      { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
+      { binding: 3, resource: bloomTextures[0].createView() },
+      { binding: 7, resource: bloomTextures[BLOOM_N - 1].createView() },
+      { binding: 4, resource: velocityTexture.createView() },
+      { binding: 5, resource: depthResolveTexture.createView() },
+      { binding: 6, resource: ssaoTexture.createView() },
+    ],
+  });
+}
+
+/** Rebuild the render-pass descriptors and bloom bind groups for the new size. */
+function buildPassDescriptors() {
+  buildScenePassDescriptor();
+  buildTaaDescriptor();
+  buildVelocityDescriptor();
+  buildPrefilterDescriptor();
+  buildBloomDescriptors();
+  buildDepthResolveDescriptor();
+  buildHiZDescriptor();
+  buildSSAODescriptor();
+  buildHistogramDescriptor();
+  buildPostDescriptor();
+}
+
+/** Configure the canvas for the current size and register the resize handler. */
+function setupResizeHandler() {
+  let pendingFrame = 0;
+  addEventListener('resize', () => {
+    if (pendingFrame) return;
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = 0;
+      resizeRenderer();
+    });
+  });
+}
+/** Compute bind group for the MSAA depth resolve used by photo DOF. */
+function buildDepthResolveDescriptor() {
+  const resolvePipeline = AA > 1 ? depthResolvePipeline : depthResolve1xPipeline;
+  depthResolveBindGroup = resolvePipeline && depthResolveTexture
+    ? device.createBindGroup({
+      layout: resolvePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthTexture.createView() },
+        { binding: 1, resource: depthResolveTexture.createView() },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for screen-space ambient occlusion. */
+function buildSSAODescriptor() {
+  ssaoBindGroup = ssaoPipeline && ssaoTexture && depthResolveBindGroup
+    ? device.createBindGroup({
+      layout: ssaoPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthResolveTexture.createView() },
+        { binding: 1, resource: ssaoTexture.createView() },
+        { binding: 2, resource: { buffer: uniformBuffer } },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for the scene luminance histogram. */
+function buildHistogramDescriptor() {
+  histogramBindGroup = histogramPipeline
+    ? device.createBindGroup({
+      layout: histogramPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: sceneTexture.createView() },
+        { binding: 1, resource: { buffer: histogramBuffer } },
+      ],
+    })
+    : null;
+}
+
+/** Depth-pyramid bind groups and the shared cull-pass sampler. */
+function buildHiZDescriptor() {
+  hiZBindGroups = [];
+  hiZCullBindGroup = null;
+  if (!hiZPipeline || !hiZTexture || !depthResolveTexture || !hiZCullBindGroupLayout) return;
+  hiZCullBindGroup = device.createBindGroup({
+    layout: hiZCullBindGroupLayout,
+    entries: [{ binding: 0, resource: hiZTexture.createView() }],
+  });
+  for (let level = 0; level < hiZLevels; level++) {
+    const source = level === 0
+      ? depthResolveTexture.createView()
+      : hiZTexture.createView({ baseMipLevel: level - 1, mipLevelCount: 1 });
+    const target = hiZTexture.createView({ baseMipLevel: level, mipLevelCount: 1 });
+    hiZBindGroups.push(device.createBindGroup({
+      layout: hiZPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: source },
+        { binding: 1, resource: target },
+      ],
+    }));
+  }
+}
+
+/** Final composite bind group. */
+function buildPostDescriptor() {
+  postBindGroup = device.createBindGroup({
+    layout: postPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: blitSampler },
+      { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
+      { binding: 3, resource: bloomTextures[0].createView() },
+      { binding: 7, resource: bloomTextures[BLOOM_N - 1].createView() },
+      { binding: 4, resource: velocityTexture.createView() },
+      { binding: 5, resource: depthResolveTexture.createView() },
+      { binding: 6, resource: ssaoTexture.createView() },
+    ],
+  });
+}
+
+/** Rebuild the render-pass descriptors and bloom bind groups for the new size. */
+function buildPassDescriptors() {
+  buildScenePassDescriptor();
+  buildTaaDescriptor();
+  buildVelocityDescriptor();
+  buildPrefilterDescriptor();
+  buildBloomDescriptors();
+  buildDepthResolveDescriptor();
+  buildHiZDescriptor();
+  buildSSAODescriptor();
   buildHistogramDescriptor();
   buildPostDescriptor();
 }
