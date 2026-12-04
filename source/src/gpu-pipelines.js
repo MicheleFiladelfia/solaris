@@ -35,6 +35,7 @@ let postPipeline;
 let depthResolvePipeline;
 let histogramPipeline;
 let hiZPipeline;
+let noopPipeline;
 let taaPipeline;
 let velocityPipeline;
 let copyPipeline;
@@ -192,6 +193,10 @@ function initPostPipelines() {
   hiZPipeline = device.createComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_HIZ_BUILD), entryPoint: 'main' },
+  });
+  noopPipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_NOOP), entryPoint: 'main' },
   });
   copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
 }

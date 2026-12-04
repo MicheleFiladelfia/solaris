@@ -1961,14 +1961,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (zf <= 0.01) { return; }
   let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
   if (abs(ndc.x) > 1.35 || abs(ndc.y) > 1.35) { return; }
-  if (U.tone.y > 0.5) {
-    let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998) {
-      let dims = vec2f(textureDimensions(tHiZ, 0));
-      let coord = vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * dims);
-      let occluder = textureLoad(tHiZ, coord, 0).r;
-      let zParticle = U.upv.w / zf;
-      if (occluder > 1e-6 && zParticle < occluder * 0.97) { return; }
+  if (U.tone.y > 0.5 && U.prevUp.w > 0.5) {
+    // Ring records are camera-relative to the current frame; rebuild the
+    // absolute position before reprojecting into the previous depth pyramid.
+    let pd = wp + U.origin.xyz - U.prevCam.xyz;
+    let pz = dot(pd, U.prevFwd.xyz);
+    if (pz > 0.01) {
+      let pndc = vec2f(dot(pd, U.prevRgt.xyz) / pz / U.prevRgt.w,
+                       dot(pd, U.prevUp.xyz) / pz / U.prevFwd.w);
+      if (abs(pndc.x) <= 1.0 && abs(pndc.y) <= 1.0) {
+        let uv = vec2f(pndc.x * 0.5 + 0.5, 0.5 - pndc.y * 0.5);
+        let dims = vec2f(textureDimensions(tHiZ, 0));
+        let coord = vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * dims);
+        let occluder = textureLoad(tHiZ, coord, 0).r;
+        let zParticle = U.upv.w / pz;
+        if (occluder > 1e-6 && zParticle < occluder * 0.97) { return; }
+      }
     }
   }
   let slot = atomicAdd(&IND[1], 1u);

@@ -164,17 +164,8 @@ let taaPrevSimDays = null;
 
 /** Keep the Halton jitter, history weight and reprojection basis in sync. */
 function updateTaaUniforms(uniforms) {
-  if (!taaMode) {
-    for (let i = 44; i < 64; i++) uniforms[i] = 0;
-    taaPrevBasis = null;
-    taaPrevCam = null;
-    taaPrevSimDays = null;
-    return;
-  }
-  // Camera motion is reprojected through depth; body motion has its own
-  // velocity texture. Only FOV, resize, focus and a large time jump invalidate
-  // the history. A normal time step keeps it so the velocity buffer can do its
-  // job; a date teleport resets.
+  // The previous camera basis is needed both by TAA and by the Hi-Z cull
+  // reprojection, so it is maintained every frame even when TAA is off.
   const snapshot = [fovDegrees, renderWidth, renderHeight, focus];
   const teleported = taaPrevCam
     && hypot(camera.x - taaPrevCam[0], camera.y - taaPrevCam[1], camera.z - taaPrevCam[2])
@@ -185,16 +176,22 @@ function updateTaaUniforms(uniforms) {
   const invalid = !taaPrevCamera || teleported || timeJump
     || taaPrevCamera.some((value, index) => Math.abs(value - snapshot[index]) > 1e-6);
   taaPrevCamera = snapshot;
-  if (invalid) taaIndex = 0;
-  const jitter = TAA_JITTER[taaIndex % TAA_SAMPLES];
-  taaIndex++;
-  uniforms[44] = jitter[0] * 2 / max(renderWidth, 1);
-  uniforms[45] = jitter[1] * 2 / max(renderHeight, 1);
-  uniforms[46] = invalid ? 0 : 0.82;
-  uniforms[47] = previousSimDays;
 
   const aspect = renderWidth / max(renderHeight, 1);
   const currentTanX = tanHalfFov * aspect;
+
+  if (taaMode) {
+    if (invalid) taaIndex = 0;
+    const jitter = TAA_JITTER[taaIndex % TAA_SAMPLES];
+    taaIndex++;
+    uniforms[44] = jitter[0] * 2 / max(renderWidth, 1);
+    uniforms[45] = jitter[1] * 2 / max(renderHeight, 1);
+    uniforms[46] = invalid ? 0 : 0.82;
+    uniforms[47] = previousSimDays;
+  } else {
+    for (let i = 44; i < 48; i++) uniforms[i] = 0;
+  }
+
   if (taaPrevBasis && taaPrevCam) {
     uniforms[48] = taaPrevBasis[0];
     uniforms[49] = taaPrevBasis[1];

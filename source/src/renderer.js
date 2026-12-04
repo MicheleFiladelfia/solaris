@@ -329,6 +329,9 @@ function encodeBloomChain(encoder) {
 function encodeComposite(encoder) {
   const pass = encoder.beginRenderPass({
     colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
+    timestampWrites: timestampQuerySet
+      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
+      : undefined,
   });
   pass.setPipeline(postPipeline);
   pass.setBindGroup(0, postBindGroup);
@@ -347,11 +350,20 @@ function encodeNoPostPass(encoder) {
   });
   const pass = encoder.beginRenderPass({
     colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
+    timestampWrites: timestampQuerySet
+      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
+      : undefined,
   });
   pass.setPipeline(copyPipeline);
   pass.setBindGroup(0, bindGroup);
   pass.draw(3);
   pass.end();
+}
+
+function resolveFrameTimestamp(encoder, slot) {
+  if (slot < 0) return;
+  encoder.resolveQuerySet(timestampQuerySet, 0, 4, timestampResolveBuffer, 0);
+  encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffers[slot], 0, 32);
 }
 
 /** Render one complete frame. */
@@ -367,6 +379,7 @@ function renderFrame() {
     return;
   }
 
+  const timestampSlot = acquireTimestampSlot();
   encodeRingCull(encoder);
   encodeBeltCull(encoder);
   encodeVelocityPass(encoder);
@@ -377,14 +390,9 @@ function renderFrame() {
 
   if (taaMode) encodeTaaResolve(encoder);
 
-  const timestampSlot = acquireTimestampSlot();
-  if (timestampSlot >= 0) {
-    encoder.resolveQuerySet(timestampQuerySet, 0, 2, timestampResolveBuffer, 0);
-    encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffers[timestampSlot], 0, 16);
-  }
-
   if (isDebugPassEnabled('nopost')) {
     encodeNoPostPass(encoder);
+    resolveFrameTimestamp(encoder, timestampSlot);
     gpuQueue.submit([encoder.finish()]);
     readGpuTimestamp(timestampSlot);
     return;
@@ -392,6 +400,7 @@ function renderFrame() {
 
   if (!isDebugPassEnabled('nobloom') && !(native60Mode && perfDetail < 0.45)) encodeBloomChain(encoder);
   encodeComposite(encoder);
+  resolveFrameTimestamp(encoder, timestampSlot);
   gpuQueue.submit([encoder.finish()]);
   readGpuTimestamp(timestampSlot);
   mapHistogram();

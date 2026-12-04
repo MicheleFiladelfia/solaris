@@ -493,3 +493,9 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f };
   var o: O; o.p = vec4f(q[i], 0.0, 1.0); o.uv = vec2f(q[i].x * 0.5 + 0.5, 0.5 - q[i].y * 0.5); return o;
 }
 `;
+
+// No-op compute pass used only to bracket whole-frame GPU timestamps.
+const W_NOOP = /*wgsl*/`
+@compute @workgroup_size(1)
+fn main() {}
+`;

@@ -28,18 +28,21 @@ let timestampResolveBuffer = null;
 let timestampReadBuffers = [];
 let timestampPendingSlots = new Uint8Array(8);
 let timestampHistory = [];
+let timestampTotalHistory = [];
 let timestampWriteSlot = 0;
 let gpuFrameMs = 0;
+let gpuTotalMs = 0;
+let lastTimestampValues = [];
 const TIMESTAMP_SLOTS = 8;
 if (requestTimestamp) {
-  timestampQuerySet = device.createQuerySet({ type: 'timestamp', count: 2 });
+  timestampQuerySet = device.createQuerySet({ type: 'timestamp', count: 4 });
   timestampResolveBuffer = device.createBuffer({
-    size: 16,
+    size: 32,
     usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
   });
   for (let i = 0; i < TIMESTAMP_SLOTS; i++) {
     timestampReadBuffers.push(device.createBuffer({
-      size: 16,
+      size: 32,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     }));
   }
@@ -81,11 +84,18 @@ function readGpuTimestamp(slot) {
   timestampPendingSlots[slot] = 1;
   buffer.mapAsync(GPUMapMode.READ).then(() => {
     const values = new BigUint64Array(buffer.getMappedRange());
-    const delta = Number(values[1] - values[0]) / 1e6;
-    if (Number.isFinite(delta) && delta >= 0) {
-      gpuFrameMs = delta;
-      timestampHistory.push(delta);
+    lastTimestampValues = Array.from(values, (v) => Number(v));
+    const sceneMs = Number(values[1] - values[0]) / 1e6;
+    const totalMs = Number(values[3] - values[0]) / 1e6;
+    if (Number.isFinite(sceneMs) && sceneMs >= 0) {
+      gpuFrameMs = sceneMs;
+      timestampHistory.push(sceneMs);
       if (timestampHistory.length > 600) timestampHistory.shift();
+    }
+    if (Number.isFinite(totalMs) && totalMs >= 0) {
+      gpuTotalMs = totalMs;
+      timestampTotalHistory.push(totalMs);
+      if (timestampTotalHistory.length > 600) timestampTotalHistory.shift();
     }
     buffer.unmap();
     timestampPendingSlots[slot] = 0;

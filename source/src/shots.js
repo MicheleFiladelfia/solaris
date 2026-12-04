@@ -6,6 +6,7 @@
 const SHOT_POSES = {
   phoebe: ['phoebe', 0.9, 0.2, 0.8], hyperion: ['hyperion', 0.9, 0.2, 0.8],
   nereid: ['nereid', 0.9, 0.2, 0.8], proteus: ['proteus', 0.9, 0.2, 0.8],
+  caliban: ['caliban', 0.9, 0.2, 0.8], sycorax: ['sycorax', 0.9, 0.2, 0.8],
   saturn: ['saturn', 0.95, 0.30], jupiter: ['jupiter', 0.85, 0.22], earth: ['earth', 0.8, 0.18],
   moon: ['moon', 0.9, 0.15], mars: ['mars', 0.8, 0.2], venus: ['venus', 0.85, 0.15],
   mercury: ['mercury', 0.8, 0.2], sun: ['sun', 0.7, 0.15], uranus: ['uranus', 1.4, 0.25],
@@ -166,7 +167,7 @@ window.__shot = async (name) => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 };
 
-window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA} detail=${perfDetail.toFixed(2)} tone=${['aces','agx','pbr'][toneMapper]}${histogramMode ? ` hist=${histogramExposure.toFixed(2)}` : ''}`
+window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA} detail=${perfDetail.toFixed(2)} tone=${['aces','agx','pbr'][toneMapper]}${histogramMode ? ` hist=${histogramExposure.toFixed(2)}` : ''}${timestampQuerySet ? ` frame=${gpuTotalMs.toFixed(2)}ms` : ''}`
   + (timestampQuerySet ? ` gpu=${gpuFrameMs.toFixed(2)}ms` : '');
 
 /** Eclipse geometry probe: sub-lunar point, angular radii, visibility. */
@@ -318,6 +319,8 @@ window.__hizProbe = async () => {
 };
 
 window.__gpuHistory = () => JSON.stringify(timestampHistory);
+window.__gpuTotalHistory = () => JSON.stringify(timestampTotalHistory);
+window.__gpuRaw = () => JSON.stringify(lastTimestampValues);
 window.__resetGpuHistory = () => { timestampHistory.length = 0; };
 
 window.__hiz = async () => {

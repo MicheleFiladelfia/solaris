@@ -417,12 +417,16 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
       [4219325.1499, 7611459.3348, 752808.0032], 250000],
     ['proteus', [30383.3478, -102054.0210, -50103.3876],
       [-101306.0158, 28124.6116, 52907.7232], 250000],
+    ['caliban', [-6591262.6471, -56810.9137, -469213.4328],
+      [7611211.8813, -860669.2392, -406722.1081], 600000, 9834],
+    ['sycorax', [3186353.3522, 16562000.1166, -116229.2026],
+      [6903146.5973, -4412478.6132, -3711176.7922], 1700000, 9834],
   ];
   const day2026 = (Date.parse('2026-01-01T12:00:00Z') - m.EPOCH) / 864e5;
   const day2050 = (Date.parse('2050-01-01T12:00:00Z') - m.EPOCH) / 864e5;
   assert.equal(day2026, 9497);
   assert.equal(day2050, 18263);
-  for (const [id, ref2026, ref2050, drift] of refs) {
+  for (const [id, ref2026, ref2050, drift, epochDay = day2026] of refs) {
     const moon = m.MOONS.find((item) => item.id === id);
     assert.ok(moon, id);
     assert.equal(moon.frame, 'ecl');
@@ -436,7 +440,7 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
       const offset = m.moonOrbitOffset(orbit, [0, 0, 1], day, new Float64Array(9), new Float64Array(5));
       return [offset[0] * 6371, offset[1] * 6371, offset[2] * 6371];
     };
-    const near = at(day2026);
+    const near = at(epochDay);
     const nearError = Math.hypot(near[0] - ref2026[0], near[1] - ref2026[1], near[2] - ref2026[2]);
     assert.ok(nearError < 500, `${id} 2026 error ${nearError.toFixed(0)} km`);
     const far = at(day2050);
@@ -446,7 +450,7 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
   const phoebe = m.MOONS.find((item) => item.id === 'phoebe');
   assert.ok(phoebe.inc > 90, 'Phoebe must be retrograde');
   assert.equal(phoebe.kind, 32, 'Phoebe dark irregular kind');
-  for (const id of ['nereid', 'proteus']) {
+  for (const id of ['nereid', 'proteus', 'caliban', 'sycorax']) {
     assert.equal(m.MOONS.find((item) => item.id === id).kind, 32, `${id} dark irregular kind`);
   }
   assert.equal(m.MOONS.find((item) => item.id === 'hyperion').kind, 28, 'Hyperion bright irregular kind');

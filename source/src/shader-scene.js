@@ -432,14 +432,21 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // Hi-Z occlusion: the previous frame's half-resolution minimum-depth
   // pyramid rejects grains behind opaque bodies. The small depth margin keeps
   // the one-frame lag conservative during camera motion.
-  if (U.tone.y > 0.5) {
-    let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998) {
-      let dims = vec2f(textureDimensions(tHiZ, 0));
-      let coord = vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * dims);
-      let occluder = textureLoad(tHiZ, coord, 0).r;
-      let zParticle = U.upv.w / zf;
-      if (occluder > 1e-6 && zParticle < occluder * 0.97) { return; }
+  if (U.tone.y > 0.5 && U.prevUp.w > 0.5) {
+    // Reproject the grain onto the camera that produced the depth pyramid.
+    let pd = wp - U.prevCam.xyz;
+    let pz = dot(pd, U.prevFwd.xyz);
+    if (pz > 0.01) {
+      let pndc = vec2f(dot(pd, U.prevRgt.xyz) / pz / U.prevRgt.w,
+                       dot(pd, U.prevUp.xyz) / pz / U.prevFwd.w);
+      if (abs(pndc.x) <= 1.0 && abs(pndc.y) <= 1.0) {
+        let uv = vec2f(pndc.x * 0.5 + 0.5, 0.5 - pndc.y * 0.5);
+        let dims = vec2f(textureDimensions(tHiZ, 0));
+        let coord = vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * dims);
+        let occluder = textureLoad(tHiZ, coord, 0).r;
+        let zParticle = U.upv.w / pz;
+        if (occluder > 1e-6 && zParticle < occluder * 0.97) { return; }
+      }
     }
   }
   let slot = atomicAdd(&IND[1], 1u);

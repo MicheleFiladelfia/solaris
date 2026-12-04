@@ -121,6 +121,11 @@ const MOONS = [
   { id: 'hyperion', name: 'Hyperion', parent: 'saturn', kind: 28, r: 135.0, axes: [180.1, 133.0, 102.5], a: 1476019.8, P: 21.1746, e: 0.0946513, inc: 27.052589, node: 169.491309, w: 81.988744, phase: 2.0640401406, frame: 'ecl', seed: 3.8 },
   { id: 'nereid', name: 'Nereid', parent: 'neptune', kind: 32, r: 170, axes: [178, 170, 155], a: 5514512.1, P: 360.209, e: 0.7458624, inc: 5.041370, node: 319.374803, w: 296.756048, phase: 3.8235733053, frame: 'ecl', seed: 6.1 },
   { id: 'proteus', name: 'Proteus', parent: 'neptune', kind: 32, r: 210, axes: [210, 202, 198], a: 117674.6, P: 1.12284, e: 0.0004109, inc: 29.059024, node: 48.712175, w: 337.311110, phase: 4.4992130969, frame: 'ecl', seed: 8.9 },
+  // Minor Uranian irregulars: JPL Horizons osculating elements at 2026-12-04,
+  // retrograde ecliptic orbits, phase back-propagated to J2000. 2050 drift is
+  // documented in the regression test (1.5M km Sycorax, 0.5M km Caliban).
+  { id: 'caliban', name: 'Caliban', parent: 'uranus', kind: 32, r: 36, axes: [36, 34, 32], a: 7163105.2, P: 579.2029, e: 0.0784289, inc: 139.508938, node: 175.711371, w: 344.018315, phase: 0.279432717, frame: 'ecl', seed: 4.3 },
+  { id: 'sycorax', name: 'Sycorax', parent: 'uranus', kind: 32, r: 75, axes: [75, 72, 68], a: 12239117.36, P: 1293.61154, e: 0.46186997, inc: 154.344046, node: 259.932042, w: 22.611951, phase: 4.765174867, frame: 'ecl', seed: 9.8 },
 ];
 
 // iconic spacecraft tracked in real time
