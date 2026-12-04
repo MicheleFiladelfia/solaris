@@ -38,6 +38,7 @@ const I18N = {
     toastSnap: 'Snapshot saved', toastLink: 'View link copied', toastLinkFail: 'Could not copy link',
     toastPhoto: 'Photo mode · Press F or Esc to exit', noMatch: 'No matching worlds',
     followOn: 'Follow target on · G to release', followOff: 'Free camera · G to follow target',
+    tourStart: 'Grand Tour started · move to cancel', tourEnd: 'Grand Tour complete',
     search: 'Search 43 worlds & probes…', type: 'Type', radius: 'Radius', mass: 'Mass', grav: 'Gravity',
     temp: 'Temp', day: 'Day', year: 'Orbit', dist: 'Camera distance', sunDist: 'From Sun', phase: 'Phase angle', illum: 'Illuminated', fov: 'FOV', speed: 'Camera speed',
     orbVel: 'Orbital speed', lightTime: 'Light time', relEarth: 'vs Earth', parent: 'Parent', moons: 'Moons & probes',
@@ -45,7 +46,7 @@ const I18N = {
     keys: [
       ['W A S D', 'Fly · <b>Shift</b> warp · <b>E Q</b> up / down · <b>Scroll</b> zoom'],
       ['1 – 9, 0', 'Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 43 worlds'],
-      ['[ ] · R · G', 'Previous / next world · recenter view · <b>Space</b> orbit cam · <b>G</b> follow target'],
+      ['[ ] · R · G', 'Previous / next world · recenter view · <b>Space</b> orbit cam · <b>G</b> follow target · <b>Y</b> Grand Tour'],
       [', . · P T', 'Reverse / speed up / pause / real-time Now'],
       ['Z X C', 'Telescope FOV zoom in / out / reset 50° · <b>+ / -</b> exposure EV'],
       ['O L N I', 'Orbits · labels · minimap · scientific info'],
@@ -82,6 +83,7 @@ const I18N = {
     toastSnap: 'Snapshot salvato', toastLink: 'Link copiato', toastLinkFail: 'Impossibile copiare il link',
     toastPhoto: 'Modalità foto · Premi F o Esc per uscire', noMatch: 'Nessun mondo trovato',
     followOn: 'Inseguimento attivo · G per liberare', followOff: 'Camera libera · G per inseguire il target',
+    tourStart: 'Grand Tour avviato · muoviti per annullare', tourEnd: 'Grand Tour completato',
     search: 'Cerca 43 mondi e sonde…', type: 'Tipo', radius: 'Raggio', mass: 'Massa', grav: 'Gravità',
     temp: 'Temp.', day: 'Giorno', year: 'Orbita', dist: 'Distanza camera', sunDist: 'Dal Sole', phase: 'Angolo di fase', illum: 'Illuminazione', fov: 'FOV', speed: 'Velocità camera',
     orbVel: 'Velocità orbitale', lightTime: 'Tempo luce', relEarth: 'vs Terra', parent: 'Pianeta madre', moons: 'Lune e sonde',
@@ -89,7 +91,7 @@ const I18N = {
     keys: [
       ['W A S D', 'Volo · <b>Shift</b> warp · <b>E Q</b> su / giù · <b>Scroll</b> zoom'],
       ['1 – 9, 0', 'Vai al Sole, Mercurio … Plutone (ripeti per le lune) · <b>Tab</b> tutti i 43 mondi'],
-      ['[ ] · R · G', 'Mondo precedente / successivo · ricentra · <b>Space</b> orbita cinematografica · <b>G</b> insegui il target'],
+      ['[ ] · R · G', 'Mondo precedente / successivo · ricentra · <b>Space</b> orbita cinematografica · <b>G</b> insegui il target · <b>Y</b> Grand Tour'],
       [', . · P T', 'Indietro / avanti nel tempo · pausa · <b>T</b> ora reale'],
       ['Z X C', 'Zoom telescopico FOV / reset 50° · <b>+ / -</b> esposizione EV'],
       ['O L N I', 'Orbite · nomi · minimappa · scheda scientifica'],

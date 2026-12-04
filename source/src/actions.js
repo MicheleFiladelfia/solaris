@@ -4,6 +4,31 @@
 // leaves the UI refreshed.
 // ============================================================================
 
+/** Start a short guided Grand Tour through the system. */
+function startTour() {
+  const ids = ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
+  const queue = ids.map((id) => BODY.findIndex((body) => body.id === id)).filter((index) => index >= 0);
+  if (!queue.length) return;
+  tour = { queue, index: 0, wait: 0 };
+  startTravel(queue[0]);
+  showToast(T('tourStart'), 2600);
+}
+
+/** Advance the guided tour after each arrival; movement input cancels it. */
+function updateTour(dt) {
+  if (!tour || travel) return;
+  tour.wait += dt;
+  if (tour.wait < 4.5) return;
+  tour.wait = 0;
+  tour.index++;
+  if (tour.index >= tour.queue.length) {
+    tour = null;
+    showToast(T('tourEnd'), 2600);
+    return;
+  }
+  startTravel(tour.queue[tour.index]);
+}
+
 /** Toggle compressed vs 1:1 heliocentric distances. */
 function toggleTrueScale() {
   trueScale = !trueScale;

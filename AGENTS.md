@@ -343,7 +343,7 @@ Checklist:
 
 - Stato camera in `app-state.js` (`camera` yaw/pitch, velocity, look, `followFocus`, `orbitDrag`).
 - `camera.js`: `lookAt`, `updateCameraBasis`, `snapPose`, `startTravel`, `pushCameraOutOfBodies`, `updateTravelCamera`, `updateFreeFlightCamera`, `orbitCameraBy`, `project`, `zoomTowardFocus`.
-- `pointer.js`: pointer lock, left-drag look, right-drag orbit, two-finger pinch, wheel; `keyboard.js`: comandi, `G` follow/free camera.
+- `pointer.js`: pointer lock, left-drag look, right-drag orbit, two-finger pinch, wheel; `keyboard.js`: comandi, `G` follow/free camera, `Y` Grand Tour, `+/-` exposure EV.
 - `followFocusedBody()` in `main.js` trasla la camera con il corpo focalizzato solo se `followFocus`; `G` la disaccoppia per il volo libero.
 - `travel` è un oggetto transitorio; la durata dipende dalla distanza e il target può essere annullato con input. Non lasciarlo attivo dopo `startTravel`.
 - `pushCameraOutOfBodies` usa sfere e include `body.atmo[0]` come clearance, così non si entra nell'atmosfera; gli anelli non hanno ancora una collisione dedicata.

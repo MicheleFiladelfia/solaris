@@ -174,6 +174,7 @@ function frame(now) {
   updateWorldIfNeeded();
   followFocusedBody();
   updateCamera(dt);
+  updateTour(dt);
   updateExposure(dt);
   renderFrame();
   readGpuTimestamp();

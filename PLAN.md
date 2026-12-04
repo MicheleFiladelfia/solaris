@@ -1373,6 +1373,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Ombre:** caster estesi a Luna/Galileani/asteroidi (`MAX_SHADOW_CASTERS=8`); raggio solare **vero** per penombra/umbra (`U.misc.z`), non il Sole display; floor di luce diffusa su ombre anelli/pianeta.
 - **Anelli:** LUT 1D dell'optical depth di Saturno generata a runtime (4096 campioni, nessun file texture) e usata dai raggi d'ombra; ring particle più piccoli/sottili e fase notturna corretta.
 - **Profilazione:** timestamp query WebGPU opzionali (`?perf=1`), letti da `__info` e HUD; su questa macchina il pass scena misura ~6.5 ms a 400×300 e scala con la risoluzione.
+- **Spettacolo:** Grand Tour guidato (`Y`, 11 tappe, annullabile con input) e exposure compensation `+/-` con HUD EV.
 - **Scala:** badge HUD `CINEMATIC`/`1:1`, `?scale=true`, toggle V, orbite rigenerate, minimappa lineare in true scale, orrery true-scale con raggio 92 AU.
 - **Navigazione:** right-drag orbit, `G` follow/free camera, travel con durata distanza-dipendente, zoom verso il centro del target, clearance atmosfere, HUD travel %.
 - **Dettaglio close-up:** budget ottave adattivo, micro-albedo e normal perturbation per corpi solidi, micro-turbolenza gas, niente superfici piatte a 2.000 km.
@@ -1393,7 +1394,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Eclissi solari:** il modello lunare è migliorato (~1° di elongazione), ma la penombra/umbra è visibile solo con camera e geometria favorevoli; non è ancora eclipse-grade.
 - **Performance:** 60 fps nei casi normali; close-up 20–50 fps a 1600×900 high su questa macchina, con misura headless variabile. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. GPU timestamp disponibile con `?perf=1` (query WebGPU, HUD/`__info`), TAA non ancora implementato.
 - **Vincolo texture:** nessun file di texture, nessun fetch di immagini, nessun data pack; Earth/Luna/Marte/giganti/stelle restano integralmente procedurali.
-- **Grand Tour/audio feedback:** non implementati in questa passata; Photo EV è implementato con `+/-` e HUD EV.
+- **Audio feedback:** non implementato in questa passata; Grand Tour e Photo EV sono implementati.
 - **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale (coerente con il vincolo zero texture).
 
 ### 14.3 Prossimi tagli consigliati
@@ -1401,7 +1402,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 1. TAA software e adaptive ladder più raffinata.
 2. VSOP87 completo + lune principali reali.
 3. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
-4. Grand Tour e accessibilità completa.
+4. Accessibilità completa e audio feedback.
 5. Ring self-shadowing e multiple scattering fisico completo.
 
-Il commit corrente è `eef1a2a`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `5ba1ecb`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.

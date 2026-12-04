@@ -88,6 +88,7 @@ function applyMovementKey(code, value) {
     default: matched = false;
   }
   if (matched && value) {
+    tour = null;
     travel = null;
     cinematicOrbitTime = 0;
   }
@@ -124,6 +125,9 @@ function handleCommandKey(event) {
     case 'KeyG':
       followFocus = !followFocus;
       showToast(followFocus ? T('followOn') : T('followOff'));
+      break;
+    case 'KeyY':
+      startTour();
       break;
     case 'Escape': handleEscape(); break;
     case 'Space': travel = null; toggleCinematicOrbit(); break;

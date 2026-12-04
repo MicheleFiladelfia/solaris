@@ -78,6 +78,7 @@ Solaris requires **WebGPU**:
 | `[` / `]` | Travel to previous / next world |
 | `R` | Recenter camera on focused world |
 | `G` | Toggle follow-target / free camera |
+| `Y` | Start/restart the guided Grand Tour (11 stops, canceled by input) |
 | Click label / minimap | Travel to clicked world |
 | `Space` | Toggle smooth cinematic orbit of focused world |
 | `,` / `.` / `P` / `T` | Reverse / speed up / pause / jump to real-time Now |

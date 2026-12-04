@@ -29,6 +29,7 @@ function bindPointerDown() {
   canvas.addEventListener('pointerdown', (event) => {
     if (menuOpen || document.pointerLockElement === canvas) return;
     if (activePopover) openPopover(null);
+    tour = null;
     if (event.button === 2) {
       orbitDrag = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
       travel = null;
@@ -138,6 +139,7 @@ function bindPointerLook() {
 function bindWheel() {
   addEventListener('wheel', (event) => {
     if (menuOpen || travel || activePopover) return;
+    tour = null;
     if (event.altKey) {
       setFov(fovDegrees * (event.deltaY > 0 ? 1.12 : 0.89));
       updateHud();
