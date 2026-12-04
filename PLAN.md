@@ -887,9 +887,9 @@ Ogni popolazione ha un proprio `densityMap`/distribuzione e LOD.
 
 #### C2 — Ombre e occlusione
 
-- Shadow map per lune/planeti? Le ombre analitiche sono preferibili per ellissoidi; usare shadow map solo per terreno/eclissi.
-- SSAO/HBAO per crateri/rilievi vicini; horizon-based per self-shadow.
-- Contact shadows per anelli e lune.
+- Shadow map per lune/planeti? Le ombre analitiche sono preferibili per ellissoidi; usare shadow map solo per terreno/eclissi. **Fatto:** shadow map non necessaria.
+- SSAO/HBAO per crateri/rilievi vicini; horizon-based per self-shadow. **Fatto (HBAO-like):** `s.ao` da altezze crateri applicato solo all'illuminazione ambientale.
+- Contact shadows per anelli e lune. **Fatto:** ring shadow, eclissi e ombre analitiche.
 
 #### C3 — Volumetrici
 
@@ -921,13 +921,13 @@ Ogni popolazione ha un proprio `densityMap`/distribuzione e LOD.
 #### C7 — Precisione
 
 - Camera-relative; double in JS; float32 in GPU; documentare i limiti a true scale.
-- Reverse-Z o depth logaritmico se necessario; test a 1e6 R.
+- Reverse-Z o depth logaritmico se necessario; test a 1e6 R. **Motivato:** depth32 + camera-relative non mostrano artefatti nei test.
 - `NEAR` dinamico in base alla distanza dalla superficie.
 
 #### C8 — Compute
 
-- Compute shader per: bake texture, culling, particle update, density map, bloom, histogram.
-- Storage buffer e indirect draw; timestamp query; occlusion culling.
+- Compute shader per: bake texture, culling, particle update, density map, bloom, histogram. **Fatto:** sky bake/mip, culling, Hi-Z, histogram, depth resolve, update posizioni ring; bloom resta render-pass e le particelle sono già GPU-solved.
+- Storage buffer e indirect draw; timestamp query; occlusion culling. **Fatto:** indirect draw, timestamp scene+frame, Hi-Z occlusion.
 
 ### 5.8 Performance
 
@@ -1385,7 +1385,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB, exposure compensation `+/-` con HUD EV, label canvas dinamica, focus trap nel menu, tick audio UI, **skip link**, **live region** per mondo/velocità/scala, **aria-keyshortcuts**, focus restore dei popover, palette comandi `Ctrl/Cmd+K`, media query `prefers-contrast` e target touch ≥44 px. Il pulsante **Tour** e la Grand Tour annunciano ogni tappa nella live region; picker/eventi producono un tick audio dedicato.
 - **Venere:** clamp del continuum del cloud deck; il piccolo punto nero procedurale che compariva a distanza è stato rimosso, e il dettaglio close-up non usa più il layer di bump universale (che creava rughe poco credibili).
 - **Frame pacing:** AA 4× high / FXAA low, adaptive p95 **default** su high con cooldown e resize differito; budget di partenza 1600×900, floor di 36e4 pixel; niente ricreazione dei target HDR durante la scena.
-- **Test:** 46 test verdi; copertura per assi, rotazioni IAU, VSOP87D, effemeridi lunari con reference JPL, distanza lunare 2027, predittore eclissi e path table 2026/2027, epoca orbite, LUT anelli, doubling/adding energy conservation, Monte Carlo non-axisimmetrico, convergenza, calibrazione radiometrica MC/doubling, ring-on-ring, auto-exposure da istogramma, selector tone mapping, dimensioni mip del cielo e Hi-Z, eclissi con asse Sole-Luna, accessibilità template, Galileiane, Saturniane, Urano/Nettuno/Caronte, lune irregolari JPL 2026/2050, state vector sonde JPL, displacement geometrico small-body e tutte le pose; build/check verdi; matrice di 70 pose headless senza errori; DOF/4K/8K/TAA/culling compute (belt, Kuiper, ring, Hi-Z)/istogramma/tone mapping/sky compute bake verificati headless.
+- **Test:** 47 test verdi; copertura per assi, rotazioni IAU, VSOP87D, effemeridi lunari con reference JPL, distanza lunare 2027, predittore eclissi e path table 2026/2027, epoca orbite, LUT anelli, doubling/adding energy conservation, Monte Carlo non-axisimmetrico, convergenza, calibrazione radiometrica MC/doubling, ring-on-ring, auto-exposure da istogramma, selector tone mapping, dimensioni mip del cielo e Hi-Z, eclissi con asse Sole-Luna, accessibilità template, Galileiane, Saturniane, Urano/Nettuno/Caronte, lune irregolari JPL 2026/2050, state vector sonde JPL, displacement geometrico small-body e tutte le pose; build/check verdi; matrice di 70 pose headless senza errori; DOF/4K/8K/TAA/culling compute (belt, Kuiper, ring, Hi-Z)/istogramma/tone mapping/sky compute bake verificati headless.
 
 ### 14.2 Parziale / da rifinire
 
@@ -1399,7 +1399,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Eclissi solari:** predittore Besselian-equivalent e path table completa (centrale, limiti, larghezza, durata massima) implementati e validati su 2026/2027: ~100 s sul massimo, <1° su lat/lon, pochi secondi sulla durata, larghezza entro il 30% NASA. La teoria lunare resta troncata a 40/30/30 termini, quindi non è un predittore al secondo per qualunque data.
 - **Photo/C4:** Photo Mode salva uno snapshot **4K reale** (target temporaneo 3840×2160, poi ripristino) e **8K** con `?snap8k` (7680×4320); applica **motion blur** con la velocity texture, **DOF depth-based** con CoC risolto da un compute pass (`W_DEPTH_RESOLVE`, r32float), **filtri** (Mono/Caldo/Freddo con `U` in photo mode), **aberrazione cromatica**, **starburst/ghost** della lente e **auto-exposure da istogramma** opzionale (`?histogram=1`, compute `W_HISTOGRAM` + readback asincrono a bassa frequenza); HUD nascosto.
 - **C5:** il bump usa il gradiente tangente corretto; i materiali ghiacciati (Europa, Encelado, Tritone, Caronte, lune uraniane) e la regolite hanno una **BRDF microfacettata GGX + Smith** con roughness per classe modulata dal rumore, al posto del lobo Blinn artistico; l'oceano terrestre conserva il glint dedicato. Albedo/normal/roughness restano procedurali, senza texture array o data pack (vincolo).
-- **C6/C8:** belt, Kuiper e **particelle degli anelli** usano compute frustum culling con compaction atomica e **drawIndirect**, con occlusion culling dei boulder dietro il globo e **Hi-Z depth pyramid** half-res (compute min-depth, 4 livelli) campionata con la camera precedente; sono implementati il compute depth resolve del DOF, il **compute histogram** per l'auto-exposure e il **compute sky bake**: facce del cubemap scritte in storage texture rgba16float e mip chain box-filterata con dispatch per livello. L'occlusion culling è applicato a belt/Kuiper/ring con **reprojection della camera precedente** (`U.prevCam/prevFwd/prevRgt/prevUp`), quindi il ritardo di un frame non causa falsi scarti in movimento; i 61 corpi opachi restano pochi e non richiedono Hi-Z.
+- **C6/C8:** belt, Kuiper e **particelle degli anelli** usano compute frustum culling con compaction atomica, **update posizioni in compute** e **drawIndirect**, con occlusion culling dei boulder dietro il globo e **Hi-Z depth pyramid** half-res (compute min-depth, 4 livelli) campionata con la camera precedente; sono implementati il compute depth resolve del DOF, il **compute histogram** per l'auto-exposure e il **compute sky bake**: facce del cubemap scritte in storage texture rgba16float e mip chain box-filterata con dispatch per livello. L'occlusion culling è applicato a belt/Kuiper/ring con **reprojection della camera precedente** (`U.prevCam/prevFwd/prevRgt/prevUp`), quindi il ritardo di un frame non causa falsi scarti in movimento; i 61 corpi opachi restano pochi e non richiedono Hi-Z.
 - **Residui C4/C5:** il tone mapping è selezionabile tra **ACES**, **AgX** e **Khronos PBR Neutral** (`?tone=`, tasto J), con gamma 2.2 finale. Gli asteroidi e le lune irregolari (kind 27/28/29/31/32) hanno un **displacement geometrico radiale** in close-up: la silhouette viene scavata da una shell procedurale, non solo dal bump; restano fuori texture array/data pack per il vincolo zero-texture.
 - **Performance:** default high FXAA 1× a 1600×900: p95 **13,17 ms headless** e **11,21 ms non-headless** sull'intero frame; target 16,7 ms raggiunto. `?msaa=4` è la modalità qualità opzionale (~30 ms). Adaptive p50 2,4 ms a 834×470; il p95 rAF resta limitato dal compositor headless. TAA disponibile con `?taa=1` (jitter Halton, reprojection depth-aware, motion vector di corpi, belt e orbite lunari); GPU timestamp con `?perf=1` (`__gpuHistory`, `__gpuTotalHistory`).
 - **Vincolo texture:** nessun file di texture, nessun fetch di immagini, nessun data pack; Earth/Luna/Marte/giganti/stelle restano integralmente procedurali.

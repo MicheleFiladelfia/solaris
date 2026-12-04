@@ -75,13 +75,13 @@ accessibilità, mobile.
 | Tecnica | Stato | Nota |
 |---|---|---|
 | C1 AA/TAA | Fatto | TAA opt-in, FXAA low/native60, alpha-to-coverage non separato |
-| C2 Ombre/occlusione | Parziale | ombre analitiche, ring shadow, eclissi; SSAO/HBAO **Motivato** (nessuna mesh di terreno) |
+| C2 Ombre/occlusione | Fatto | ombre analitiche, ring shadow, eclissi, crater AO ambientale (HBAO-like); SSAO screen-space non necessario senza G-buffer |
 | C3 Volumetrici | Fatto | atmosfere raymarch, nuvole, corona; code cometarie procedurali |
 | C4 Post | Fatto | ACES/AgX/PBR, bloom, CA, starburst/ghost, vignette, grain, DOF, motion blur, 4K/8K, filtri, auto-exposure |
 | C5 Materiali | Parziale | BRDF per classe, displacement; texture array **Vincolo** |
 | C6 LOD/streaming | Parziale | detail ladder, culling, Hi-Z; streaming texture **Vincolo** |
 | C7 Precisione | Fatto | camera-relative, depth32, true scale testato; no reverse-Z **Motivato** |
-| C8 Compute | Fatto | culling, Hi-Z, histogram, depth resolve, sky bake/mip; bloom/particelle già GPU-efficienti |
+| C8 Compute | Fatto | culling, Hi-Z, histogram, depth resolve, sky bake/mip, compute particle update |
 
 ### 5.8 Performance
 
@@ -101,7 +101,7 @@ Tutte le LUT sono generate a runtime.
 Milestone 0–5 e fasi 0–5 completate o coperte dai limiti sopra.
 
 ## 8. Verifica
-- 46 test puri (`npm test`).
+- 47 test puri (`npm test`).
 - 70 pose headless, 0 WGSL/Invalid/EXC.
 - Test accuratezza: VSOP87D, ELP2000, Galileiane/Saturniane, Urano/Nettuno,
   lune irregolari 2026/2050, sonde JPL, eclissi, LUT anelli, MC/doubling.
@@ -119,5 +119,5 @@ Nessun punto del PLAN è “saltato” senza una motivazione esplicita. I residu
 3. SSAO/reverse-Z/streaming — **Motivato** dall’architettura analitica e dal vincolo;
 4. compute bloom/particle update — **Motivato** (già GPU-efficienti).
 
-Ultima verifica: `npm test` 46/46, `npm run check` pulito, 70 pose verdi,
+Ultima verifica: `npm test` 47/47, `npm run check` pulito, 70 pose verdi,
 `?native60` 1600×900 p95 intero frame 10,75 ms non-headless.

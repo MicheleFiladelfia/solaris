@@ -21,11 +21,11 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   return o;
 }
 
-struct Surf { alb: vec3f, emis: vec3f, bump: vec3f, spec: f32, cloud: f32, rough: f32 };
+struct Surf { alb: vec3f, emis: vec3f, bump: vec3f, spec: f32, cloud: f32, rough: f32, ao: f32 };
 
 fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   var s: Surf;
-  s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.16;
+  s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.16; s.ao = 1.0;
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
   let uv = vec2f(lon / TAU + 0.5, 0.5 - lat / PI);
@@ -619,7 +619,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
 }
 fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct: i32) -> Surf {
   var s: Surf;
-  s.alb = vec3f(0.5); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.5;
+  s.alb = vec3f(0.5); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.5; s.ao = 1.0;
   if (kind == 3u) { return earthA(p, vObj, sunObj, fp, oct); }
   if (kind == 7u) {
     s.alb = saturnBands(p, seed, fp, oct, abs(dot(p, vObj)));
@@ -1050,6 +1050,10 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   // the same noise that drives the albedo so the sheen never floats free of
   // the visible terrain.
   s.rough = clamp(s.rough * (0.84 + 0.30 * regolith), 0.08, 0.9);
+  // HBAO-like crater ambient occlusion: the preserved height fields are
+  // higher on rims and lower in floors. This only darkens ambient fill (not
+  // direct sunlight), so crater interiors gain depth without fake hard shadows.
+  s.ao = mix(0.55, 1.0, clamp(c.h + 0.55 * basin.h, 0.0, 1.0));
   return s;
 }
 
@@ -1300,10 +1304,10 @@ fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
     let toPar = normalize(par.c.xyz - hitW);
     let parLit = smoothstep(-0.25, 0.75, dot(normalize(U.sun.xyz - par.c.xyz), -toPar));
     let pnd = max(dot(n, toPar), 0.0);
-    col += s.alb * par.k.xyz * b.s.x * pnd * parLit * 0.048;
+    col += s.alb * par.k.xyz * b.s.x * pnd * parLit * 0.048 * s.ao;
   }
   // subtle galactic starlight fill so dark hemispheres keep a whisper of depth
-  col += s.alb * vec3f(0.00055, 0.00065, 0.00085) * U.misc2.y * max(b.s.x, 0.08) * night;
+  col += s.alb * vec3f(0.00055, 0.00065, 0.00085) * U.misc2.y * max(b.s.x, 0.08) * night * s.ao;
   // Ringshine: the ring system is a vast, bright reflector and it dominates the
   // night hemisphere of a ringed giant. It also fills in the band that the
   // rings themselves shadow on the day side, which would otherwise be pure
@@ -1815,6 +1819,7 @@ struct RP { v: vec4f }; // body slot, first particle, count, period at 1 R
 @group(0) @binding(4) var tRingLut: texture_2d<f32>;
 @group(0) @binding(5) var sRingLut: sampler;
 @group(0) @binding(6) var<storage, read> VIS: array<u32>;
+@group(0) @binding(7) var<storage, read> UPD: array<vec4f>;
 // Normal optical depth from the same runtime LUT as the analytic ring surface.
 fn particleTau(b: Body, r: f32) -> f32 {
   let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
@@ -1838,9 +1843,9 @@ struct O {
   let q1 = P[src * 2u + 1u];
   let r = q.x;
   let nn = TAU / (max(RPU.v.w, 0.01) * pow(r, 1.5));
-  let M = q.y + nn * U.misc.x;
-  let local = vec3f(r * cos(M), r * sin(M), q.z) * b.e.x;
-  let wp = b.c.xyz + b2w(b, local);
+  // The compute cull pass has already written the updated Keplerian world
+  // position for every boulder; the vertex stage only projects it.
+  let wp = UPD[src].xyz;
   let d = wp - U.cam.xyz;
   let zf = dot(d, U.fwd.xyz);
   let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
@@ -1884,7 +1889,7 @@ struct O {
   let bigFrac = smoothstep(0.8, 6.0, q.w / KM_W);
   let energy = mix(0.006, 0.62, bigFrac) * clamp(px / 1.5, 0.0, 1.0) * cover * cover;
   o.light = vec3f(dot(L, U.rgt.xyz), dot(L, U.upv.xyz), -dot(L, U.fwd.xyz));
-  let pe = local / b.e.xyz;
+  let pe = w2b(b, wp) / b.e.xyz;
   let sd = normalize(w2b(b, L));
   var shadow = 1.0;
   if (dot(pe, sd) < 0.0) {
@@ -1931,6 +1936,7 @@ struct RP { v: vec4f };
 @group(0) @binding(3) var<uniform> RPU: RP;
 @group(0) @binding(4) var<storage, read_write> VIS: array<u32>;
 @group(0) @binding(5) var<storage, read_write> IND: array<atomic<u32>>;
+@group(0) @binding(6) var<storage, read_write> UPD: array<vec4f>;
 @group(1) @binding(0) var tHiZ: texture_2d<f32>;
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 @compute @workgroup_size(64)
@@ -1945,6 +1951,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let M = q.y + nn * U.misc.x;
   let local = vec3f(r * cos(M), r * sin(M), q.z) * b.e.x;
   let wp = b.c.xyz + b2w(b, local);
+  UPD[ii] = vec4f(wp, 0.0);
   // Body records are camera-relative in the scene pass, so wp is already the
   // camera-to-particle vector. Cull boulders hidden by the planet's globe:
   // nothing behind the body and inside its projected silhouette can be seen.

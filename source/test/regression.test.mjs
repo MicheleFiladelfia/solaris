@@ -772,6 +772,14 @@ test('small bodies use a geometric radial displacement in the surface shader', (
   assert.match(shader, /fp0 < 0.020/);
 });
 
+test('ring particles are position-updated in compute and solids get crater AO', () => {
+  const shader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(shader, /@binding\(7\) var<storage, read> UPD/);
+  assert.match(shader, /UPD\[ii\] = vec4f\(wp/);
+  assert.match(shader, /s\.ao = mix\(0\.55, 1\.0/);
+  assert.match(shader, /parLit \* 0\.048 \* s\.ao/);
+});
+
 test('verification poses stay inside the supported clock range', () => {
   for (const pose of Object.values(m.SHOT_POSES)) {
     const day = pose[4];

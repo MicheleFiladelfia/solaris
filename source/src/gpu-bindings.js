@@ -136,6 +136,7 @@ function initRingParticleBinding() {
       { binding: 4, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 5, visibility: VERTEX_FRAGMENT, sampler: {} },
       { binding: 6, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
+      { binding: 7, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
     ],
   });
   ringParticlePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ringParticleBindGroupLayout] });
@@ -147,6 +148,7 @@ function initRingParticleBinding() {
       { binding: 3, visibility: SHADER_STAGE.COMPUTE, buffer: {} },
       { binding: 4, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
       { binding: 5, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
+      { binding: 6, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
     ],
   });
   hiZCullBindGroupLayout = device.createBindGroupLayout({

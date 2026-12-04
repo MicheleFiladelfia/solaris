@@ -97,6 +97,7 @@ function initRingParticleGroups() {
 
     const paramsBuffer = device.createBuffer({ size: 16, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
     const visibleBuffer = device.createBuffer({ size: count * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
+    const updateBuffer = device.createBuffer({ size: count * 16, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
     const indirectBuffer = device.createBuffer({
       size: 16,
       usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.INDIRECT | BUFFER_USAGE.COPY_DST | BUFFER_USAGE.COPY_SRC,
@@ -113,6 +114,7 @@ function initRingParticleGroups() {
         { binding: 4, resource: ringLutView },
         { binding: 5, resource: ringLutSampler },
         { binding: 6, resource: { buffer: visibleBuffer } },
+        { binding: 7, resource: { buffer: updateBuffer } },
       ],
     });
     const cullBindGroup = device.createBindGroup({
@@ -124,6 +126,7 @@ function initRingParticleGroups() {
         { binding: 3, resource: { buffer: paramsBuffer } },
         { binding: 4, resource: { buffer: visibleBuffer } },
         { binding: 5, resource: { buffer: indirectBuffer } },
+        { binding: 6, resource: { buffer: updateBuffer } },
       ],
     });
 
@@ -134,6 +137,7 @@ function initRingParticleGroups() {
       cullBindGroup,
       indirectBuffer,
       indirectValues,
+      updateBuffer,
       count,
       period: body.ring[3] || 0.16,
     });
