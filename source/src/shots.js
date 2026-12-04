@@ -25,6 +25,7 @@ const SHOT_POSES = {
   // Eclipse bookmarks: the Moon's umbra on Earth and the Moon inside Earth's
   // shadow. These are the visual checks that the caster list is right.
   eclipse26: ['earth', 0.02, 0.18, 0.52, 9720.241],
+  eclipse27: ['earth', 0.02, 0.18, 0.52, 10074.921],
   lunar26: ['moon', 2.15, 0.22, 0.75, 9557.981],
   mercury32: ['mercury', 0.55, 0.25, 0.7, 12004.871],
   saturnclose: ['saturn', 0.95, 0.26, 0.26], ringclose: ['saturn', 0.55, 0.62, 0.38], earthclose: ['earth', 0.8, 0.18, 0.28],
@@ -128,7 +129,7 @@ window.__shot = async (name) => {
       clock.simDays = targetDay;
       updateWorld(clock.simDays);
     }
-    if (name === 'eclipse26') {
+    if (name === 'eclipse26' || name === 'eclipse27') {
       // Center the Sun-Moon axis on the globe instead of looking at the
       // sub-solar point: at 17:47 UTC the umbra is near the evening limb and
       // the old pose framed the Caribbean, missing the eclipse entirely.
@@ -141,6 +142,12 @@ window.__shot = async (name) => {
         const altitude = earth.R * 1.25;
         lookAt(axis[0] + nx * altitude, axis[1] + ny * altitude, axis[2] + nz * altitude,
           axis[0], axis[1], axis[2]);
+        // A date jump moves Earth; resync the follow bookkeeping or the next
+        // frame translates the camera by the whole orbital displacement.
+        lastFocusIndex = focus;
+        lastFocusPosition[0] = earth.pos[0];
+        lastFocusPosition[1] = earth.pos[1];
+        lastFocusPosition[2] = earth.pos[2];
       } else {
         snapPose(focus, pose[1], pose[2], pose[3] || 1);
       }
@@ -315,3 +322,23 @@ window.__dbg = () => JSON.stringify({
   photoMode,
   lang,
 });
+
+/** Besselian-equivalent eclipse prediction for a UT ISO date. */
+window.__eclipsePredict = (iso) => {
+  const day = (Date.parse(iso) - EPOCH) / 864e5;
+  const greatest = findGreatestEclipse(day, 0.25);
+  const local = eclipseLocal(greatest.day, greatest.latitude, greatest.longitude, { noHorizon: true });
+  const contacts = eclipseContacts(greatest.day, greatest.latitude, greatest.longitude);
+  return {
+    day: greatest.day,
+    utc: new Date(EPOCH + greatest.day * 864e5).toISOString(),
+    latitude: greatest.latitude,
+    longitude: greatest.longitude,
+    magnitude: local.magnitude,
+    obscuration: local.obscuration,
+    duration: contacts.duration,
+    distance: greatest.distance,
+    total: local.total,
+    annular: local.annular,
+  };
+};

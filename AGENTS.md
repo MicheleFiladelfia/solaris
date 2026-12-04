@@ -65,7 +65,7 @@ source/
 `source/build.mjs` concatena i file in questo ordine; ogni file può usare le funzioni/const dichiarate prima:
 
 ```text
-quality.js → constants.js → math.js → time.js → kepler.js → lunar.js → vsop87-data.js → vsop87.js → moon-ephemeris.js → saturnian.js → data.js →
+quality.js → constants.js → math.js → time.js → kepler.js → lunar.js → vsop87-data.js → vsop87.js → moon-ephemeris.js → saturnian.js → eclipse.js → data.js →
 events.js → i18n.js → app-state.js → dom.js → gpu.js →
 landmap.js → shader-lib.js → shader-sky.js → shader-bodies.js →
 shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js →
@@ -108,6 +108,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `vsop87.js` | valutatore VSOP87D -> posizione eclittica eliocentrica in AU |
 | `moon-ephemeris.js` | teoria Galileiana Meeus ch. 44 + conversione sky-plane → eclittica |
 | `saturnian.js` | teoria Saturniana Meeus ch. 46 + conversione sky-plane → eclittica |
+| `eclipse.js` | predittore eclissi Besselian-equivalent, circostanze topocentriche |
 | `data.js` | costanti, elementi orbitali, poli IAU, radii/assi, metadati, ATMO |
 | `bodies.js` | costruzione BODY/HELIOS, gruppi, orbitIdx, tint, assi triassiali |
 | `ephemeris.js` | posizioni eliocentriche, lune, sonde, rotazioni IAU, flux `1/r²` |
@@ -480,15 +481,15 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
-- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring a equinozio, eclissi a overlap esatto, audio UI, label canvas dinamica.
-- Test: 33 verdi; matrice 51 pose headless senza errori.
+- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring a equinozio, predittore eclissi 2026/2027, audio UI, label canvas dinamica.
+- Test: 34 verdi; matrice 52 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Motion vector per il moto dei corpi e adaptive ladder più raffinata (TAA camera già depth-aware).
 - Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~30–37 ms; il target 60 fps stabile (p95) non è garantito.
 - Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
-- Full-3D ring radiative transfer con più ordini laterali; Besselian eclipse predictor.
+- Full-3D ring radiative transfer con più ordini laterali; path table Besseliana completa.
 
 ### P2/P3
 

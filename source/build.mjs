@@ -25,6 +25,7 @@ const FILES = [
   'vsop87.js',        // VSOP87D evaluator
   'moon-ephemeris.js',// Galilean satellite theory and sky-plane conversion
   'saturnian.js',    // Meeus Saturnian satellite theory
+  'eclipse.js',      // Besselian-equivalent solar-eclipse predictor
   'data.js',          // physical constants and the world catalogue
   'events.js',        // astronomical event bookmarks
   'i18n.js',          // EN/IT dictionary

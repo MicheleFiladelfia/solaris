@@ -109,6 +109,10 @@ function lunarGeocentricPosition(days) {  const T = days / 36525;
     const mFactor = m === 0 ? 1 : m === 1 ? E : E2;
     return term * mFactor * sin((d * D + m * M + mp * Mp + f * F) * DEG);
   };
+  const angularCos = (term, d, m, mp, f) => {
+    const mFactor = m === 0 ? 1 : m === 1 ? E : E2;
+    return term * mFactor * cos((d * D + m * M + mp * Mp + f * F) * DEG);
+  };
 
   let sumL = 0;
   for (const [d, m, mp, f, term] of LUNAR_LONGITUDE_TERMS) sumL += angular(term, d, m, mp, f);
@@ -120,7 +124,7 @@ function lunarGeocentricPosition(days) {  const T = days / 36525;
     + 175 * sin((A1 + F) * DEG) + 127 * sin((Lp - Mp) * DEG) - 115 * sin((Lp + Mp) * DEG);
 
   let sumR = 0;
-  for (const [d, m, mp, f, term] of LUNAR_DISTANCE_TERMS) sumR += angular(term, d, m, mp, f);
+  for (const [d, m, mp, f, term] of LUNAR_DISTANCE_TERMS) sumR += angularCos(term, d, m, mp, f);
 
   const longitude = (Lp + sumL / 1e6) * DEG;
   const latitude = (sumB / 1e6) * DEG;

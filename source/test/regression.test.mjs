@@ -12,11 +12,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, '../src');
 const pureSources = [
   'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js', 'vsop87-data.js', 'vsop87.js', 'moon-ephemeris.js',
-  'saturnian.js', 'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
+  'saturnian.js', 'eclipse.js', 'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -122,11 +122,44 @@ test('solar-eclipse axis intersects Earth at the 2026 and 2027 total eclipses', 
   assert.ok(!quiet || quiet.visibility > 0.9, `quiet visibility ${quiet && quiet.visibility}`);
 });
 
+test('Besselian-equivalent predictor matches the 2026 and 2027 NASA eclipses', () => {
+  const cases = [
+    {
+      iso: '2026-08-12T17:47:00Z',
+      utc: '2026-08-12T17:45:54Z',
+      lat: 65.225, lon: -25.228, duration: 138.2,
+    },
+    {
+      iso: '2027-08-02T10:07:00Z',
+      utc: '2027-08-02T10:06:38Z',
+      lat: 25.505, lon: 33.183, duration: 382.6,
+    },
+  ];
+  for (const reference of cases) {
+    const guess = (Date.parse(reference.iso) - m.EPOCH) / 864e5;
+    const greatest = m.findGreatestEclipse(guess, 0.25);
+    const local = m.eclipseLocal(greatest.day, greatest.latitude, greatest.longitude, { noHorizon: true });
+    const contacts = m.eclipseContacts(greatest.day, greatest.latitude, greatest.longitude);
+    const expected = (Date.parse(reference.utc) - m.EPOCH) / 864e5;
+    const timeError = Math.abs(greatest.day - expected) * 86400;
+    assert.ok(timeError < 300, `${reference.utc} time error ${timeError.toFixed(0)} s`);
+    assert.ok(Math.abs(greatest.latitude - reference.lat) < 2, `latitude ${greatest.latitude}`);
+    assert.ok(Math.abs(greatest.longitude - reference.lon) < 2, `longitude ${greatest.longitude}`);
+    assert.ok(local.magnitude > 1, `magnitude ${local.magnitude}`);
+    assert.ok(local.total, 'central point should be total');
+    assert.ok(Math.abs(contacts.duration - reference.duration) < 25, `duration ${contacts.duration}`);
+    assert.ok(contacts.first < contacts.second && contacts.second < contacts.third && contacts.third < contacts.fourth,
+      'contacts must be ordered');
+  }
+});
+
 test('Moon distance stays in the real perigee/apogee band', () => {
   for (const iso of ['2026-01-04T12:00:00Z', '2026-08-12T17:47:00Z', '2026-03-03T11:33:00Z']) {
     const { distKm } = GEO(iso);
     assert.ok(distKm > 350000 && distKm < 410000, `${iso}: ${distKm.toFixed(0)} km`);
   }
+  const perigee2027 = GEO('2027-08-02T10:07:00Z').distKm;
+  assert.ok(perigee2027 > 354000 && perigee2027 < 361000, `2027 perigee ${perigee2027.toFixed(0)} km`);
 });
 
 test('Galilean moons keep the Laplace resonance (L1 - 3L2 + 2L3 = 180 deg)', () => {
