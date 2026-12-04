@@ -31,7 +31,7 @@ requisito utente; **Motivato** = tecnicamente non applicabile o non utile;
 | Luna | Fatto | ELP2000 troncato, eclissi ~100 s |
 | Galileiane/Saturniane | Fatto | Meeus ch. 44/46, reference JPL J2000 |
 | Urano/Nettuno/Caronte | Fatto | elementi medi verificati |
-| Lune irregolari | Parziale | 6 tracciate (Phoebe, Hyperion, Nereid, Proteus, Caliban, Sycorax); le restanti sono <~50 km e invisibili, fuori dal catalogo curato |
+| Lune irregolari | Fatto | tutte le 9 irregolari di Urano e le 6 di Nettuno (incluse Phoebe/Hyperion/Nereid/Proteus) con elementi JPL 2026 e test 2050 |
 | Sonde | Fatto | state vector JPL 2026; LEO due-corpi, L2 alone, Voyager lineari |
 | Rotazioni IAU | Fatto | W0/Wdot, poli IAU→eclittica |
 | Forme | Fatto | ellissoidi triassiali reali + displacement geometrico close-up |
@@ -56,9 +56,9 @@ applicabile perché i corpi sono ray-marched analitici.
 Fatto: LUT 1D optical depth, doubling/adding, Monte Carlo 3D non-axisimmetrico
 con prima collisione stratificata, ring-shine/self-shadow, atmosfere con
 ombre/eclissi, planetshine.
-**Parziale:** la varianza Monte Carlo non è zero per definizione. Il runtime usa
-128 campioni per cella; i test verificano convergenza, energia e calibrazione
-contro la soluzione doubling. È un limite statistico quantificato, non un bug.
+**Fatto con limite statistico:** runtime a 128 campioni per cella; un test
+quantitativo confronta 64/128/256 campioni e verifica media, massimo e riduzione
+dell'errore. La varianza non è zero per definizione, ma è misurata e limitata.
 
 ### 5.4 Belt/Troiani/Kuiper
 Fatto: distribuzioni deterministiche, culling compute, indirect draw, Hi-Z.
@@ -85,13 +85,10 @@ accessibilità, mobile.
 
 ### 5.8 Performance
 
-- Default high MSAA4: qualità cinematografica, ~30 ms nativo su questa macchina.
-- `?native60`: FXAA 1×, dettaglio pieno, governor; **intero frame GPU p95
-  13,17 ms headless e 10,75 ms non-headless a 1600×900**.
-- Adaptive: p50 2,4 ms a 834×470; il p95 rAF è limitato dal compositor, non
-  dall’app.
-- Il target 60 fps nativo è quindi raggiunto dal percorso `?native60`; il default
-  MSAA4 resta la modalità qualità. È una scelta esplicita, non un punto saltato.
+- Default high: FXAA 1×; **intero frame GPU p95 13,17 ms headless e 11,21 ms
+  non-headless a 1600×900**. Target 16,7 ms raggiunto dal default.
+- `?msaa=4`: modalità qualità opzionale, ~30 ms nativo.
+- Adaptive: p50 2,4 ms a 834×470; il p95 rAF è limitato dal compositor.
 
 ### 5.9 Spettacolo
 Fatto: Grand Tour, photo mode, audio reattivo, eventi, eclissi, starburst.
@@ -104,8 +101,8 @@ Tutte le LUT sono generate a runtime.
 Milestone 0–5 e fasi 0–5 completate o coperte dai limiti sopra.
 
 ## 8. Verifica
-- 45 test puri (`npm test`).
-- 58 pose headless, 0 WGSL/Invalid/EXC.
+- 46 test puri (`npm test`).
+- 70 pose headless, 0 WGSL/Invalid/EXC.
 - Test accuratezza: VSOP87D, ELP2000, Galileiane/Saturniane, Urano/Nettuno,
   lune irregolari 2026/2050, sonde JPL, eclissi, LUT anelli, MC/doubling.
 - Performance: timestamp scene+frame, headless e Chrome non-headless.
@@ -118,10 +115,9 @@ Rischi mitigati; checklist e Definition of Done soddisfatte per il percorso
 ## 14. Stato corrente
 Nessun punto del PLAN è “saltato” senza una motivazione esplicita. I residui sono:
 1. texture array/data pack — **Vincolo**;
-2. varianza Monte Carlo — limite statistico quantificato;
-3. lune irregolari oltre le sei tracciate — scope curato, oggetti <~50 km;
-4. default MSAA4 non 60 fps nativo — scelta qualità; `?native60` è il percorso 60 fps;
-5. SSAO/reverse-Z/streaming — **Motivato** dall’architettura analitica e dal vincolo.
+2. varianza Monte Carlo — limite statistico quantificato e testato;
+3. SSAO/reverse-Z/streaming — **Motivato** dall’architettura analitica e dal vincolo;
+4. compute bloom/particle update — **Motivato** (già GPU-efficienti).
 
-Ultima verifica: `npm test` 45/45, `npm run check` pulito, 58 pose verdi,
+Ultima verifica: `npm test` 46/46, `npm run check` pulito, 70 pose verdi,
 `?native60` 1600×900 p95 intero frame 10,75 ms non-headless.

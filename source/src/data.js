@@ -126,6 +126,19 @@ const MOONS = [
   // documented in the regression test (1.5M km Sycorax, 0.5M km Caliban).
   { id: 'caliban', name: 'Caliban', parent: 'uranus', kind: 32, r: 36, axes: [36, 34, 32], a: 7163105.2, P: 579.2029, e: 0.0784289, inc: 139.508938, node: 175.711371, w: 344.018315, phase: 0.279432717, frame: 'ecl', seed: 4.3 },
   { id: 'sycorax', name: 'Sycorax', parent: 'uranus', kind: 32, r: 75, axes: [75, 72, 68], a: 12239117.36, P: 1293.61154, e: 0.46186997, inc: 154.344046, node: 259.932042, w: 22.611951, phase: 4.765174867, frame: 'ecl', seed: 9.8 },
+
+  { id: 'prospero', name: 'Prospero', parent: 'uranus', kind: 32, r: 25, axes: [25, 24, 22], a: 16207802.9, P: 1971.355512, e: 0.38532074, inc: 143.946978, node: 323.967172, w: 178.497457, phase: 4.185994259, frame: 'ecl', seed: 3.1 },
+  { id: 'setebos', name: 'Setebos', parent: 'uranus', kind: 32, r: 24, axes: [24, 23, 21], a: 17347420.2, P: 2182.886111, e: 0.47788594, inc: 149.995793, node: 254.817082, w: 8.828364, phase: 2.555927438, frame: 'ecl', seed: 4.4 },
+  { id: 'stephano', name: 'Stephano', parent: 'uranus', kind: 32, r: 16, axes: [16, 15, 14], a: 7961385.0, P: 678.674715, e: 0.15588778, inc: 141.625128, node: 190.118153, w: 33.180893, phase: 4.537522202, frame: 'ecl', seed: 5.2 },
+  { id: 'trinculo', name: 'Trinculo', parent: 'uranus', kind: 32, r: 9, axes: [9, 8, 7], a: 8496780.6, P: 748.273448, e: 0.20958692, inc: 166.20316, node: 199.798436, w: 167.174918, phase: 2.981182737, frame: 'ecl', seed: 6.6 },
+  { id: 'francisco', name: 'Francisco', parent: 'uranus', kind: 32, r: 11, axes: [11, 10, 9], a: 4277366.3, P: 267.265801, e: 0.1395122, inc: 147.503338, node: 103.959972, w: 124.491933, phase: 0.521985463, frame: 'ecl', seed: 7.2 },
+  { id: 'margaret', name: 'Margaret', parent: 'uranus', kind: 32, r: 10, axes: [10, 9, 8], a: 14361601.9, P: 1644.307579, e: 0.86778363, inc: 50.027527, node: 17.916004, w: 73.470279, phase: 5.633432233, frame: 'ecl', seed: 8.4 },
+  { id: 'ferdinand', name: 'Ferdinand', parent: 'uranus', kind: 32, r: 10, axes: [10, 9, 8], a: 20691535.8, P: 2843.595524, e: 0.32233298, inc: 168.020461, node: 228.638589, w: 175.652106, phase: 0.563822076, frame: 'ecl', seed: 2.7 },
+  { id: 'halimede', name: 'Halimede', parent: 'neptune', kind: 32, r: 31, axes: [31, 30, 28], a: 16571987.6, P: 1876.53033, e: 0.25220884, inc: 112.800701, node: 218.147523, w: 156.218685, phase: 4.008884423, frame: 'ecl', seed: 3.9 },
+  { id: 'sao', name: 'Sao', parent: 'neptune', kind: 32, r: 22, axes: [22, 21, 19], a: 48965724.7, P: 9530.857364, e: 0.16908314, inc: 122.393155, node: 321.849002, w: 145.461646, phase: 2.998463634, frame: 'ecl', seed: 5.1 },
+  { id: 'laomedeia', name: 'Laomedeia', parent: 'neptune', kind: 32, r: 21, axes: [21, 20, 18], a: 22204346.6, P: 2910.386629, e: 0.13721301, inc: 53.10752, node: 59.694162, w: 65.197399, phase: 0.200056382, frame: 'ecl', seed: 6.3 },
+  { id: 'psamathe', name: 'Psamathe', parent: 'neptune', kind: 32, r: 20, axes: [20, 19, 17], a: 23599541.1, P: 3188.959671, e: 0.40462383, inc: 39.060013, node: 48.422061, w: 139.416858, phase: 2.764366076, frame: 'ecl', seed: 7.8 },
+  { id: 'neso', name: 'Neso', parent: 'neptune', kind: 32, r: 30, axes: [30, 29, 27], a: 49312663.7, P: 9632.330676, e: 0.73604275, inc: 142.635813, node: 74.005337, w: 110.107562, phase: 3.343144271, frame: 'ecl', seed: 9.1 },
 ];
 
 // iconic spacecraft tracked in real time

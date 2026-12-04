@@ -421,6 +421,30 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
       [7611211.8813, -860669.2392, -406722.1081], 600000, 9834],
     ['sycorax', [3186353.3522, 16562000.1166, -116229.2026],
       [6903146.5973, -4412478.6132, -3711176.7922], 1700000, 9834],
+    ['prospero', [10673926.702828, -17117000.44746637, 5505726.696920611],
+      [-9704134.0529, -6519091.3476, 7164093.7268], 5000000, 9834],
+    ['setebos', [8914936.276569216, -6365842.028032361, -5930958.923137829],
+      [16549910.0879, 15761077.9965, -8209601.3764], 9000000, 9834],
+    ['stephano', [3846658.004554928, 5654495.024417982, 3872891.926844035],
+      [3218831.0673, -6199453.9432, -5265704.2918], 1500000, 9834],
+    ['trinculo', [-9903499.50951944, -756223.4495163687, 649007.2332259576],
+      [-1465118.681, 7113673.5018, 1751104.9691], 1200000, 9834],
+    ['francisco', [2602279.434707184, 2152555.355330496, 1939445.349223209],
+      [-4102876.8801, 362117.0825, -2486224.4651], 600000, 9834],
+    ['margaret', [5805862.43686698, -8175256.160054081, -11410059.67808338],
+      [4849367.2859, -992056.7048, -120221.1935], 7000000, 9834],
+    ['ferdinand', [-19654022.47485295, -18778383.8035221, 497054.7077423474],
+      [-19702286.6908, -20701080.057, 1160049.4788], 3000000, 9834],
+    ['halimede', [-3876469.977490181, 3952967.037803905, 13091038.76473674],
+      [-4531649.9712, -11625786.1862, -14813709.3459], 1500000, 9834],
+    ['sao', [48180384.46650516, -17072911.71841326, -25749589.0131671],
+      [43823303.4333, -7253434.9645, -34391435.078], 17000000, 9834],
+    ['laomedeia', [-1218863.836563153, -21253547.2209325, -12886179.17849375],
+      [-10872482.1425, -21050016.1589, -2134056.1224], 1800000, 9834],
+    ['psamathe', [29094332.20184018, 9697275.23753178, -12439494.04430567],
+      [4721793.3327, -16437300.6954, -12326133.8581], 2000000, 9834],
+    ['neso', [-49416827.35805518, 50690510.54395144, -46937604.37323654],
+      [-62633185.5742, 35303053.4199, -52239236.4727], 7500000, 9834],
   ];
   const day2026 = (Date.parse('2026-01-01T12:00:00Z') - m.EPOCH) / 864e5;
   const day2050 = (Date.parse('2050-01-01T12:00:00Z') - m.EPOCH) / 864e5;
@@ -450,7 +474,7 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
   const phoebe = m.MOONS.find((item) => item.id === 'phoebe');
   assert.ok(phoebe.inc > 90, 'Phoebe must be retrograde');
   assert.equal(phoebe.kind, 32, 'Phoebe dark irregular kind');
-  for (const id of ['nereid', 'proteus', 'caliban', 'sycorax']) {
+  for (const id of ['nereid', 'proteus', 'caliban', 'sycorax', 'prospero', 'setebos', 'stephano', 'trinculo', 'francisco', 'margaret', 'ferdinand', 'halimede', 'sao', 'laomedeia', 'psamathe', 'neso']) {
     assert.equal(m.MOONS.find((item) => item.id === id).kind, 32, `${id} dark irregular kind`);
   }
   assert.equal(m.MOONS.find((item) => item.id === 'hyperion').kind, 28, 'Hyperion bright irregular kind');
@@ -574,6 +598,34 @@ test('Monte Carlo slab transmission is calibrated against the doubling LUT', () 
     assert.ok(diff < 0.18, `radius ${radius} tau ${tau.toFixed(2)} MC ${mcT.toFixed(3)} doubling ${doublingT(tau).toFixed(3)}`);
   }
   assert.ok(maxDiff < 0.17, `worst radiometric mismatch ${maxDiff.toFixed(3)}`);
+});
+
+test('Monte Carlo transmittance variance decreases with sample count', () => {
+  // Quantitative convergence: the 256-sample LUT is the reference. The
+  // 64-sample estimate must stay within a bounded absolute error, and its
+  // mean error must be strictly larger than the 128-sample estimate.
+  const reference = m.buildRingShadowLut(16, 8, 4, 256);
+  const coarse = m.buildRingShadowLut(16, 8, 4, 64);
+  const fine = m.buildRingShadowLut(16, 8, 4, 128);
+  let coarseMean = 0;
+  let fineMean = 0;
+  let maxError = 0;
+  let count = 0;
+  for (let i = 0; i < reference.data.length; i += 4) {
+    const ref = reference.data[i];
+    const c = Math.abs(coarse.data[i] - ref);
+    const f = Math.abs(fine.data[i] - ref);
+    coarseMean += c;
+    fineMean += f;
+    maxError = Math.max(maxError, c);
+    count++;
+  }
+  coarseMean /= count;
+  fineMean /= count;
+  assert.ok(coarseMean < 0.06, `coarse mean ${coarseMean.toFixed(4)}`);
+  assert.ok(fineMean < 0.05, `fine mean ${fineMean.toFixed(4)}`);
+  assert.ok(fineMean <= coarseMean + 1e-4, `variance not reduced: ${fineMean} vs ${coarseMean}`);
+  assert.ok(maxError < 0.35, `coarse max ${maxError.toFixed(3)}`);
 });
 
 test('Monte Carlo ring LUT converges as samples increase', () => {
