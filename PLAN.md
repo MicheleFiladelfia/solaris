@@ -1407,4 +1407,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 3. Tour screen reader dedicato e audio feedback per picker/eventi (i controlli base sono già accessibili).
 4. Calibrazione radiometrica e riduzione ulteriore della varianza Monte Carlo per l'equinozio.
 
-Il commit corrente è `2501822`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `bfc1744`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
