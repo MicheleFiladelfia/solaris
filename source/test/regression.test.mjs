@@ -361,6 +361,54 @@ test('Uranian, Neptunian and Charon mean elements match JPL J2000 vectors', () =
   }
 });
 
+test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
+  // Horizons osculating elements at 2026-01-01 (parent-centred, ecliptic
+  // J2000). The data.js phase is back-propagated to J2000, so the model must
+  // reproduce the 2026 vectors to sub-km and only drift slowly afterwards.
+  const refs = [
+    ['phoebe', [-4303328.3230, 14215732.5749, 510396.5236],
+      [-8035530.3575, 11040272.3710, 802810.6188], 700000],
+    ['hyperion', [-1404411.5326, -42825.0537, 152310.8949],
+      [-1376583.4935, -92064.0137, 169916.3609], 250000],
+    ['nereid', [-2030347.2136, -62542.9746, -120807.3205],
+      [4219325.1499, 7611459.3348, 752808.0032], 250000],
+    ['proteus', [30383.3478, -102054.0210, -50103.3876],
+      [-101306.0158, 28124.6116, 52907.7232], 250000],
+  ];
+  const day2026 = (Date.parse('2026-01-01T12:00:00Z') - m.EPOCH) / 864e5;
+  const day2050 = (Date.parse('2050-01-01T12:00:00Z') - m.EPOCH) / 864e5;
+  assert.equal(day2026, 9497);
+  assert.equal(day2050, 18263);
+  for (const [id, ref2026, ref2050, drift] of refs) {
+    const moon = m.MOONS.find((item) => item.id === id);
+    assert.ok(moon, id);
+    assert.equal(moon.frame, 'ecl');
+    assert.ok(Array.isArray(moon.axes) && moon.axes.length === 3, `${id} axes`);
+    const orbit = {
+      a: moon.a / 6371, P: moon.P, e: moon.e || 0,
+      inc: moon.inc * m.DEG, node: moon.node * m.DEG, w: (moon.w || 0) * m.DEG,
+      phase: moon.phase, ref: [0, 0, 1],
+    };
+    const at = (day) => {
+      const offset = m.moonOrbitOffset(orbit, [0, 0, 1], day, new Float64Array(9), new Float64Array(5));
+      return [offset[0] * 6371, offset[1] * 6371, offset[2] * 6371];
+    };
+    const near = at(day2026);
+    const nearError = Math.hypot(near[0] - ref2026[0], near[1] - ref2026[1], near[2] - ref2026[2]);
+    assert.ok(nearError < 500, `${id} 2026 error ${nearError.toFixed(0)} km`);
+    const far = at(day2050);
+    const farError = Math.hypot(far[0] - ref2050[0], far[1] - ref2050[1], far[2] - ref2050[2]);
+    assert.ok(farError < drift, `${id} 2050 drift ${farError.toFixed(0)} km`);
+  }
+  const phoebe = m.MOONS.find((item) => item.id === 'phoebe');
+  assert.ok(phoebe.inc > 90, 'Phoebe must be retrograde');
+  assert.equal(phoebe.kind, 32, 'Phoebe dark irregular kind');
+  for (const id of ['nereid', 'proteus']) {
+    assert.equal(m.MOONS.find((item) => item.id === id).kind, 32, `${id} dark irregular kind`);
+  }
+  assert.equal(m.MOONS.find((item) => item.id === 'hyperion').kind, 28, 'Hyperion bright irregular kind');
+});
+
 test('heliocentric orbit paths are closed, epoch-aware, and sample every catalogue body', () => {
   const paths = m.buildHeliocentricOrbitPaths();
   const bodyCount = 17; // 9 planets (incl. Pluto) + 5 dwarfs/comet + 3 asteroids

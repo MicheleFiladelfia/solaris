@@ -113,6 +113,14 @@ const MOONS = [
   { id: 'oberon', name: 'Oberon', parent: 'uranus', kind: 24, r: 761.4, a: 583520, P: 13.463239, e: 0.0014, inc: 0.06, node: 210, phase: 5.976856, seed: 8.6 },
   { id: 'triton', name: 'Triton', parent: 'neptune', kind: 17, r: 1353.4, a: 354759, P: 5.876854, e: 0.00002, inc: 156.9, node: -153.646, phase: 1.889564, seed: 4.8 },
   { id: 'charon', name: 'Charon', parent: 'pluto', kind: 18, r: 606, a: 19591, P: 6.387230, e: 0.0002, inc: 0.08, node: 0, phase: 5.606744, seed: 9.2 },
+  // Outer/irregular moons: JPL Horizons osculating elements at 2026-01-01
+  // (parent-centred, ecliptic J2000) propagated with a fixed mean period.
+  // phase is the J2000 mean anomaly back-propagated from that epoch, so the
+  // 2026 positions match Horizons; mean elements drift over decades.
+  { id: 'phoebe', name: 'Phoebe', parent: 'saturn', kind: 32, r: 106.5, axes: [109.2, 108.7, 101.5], a: 12895732, P: 550.30, e: 0.1818352, inc: 172.804619, node: 271.047105, w: 11.805701, phase: 0.8457342864, frame: 'ecl', seed: 7.4 },
+  { id: 'hyperion', name: 'Hyperion', parent: 'saturn', kind: 28, r: 135.0, axes: [180.1, 133.0, 102.5], a: 1476019.8, P: 21.1746, e: 0.0946513, inc: 27.052589, node: 169.491309, w: 81.988744, phase: 2.0640401406, frame: 'ecl', seed: 3.8 },
+  { id: 'nereid', name: 'Nereid', parent: 'neptune', kind: 32, r: 170, axes: [178, 170, 155], a: 5514512.1, P: 360.209, e: 0.7458624, inc: 5.041370, node: 319.374803, w: 296.756048, phase: 3.8235733053, frame: 'ecl', seed: 6.1 },
+  { id: 'proteus', name: 'Proteus', parent: 'neptune', kind: 32, r: 210, axes: [210, 202, 198], a: 117674.6, P: 1.12284, e: 0.0004109, inc: 29.059024, node: 48.712175, w: 337.311110, phase: 4.4992130969, frame: 'ecl', seed: 8.9 },
 ];
 
 // iconic spacecraft tracked in real time
@@ -145,4 +153,4 @@ const ATMO = {
 };
 
 // travel preset distances, in body radii
-const VIEW_DISTANCE_IN_RADII = { 0: 4.6, 1: 4.0, 2: 4.4, 3: 4.2, 4: 6.2, 5: 4.0, 6: 4.0, 7: 5.6, 8: 4.8, 9: 4.6, 10: 5.4, 27: 5.2, 29: 26.0, 31: 5.6 };
+const VIEW_DISTANCE_IN_RADII = { 0: 4.6, 1: 4.0, 2: 4.4, 3: 4.2, 4: 6.2, 5: 4.0, 6: 4.0, 7: 5.6, 8: 4.8, 9: 4.6, 10: 5.4, 27: 5.2, 29: 26.0, 31: 5.6, 32: 5.6 };

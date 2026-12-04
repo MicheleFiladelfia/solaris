@@ -1031,6 +1031,9 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   alb *= 0.88 + 0.22 * regolith;
   alb *= 0.82 + 0.34 * mottle;
   alb += vec3f(0.05) * c.a;
+  // Dark carbonaceous/icy outer moons (Phoebe, Nereid, Proteus) are several
+  // times darker than the bright icy inner moons that share this crater path.
+  if (kind == 32u) { alb *= vec3f(0.30, 0.28, 0.26); }
   s.alb = alb;
   // C5 material response: ice-rich surfaces (Europa, Enceladus, Triton,
   // Charon, the Uranian moons) carry a broad Fresnel sheen; dust-covered rock
@@ -1162,7 +1165,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   let cosPhase = dot(L, -rd);
   let airless = kind == 1u || kind == 4u || kind == 10u || kind == 12u || kind == 13u
     || kind == 14u || kind == 16u || kind == 17u || kind == 18u || kind == 21u || kind == 22u
-    || kind == 23u || kind == 24u || kind == 25u || kind == 26u || kind == 28u || kind == 29u || kind == 31u;
+    || kind == 23u || kind == 24u || kind == 25u || kind == 26u || kind == 28u || kind == 29u || kind == 31u || kind == 32u;
   let giant = kind == 6u || kind == 7u || kind == 8u || kind == 9u;
   var brdf = mu0;
   var limbMul = vec3f(1.0);
