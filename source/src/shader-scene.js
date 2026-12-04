@@ -271,3 +271,73 @@ fn projectWorld(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, tanX: f
 }
 `;
 
+
+// ---------------------------------------------------------------------------
+// Belt/Kuiper motion vectors. The orbital position is evaluated at the current
+// and previous simulation days; the screen-space difference becomes the TAA
+// history offset. This covers the GPU-solved dust grains that the opaque-body
+// velocity pass cannot see.
+// ---------------------------------------------------------------------------
+const W_BELT_VELOCITY = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+struct A { p0: vec4f, p1: vec4f };
+@group(0) @binding(1) var<storage, read> AST: array<A>;
+struct VO {
+  @builtin(position) p: vec4f,
+  @location(0) @interpolate(flat) vel: vec2f,
+  @location(1) @interpolate(flat) valid: f32,
+};
+fn beltPos(a: A, days: f32) -> vec3f {
+  let e = a.p0.y;
+  let n = 0.01720209895 / pow(a.p0.x, 1.5);
+  var M = (a.p1.y + n * days) % TAU;
+  if (M > PI) { M -= TAU; } else if (M < -PI) { M += TAU; }
+  var E = M;
+  for (var i = 0; i < 4; i++) { E -= (E - e * sin(E) - M) / (1.0 - e * cos(E)); }
+  let xv = a.p0.x * (cos(E) - e);
+  let yv = a.p0.x * sqrt(max(1.0 - e * e, 0.0)) * sin(E);
+  let rr = sqrt(xv * xv + yv * yv) + 1e-6;
+  let u = atan2(yv, xv) + a.p1.x;
+  let ci = cos(a.p0.z);
+  let si = sin(a.p0.z);
+  let cn = cos(a.p0.w);
+  let sn = sin(a.p0.w);
+  let x = rr * (cn * cos(u) - sn * sin(u) * ci);
+  let y = rr * (sn * cos(u) + cn * sin(u) * ci);
+  let z = rr * (sin(u) * si);
+  let dsp = select(ORBIT_SCALE * pow(rr, ORBIT_EXPONENT), rr * AU_IN_EARTH_RADII, U.misc3.w > 0.5) / rr;
+  return vec3f(x, y, z) * dsp;
+}
+fn projectBelt(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, tanX: f32, tanY: f32) -> vec3f {
+  let d = w - cam;
+  let zf = dot(d, fwd);
+  if (zf <= 0.01) { return vec3f(-9.0); }
+  let ndc = vec2f(dot(d, rgt) / (zf * tanX), dot(d, up) / (zf * tanY));
+  return vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, zf);
+}
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o: VO;
+  let a = AST[ii];
+  let cur = beltPos(a, U.misc.x);
+  let prev = beltPos(a, U.taa.w);
+  let c = projectBelt(cur, U.origin.xyz, U.fwd.xyz, U.rgt.xyz, U.upv.xyz, U.rgt.w, U.fwd.w);
+  let p = projectBelt(prev, U.prevCam.xyz, U.prevFwd.xyz, U.prevRgt.xyz, U.prevUp.xyz, U.prevRgt.w, U.prevFwd.w);
+  var velocity = vec2f(0.0);
+  var valid = 0.0;
+  if (c.z > 0.0 && p.z > 0.0) {
+    velocity = c.xy - p.xy;
+    valid = select(0.0, 1.0, length(velocity) > 2e-6);
+  }
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  let px = clamp(a.p1.z * KM_W * (U.scr.y * 0.5) / (max(c.z, 1e-4) * U.fwd.w), 1.10, 12.0);
+  let size = vec2f(px * 2.0 * U.scr.z, px * 2.0 * U.scr.w) * 1.6;
+  let ndc = c.xy * 2.0 - 1.0;
+  o.p = vec4f((ndc + corner * size) * c.z, U.upv.w, c.z);
+  o.vel = velocity;
+  o.valid = valid;
+  return o;
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  return vec4f(in.vel, in.valid, 1.0);
+}
+`;

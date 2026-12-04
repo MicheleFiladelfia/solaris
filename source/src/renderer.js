@@ -131,6 +131,13 @@ function encodeVelocityPass(encoder) {
   pass.setPipeline(velocityPipeline);
   pass.setBindGroup(0, velocityBindGroup);
   pass.draw(4, BODY.length, 0, 0);
+  if (beltVelocityPipeline && !isDebugPassEnabled('nobelt')) {
+    pass.setPipeline(beltVelocityPipeline);
+    pass.setBindGroup(0, beltBindGroup);
+    pass.draw(4, BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT, 0, 0);
+    pass.setBindGroup(0, kuiperBindGroup);
+    pass.draw(4, KUIPER_INSTANCE_COUNT, 0, 0);
+  }
   pass.end();
 }
 

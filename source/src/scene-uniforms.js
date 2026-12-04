@@ -152,6 +152,7 @@ function updateTaaUniforms(uniforms) {
   const teleported = taaPrevCam
     && hypot(camera.x - taaPrevCam[0], camera.y - taaPrevCam[1], camera.z - taaPrevCam[2])
       > max(BODY[focus].R * 50, 100);
+  const previousSimDays = taaPrevSimDays !== null ? taaPrevSimDays : clock.simDays;
   const timeJump = taaPrevSimDays !== null && Math.abs(clock.simDays - taaPrevSimDays) > 0.05;
   taaPrevSimDays = clock.simDays;
   const invalid = !taaPrevCamera || teleported || timeJump
@@ -163,7 +164,7 @@ function updateTaaUniforms(uniforms) {
   uniforms[44] = jitter[0] * 2 / max(renderWidth, 1);
   uniforms[45] = jitter[1] * 2 / max(renderHeight, 1);
   uniforms[46] = invalid ? 0 : 0.82;
-  uniforms[47] = invalid ? 1 : 0;
+  uniforms[47] = previousSimDays;
 
   const aspect = renderWidth / max(renderHeight, 1);
   const currentTanX = tanHalfFov * aspect;

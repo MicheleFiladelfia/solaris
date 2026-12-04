@@ -13,6 +13,7 @@ let starPipeline;
 let ringParticlePipeline;
 let orbitPipeline;
 let beltPipeline;
+let beltVelocityPipeline;
 let markerPipeline;
 
 let skyBakePipeline;
@@ -147,6 +148,9 @@ function initBeltPipelines() {
   });
   markerPipeline = createFullscreenPipeline(createShaderModule(W_MARK), {
     layout: beltPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'greater', ms: 1,
+  });
+  beltVelocityPipeline = createFullscreenPipeline(createShaderModule(W_BELT_VELOCITY), {
+    layout: beltPipelineLayout, topology: 'triangle-strip', ms: 0,
   });
 }
 
