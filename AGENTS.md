@@ -161,7 +161,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 - I nomi degli entry point sono quasi sempre `vs`/`fs`.
 - Il quad fullscreen è un triangolo con UV fuori schermo (`W_QUAD`).
 
-### 5.2 Uniform `Uni` (44 float)
+### 5.2 Uniform `Uni` (64 float)
 
 | Slot | Contenuto |
 |---|---|
@@ -190,7 +190,13 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `misc3.z` | sun flare visibility |
 | `misc3.w` | trueScale flag |
 | `origin.xyz` | camera assoluta in float (per pass assoluti) |
-| `origin.w` | riservato |
+| `origin.w` | debug flags (`noshadow`=1, `nocloud`=2) |
+| `taa.xy` | jitter subpixel in NDC (0 se TAA off) |
+| `taa.z` | peso della storia (0..0.9) |
+| `taa.w` | reset flag |
+| `prevFwd` | forward camera del frame precedente + tanHalfFov |
+| `prevRgt` | right camera del frame precedente + tanX |
+| `prevUp` | up camera del frame precedente + valid flag |
 
 Se aggiungi un uniform, aggiorna `uniformFloats` in `gpu-buffers.js`, `updateFrameUniforms()` e il commento in `Uni`.
 
@@ -376,6 +382,7 @@ Checklist:
 
 - Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low (1× + FXAA); `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
 - `pixelBudget` in `render-targets.js` è fisso per preset (1600×900 high). La risoluzione dinamica è **opt-in** con `?adaptive=1`: distruggere/ricreare i target HDR mentre la GPU lavora causava un lampo nero. Con `?adaptive=1` c'è un cooldown di 5 s e solo downshift.
+- TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection della sola rotazione camera e clamp del vicinato. Traslazione camera, cambio FOV, resize e avanzamento di `clock.simDays` invalidano la storia. Non c'è ancora un motion-vector buffer per il parallasse traslazionale.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
 - I belt/ring particle sono vertex-heavy; usa LOD/culling prima di aumentare i conteggi.
@@ -415,8 +422,12 @@ node ../tools/shoot.mjs --url "file://.../index.html?shot=1" --out ../shots \
 Debug:
 
 ```text
-?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,face
+?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,face,noshadow,nocloud
 ?q=high|medium|low
+?taa=1
+?perf=1
+?adaptive=1
+?scale=true
 ?shot=1
 ?date=2026-08-12T17:47:00Z
 ```
@@ -465,27 +476,23 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 ## 14. Priorità correnti (allineate a PLAN.md)
 
-### P0 — fai subito
+### P0 — completati in questa passata
 
-- `B0.1` muro Kuiper/belt: `shader-scene.js` `W_BELT`, `belts.js`, `gpu-buffers.js`.
-- `B0.2` flusso `1/r²` e LOD particelle.
-- `B0.3` tone mapping/color management; Encelado/Nettuno/Giove.
-- `B1.5` alone verde di Plutone: `W_GLOW` default green.
-- `B1.3` scheggia bianca di Saturno (debug `noring`/`noringpart`/`nobody`).
+- Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
+- Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
+- TAA opt-in, ring Hapke/self-shadow/ring-shine, eclissi a overlap esatto, audio UI, label canvas dinamica.
+- Test: 31 verdi; matrice 50 pose headless senza errori.
 
-### P1 — subito dopo
+### P1 — prossimo
 
-- `B1.1` dettaglio multi-scala close-up.
-- `B1.2` Earth night lights.
-- `B1.3` ring shadows/ringlets.
-- `B1.4` Venere scanline.
-- `B1.8`/`B1.7` Giove/Nettuno.
-- `N1–N5` camera/travel/collision.
-- `P2–P4` profiling/adaptive.
+- Adaptive ladder più raffinata e TAA con motion vector da profondità (parallasse traslazionale).
+- Performance 1080p high: il close-up 1600×900 ha p50 ~16 ms ma p95 ~37 ms; il target 1080p 60 fps non è garantito.
+- Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
+- Ring doubling/adding completo e ring-on-ring a equinozio; Besselian eclipse predictor.
 
 ### P2/P3
 
-- Data pack reali, Gaia, tour, photo mode, audio, accessibilità, educational.
+- Data pack reali (escluso dal vincolo), Gaia, tour, photo mode, educational.
 
 ---
 

@@ -5,6 +5,28 @@
 // ============================================================================
 function sincos(x) { return [sin(x), cos(x)]; }
 function horner(x, ...c) { const coefficients = Array.isArray(c[0]) ? c[0] : c; let i = coefficients.length - 1; let y = coefficients[i]; while (i > 0) { i--; y = y * x + coefficients[i]; } return y; }
+// Meeus ch. 21 ecliptic precession, J2000 -> B1950. The Saturnian Qs elements
+// are B1950-based, so the geocentric planet longitude must be precessed before
+// the satellite frame is built. Without this the moons sit tens of degrees off
+// the JPL vectors.
+function precessB1950(lon, lat) {
+  const d = PI / 180;
+  const s = d / 3600;
+  const piT = [174.876384 * d, -869.8089 * s, 0.03536 * s];
+  const pT = [5029.0966 * s, 1.11113 * s, -0.000006 * s];
+  const etaT = [47.0029 * s, -0.03302 * s, 0.00006 * s];
+  const t = (1950 - 2000) * 0.01;
+  const pi0 = horner(t, piT);
+  const p = horner(t, pT) * t;
+  const eta = horner(t, etaT) * t;
+  const se = sin(eta), ce = cos(eta);
+  const sb = sin(lat), cb = cos(lat);
+  const sd = sin(pi0 - lon), cd = cos(pi0 - lon);
+  const A = ce * cb * sd - se * sb;
+  const B = cb * cd;
+  const C = ce * sb + se * cb * sd;
+  return [p + pi0 - atan2(A, B), asin(clamp(C, -1, 1))];
+}
 /**
  * @copyright 2013 Sonia Keys
  * @copyright 2016 commenthol
@@ -62,8 +84,14 @@ const d = Math.PI / 180
  *   Use `M.mimas ... M.iapetus` to resolve to Moon and its position at `jde`
  */
 function positions(jde, earth, saturn) {
-  const sol = vsop87Position('earth', jde - 2451545.0);
-  const [s, β, R] = [sol.longitude, sol.latitude, sol.radius];
+  // Geocentric Sun = minus Earth's heliocentric vector. The original Meeus
+  // code used solar.trueVSOP87 (Sun as seen from Earth); using Earth's
+  // heliocentric vector directly flipped the Saturn-Earth baseline and put
+  // every Saturnian moon tens of degrees off.
+  const earthPos = vsop87Position('earth', jde - 2451545.0);
+  const s = atan2(-earthPos.y, -earthPos.x);
+  const β = atan2(-earthPos.z, hypot(earthPos.x, earthPos.y));
+  const R = earthPos.radius;
   const [ss, cs] = sincos(s);
   const sβ = sin(β);
   let Δ = 9.0;
@@ -73,8 +101,10 @@ function positions(jde, earth, saturn) {
   let _jde;
 
   const f = function () {
-    const τ = 0.0057755183 * Δ
-    _jde = jde - τ
+    // Geometric, not apparent: see the note in moon-ephemeris.js. Using the
+    // retarded epoch shifts the inner moons by their orbital motion during the
+    // 80-min Saturn-Earth light time and fails the JPL reference vectors.
+    _jde = jde
     const sat = vsop87Position('saturn', _jde - 2451545.0);
     const { longitude: l, latitude: b, radius: range } = sat;
     const [sl, cl] = sincos(l)
@@ -89,6 +119,9 @@ function positions(jde, earth, saturn) {
 
   let λ0 = Math.atan2(y, x);
   let β0 = Math.atan(z / Math.hypot(x, y));
+  const precessed = precessB1950(λ0, β0);
+  λ0 = precessed[0];
+  β0 = precessed[1];
   const q = new Qs(_jde)
   const s4 = [
     new R4(), // 0 unused
@@ -554,10 +587,11 @@ function saturnianParentOffsets(days) {
   if (!earth || !saturn) return null;
   const sky = positions(2451545.0 + days);
   const radiusKm = 60268;
+  const saturnPole = parentPoleEcliptic('saturn');
   const out = new Float64Array(SATURN_MOON_IDS.length * 3);
   for (let i = 0; i < SATURN_MOON_IDS.length; i++) {
     const s = sky[SATURN_MOON_SKY_INDEX[i]];
-    const offset = skyPlaneToEcliptic([s.x, s.y, s.z], earth, saturn, new Float64Array(3));
+    const offset = skyPlaneToEcliptic([s.x, s.y, s.z], earth, saturn, saturnPole, new Float64Array(3));
     out[i * 3] = offset[0] * radiusKm;
     out[i * 3 + 1] = offset[1] * radiusKm;
     out[i * 3 + 2] = offset[2] * radiusKm;

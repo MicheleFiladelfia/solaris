@@ -31,6 +31,9 @@ let beltBindGroup;
 let kuiperBindGroup;
 let markerBindGroup;
 
+let taaBindGroupLayout;
+let taaPipelineLayout;
+
 /** Main world pass: camera/body/caster uniforms, sky cubemap, land mask. */
 function initSceneBinding() {
   sceneBindGroupLayout = device.createBindGroupLayout({
@@ -109,6 +112,8 @@ function initRingParticleBinding() {
       { binding: 1, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: 2, visibility: VERTEX_FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: 3, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 4, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 5, visibility: VERTEX_FRAGMENT, sampler: {} },
     ],
   });
   ringParticlePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ringParticleBindGroupLayout] });
@@ -182,6 +187,19 @@ function initBeltBindings() {
   });
 }
 
+/** Optional temporal-history binding; textures are created with the targets. */
+function initTaaBinding() {
+  taaBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, sampler: {} },
+      { binding: 2, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 3, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
+    ],
+  });
+  taaPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [taaBindGroupLayout] });
+}
+
 /** Create every layout and bind group used by the frame encoder. */
 function initGpuBindings() {
   initSceneBinding();
@@ -190,4 +208,5 @@ function initGpuBindings() {
   initRingParticleBinding();
   initOrbitBindings();
   initBeltBindings();
+  initTaaBinding();
 }

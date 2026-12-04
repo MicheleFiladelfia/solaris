@@ -19,6 +19,26 @@ const KM_W: f32 = ${KM_TO_EARTH_RADII.toFixed(9)};
 const AU_IN_EARTH_RADII: f32 = ${AU_IN_EARTH_RADII.toFixed(3)};
 
 fn clamp01(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
+// Visible fraction of the solar disc during an occultation. Exact overlap of
+// two circles: a larger caster produces a true umbra (0), a smaller one an
+// antumbra, and the partial phase follows the lens area rather than a linear
+// ramp. This is what makes the 2026 total eclipse a dark spot with a wide,
+// soft penumbra instead of a one-pixel dot.
+fn sunVisibility(caster: f32, sun: f32, separation: f32) -> f32 {
+  let a = max(caster, 0.0);
+  let b = max(sun, 1e-6);
+  let d = max(separation, 0.0);
+  if (d >= a + b) { return 1.0; }
+  if (d <= abs(b - a)) { return select(1.0 - (a * a) / (b * b), 0.0, a >= b); }
+  let a2 = a * a;
+  let b2 = b * b;
+  let d2 = d * d;
+  let x = clamp((d2 + a2 - b2) / (2.0 * d * a), -1.0, 1.0);
+  let y = clamp((d2 + b2 - a2) / (2.0 * d * b), -1.0, 1.0);
+  let triangle = 0.5 * sqrt(max((-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b), 0.0));
+  let overlap = a2 * acos(x) + b2 * acos(y) - triangle;
+  return clamp(1.0 - overlap / (PI * b2), 0.0, 1.0);
+}
 fn dlon(a: f32, b: f32) -> f32 { return atan2(sin(a - b), cos(a - b)); }
 fn hash13(p: vec3f) -> f32 { var p3 = fract(p * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 fn hash33(p: vec3f) -> vec3f { var p3 = fract(p * vec3f(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yxz + 33.33); return fract((p3.xxy + p3.yxx) * p3.zyx); }
@@ -34,7 +54,12 @@ struct Uni {
   misc: vec4f,  // sim days, octaves, reserved, atmosphere steps
   misc2: vec4f, // shadow casters, star brightness, exposure, reserved
   misc3: vec4f, // sun screen uv, flare visibility, true-scale flag, reserved
-  origin: vec4f, // camera position in absolute world units (orbit / belt / marker shaders)
+  origin: vec4f, // camera position in absolute world units (orbit / belt / marker shaders); w = debug flags
+  taa: vec4f, // subpixel jitter xy (NDC), history weight, reset flag
+  prevFwd: vec4f, // previous-frame camera forward xyz, tanHalfFov
+  prevRgt: vec4f, // previous-frame camera right xyz, tanX
+  prevUp: vec4f, // previous-frame camera up xyz, valid flag
+  reserved: vec4f,
 };
 
 fn vnoise(p: vec3f) -> f32 {
@@ -311,6 +336,12 @@ fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
 }
 fn phaseRay(cosT: f32) -> f32 { return 0.75 * (1.0 + cosT * cosT); }
 fn phaseHG(cosT: f32, g: f32) -> f32 { let g2 = g * g; return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * cosT, 1.5)); }
+// Hapke's analytic H-function for isotropic multiple scattering. H(0)=1 and
+// H rises with both the cosine of the angle and the single-scattering albedo.
+fn hapkeH(mu: f32, w: f32) -> f32 {
+  let s = sqrt(max(1.0 - clamp(w, 0.0, 1.0), 0.0));
+  return (1.0 + 2.0 * clamp(mu, 0.0, 1.0)) / (1.0 + 2.0 * clamp(mu, 0.0, 1.0) * s);
+}
 `;
 
 const W_BIND = /*wgsl*/`
@@ -339,7 +370,7 @@ fn w2b(b: Body, v: vec3f) -> vec3f {
   return vec3f(b.m0.x * v.x + b.m1.x * v.y + b.m2.x * v.z, b.m0.y * v.x + b.m1.y * v.y + b.m2.y * v.z, b.m0.z * v.x + b.m1.z * v.y + b.m2.z * v.z);
 }
 fn rayDir(p: vec2f) -> vec3f {
-  let uv = vec2f(p.x * U.scr.z * 2.0 - 1.0, 1.0 - p.y * U.scr.w * 2.0);
+  let uv = vec2f(p.x * U.scr.z * 2.0 - 1.0, 1.0 - p.y * U.scr.w * 2.0) + U.taa.xy;
   return normalize(U.fwd.xyz + U.rgt.xyz * (uv.x * U.rgt.w) + U.upv.xyz * (uv.y * U.fwd.w));
 }
 fn depthOf(t: f32, rd: vec3f) -> f32 { return clamp(U.upv.w / max(t * dot(rd, U.fwd.xyz), 1e-6), 0.0, 0.99999); }
@@ -380,13 +411,11 @@ fn shadowCast(ro: vec3f, rd: vec3f, kind: u32) -> vec3f {
     let tc = dot(oc, rd);
     if (tc <= 0.0) { continue; }
     let d = length(oc - rd * tc);
-    let r = sp.w;
-    let edge = r + sunA * tc;
-    if (d < edge) {
-      let fac = 1.0 - clamp((edge - d) / (2.0 * sunA * tc), 0.0, 1.0);
-      if (kind == 4u) { lit *= mix(vec3f(0.16, 0.028, 0.008), vec3f(1.0), fac); }
-      else { lit *= fac; }
-    }
+    let caster = sp.w / tc;
+    if (d >= (caster + sunA) * tc) { continue; }
+    let fac = sunVisibility(caster, sunA, d / tc);
+    if (kind == 4u) { lit *= mix(vec3f(0.16, 0.028, 0.008), vec3f(1.0), fac); }
+    else { lit *= fac; }
   }
   return lit;
 }

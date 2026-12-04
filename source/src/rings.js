@@ -126,6 +126,27 @@ function buildSaturnRingLut(size = 4096) {
  * physical radius, albedo, seed, reserved, style.
  * style: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter.
  */
+/**
+ * Hapke H-function for isotropic multiple scattering, using Hapke's analytic
+ * approximation. `mu` is the cosine of the incidence/view angle and `w` the
+ * single-scattering albedo. H(0)=1 and H grows with both mu and w, so a bright
+ * optically thick ring gains more from multiple scattering than a dark one.
+ */
+function hapkeH(mu, w) {
+  const safeMu = clamp(mu, 0, 1);
+  const safeW = clamp(w, 0, 1);
+  const s = Math.sqrt(max(1 - safeW, 0));
+  return (1 + 2 * safeMu) / (1 + 2 * safeMu * s);
+}
+
+/** Isotropic multiple-scattering reflectance term for a ring slab. */
+function ringMultipleScattering(mu0, mu, w) {
+  const a = clamp(mu0, 0, 1);
+  const b = clamp(mu, 0, 1);
+  const albedo = clamp(w, 0, 1);
+  return (albedo / (4 * PI)) * (a / max(a + b, 1e-4)) * max(hapkeH(a, albedo) * hapkeH(b, albedo) - 1, 0);
+}
+
 function buildRingParticles(count, style, seed) {
   const random = createRandom(seed);
   const data = new Float32Array(count * 8);
@@ -143,10 +164,11 @@ function buildRingParticles(count, style, seed) {
     // the tenuous C ring only fines.
     const sizeBias = random();
     // Visual boulders, not physical ring grains: real ring particles are
-    // centimetres to metres, with a handful of hundred-metre moonlets. The old
-    // 90 km chunks would be small moons and read as confetti at close range.
-    let sizeKm = 0.10 + 5.0 * Math.pow(sizeBias, 5.0) + 14.0 * Math.pow(sizeBias, 28.0);
-    if (random() < 0.05) sizeKm = 0.8 + 7.0 * random();
+    // centimetres to metres, with a handful of kilometre-scale moonlets. A
+    // handful of 8 km clumps is the visual compromise; the rest stay sub-km so
+    // a close pass does not turn the rings into confetti.
+    let sizeKm = 0.05 + 2.0 * Math.pow(sizeBias, 5.0) + 8.0 * Math.pow(sizeBias, 28.0);
+    if (random() < 0.035) sizeKm = 0.8 + 6.0 * random();
 
     const albedoBase = style === 0 ? saturnRingAlbedo(radius) : 0.30 + 0.30 * random();
     // Per-particle spread around the regional value, so no two neighbours read
@@ -157,7 +179,10 @@ function buildRingParticles(count, style, seed) {
 
     data[offset] = radius;
     data[offset + 1] = random() * TAU;
-    data[offset + 2] = (random() - 0.5) * 0.0004;    data[offset + 3] = sizeKm * KM_TO_EARTH_RADII;
+    // Real main-ring thickness is metres to a few hundred metres, not the
+    // 220 km sheet used before. This is ±0.12 km for Saturn.
+    data[offset + 2] = (random() - 0.5) * 0.000004;
+    data[offset + 3] = sizeKm * KM_TO_EARTH_RADII;
     data[offset + 4] = albedo;
     data[offset + 5] = random();
     data[offset + 6] = 1;

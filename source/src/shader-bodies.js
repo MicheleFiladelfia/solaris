@@ -190,6 +190,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let aurView = clamp(dot(normalize(p), vObj) * 0.92 + 0.08, 0.0, 1.0);
   s.emis = vec3f(1.0, 0.72, 0.34) * (city * 1.15 + cityCore * 1.35 + towns * 0.95)
     + aurCol * aurEdge * aurRays * aurCurtain * 0.58 * aurView;
+  if ((i32(U.origin.w + 0.5) & 2) != 0) { s.cloud = 0.0; }
   return s;
 }
 // Saturn's cloud deck. Zones and belts are a function of latitude only, taken
@@ -1129,12 +1130,16 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   }
   let ndl = dot(n, L);
   let mu0 = max(ndl, 0.0);
-  let mu = max(dot(n, -rd), 0.0);  let shade0 = smoothstep(-sunA, sunA, ndl) * shadowCast(hitW + n * 0.0002, L, kind);
+  let mu = max(dot(n, -rd), 0.0);
+  let debugFlags = i32(U.origin.w + 0.5);
+  let castShadow = select(shadowCast(hitW + n * 0.0002, L, kind), vec3f(1.0), (debugFlags & 1) != 0);
+  let shade0 = smoothstep(-sunA, sunA, ndl) * castShadow;
   // A ring shadow is dark, not a black hole: light scattered inside the ring
-  // slab and ringshine keep a small residual floor on the planet.
+  // slab and ringshine keep a warm residual floor on the planet. The residual
+  // is warmer than the sunlight because it has crossed the icy ring material.
   var ringT = select(1.0, ringShadow(b, pobj, sunObj), b.g.w > 0.0);
-  ringT = mix(0.060, 1.0, ringT);
-  let shade = shade0 * ringT;
+  let ringResidual = mix(vec3f(0.075, 0.062, 0.045), vec3f(1.0), ringT);
+  let shade = shade0 * ringResidual;
   // Scattering law by body class. Airless regolith is strongly backscattering:
   // Lommel-Seeliger keeps the full Moon flat and turns a crescent into a thin
   // bright arc, with a Hapke opposition surge at zero phase. Gas giants get a
@@ -1515,6 +1520,23 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 const W_RING = W_LIB + W_RINGS + W_BIND + /*wgsl*/`
 struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32 };
+// Light reflected by the planet onto the rings ("Saturnshine"). The planet is
+// a large, close Lambertian source: its solid angle grows toward the inner
+// rings, and its illuminated fraction is set by the Sun-planet-ring angle. The
+// geometric factor 0.35 accounts for the near-horizontal incidence on the thin
+// slab; without it the inner C ring would be overexposed.
+fn ringPlanetShine(b: Body, pObj: vec3f, sunDir: vec3f) -> vec3f {
+  let r = max(length(pObj), 1.0005);
+  let omega = TAU * (1.0 - sqrt(max(1.0 - 1.0 / (r * r), 0.0)));
+  let cosPhase = clamp(dot(pObj / r, sunDir), -1.0, 1.0);
+  let illum = 0.5 * (1.0 + cosPhase);
+  var tint = vec3f(1.0, 0.93, 0.82);
+  var planetAlbedo = 0.50;
+  if (b.k.w >= 0.5 && b.k.w < 1.5) { tint = vec3f(0.72, 0.88, 1.0); planetAlbedo = 0.45; }
+  else if (b.k.w >= 1.5 && b.k.w < 2.5) { tint = vec3f(0.55, 0.72, 1.0); planetAlbedo = 0.40; }
+  else if (b.k.w >= 2.5) { tint = vec3f(0.95, 0.85, 0.72); planetAlbedo = 0.45; }
+  return tint * (planetAlbedo * (omega / PI) * illum * 0.35);
+}
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> RO {
   var o: RO;
   let b = B[ii];
@@ -1537,7 +1559,17 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
   let p = ro + rdo * t;
   let r = length(p.xy) / b.e.x;
   let fp = max(fwidth(r), 1e-6);
+  // Soft inner/outer edges: a hard discard at the ring boundary aliases into a
+  // detached triangular shard when the ring plane crosses the limb at a very
+  // shallow angle. Fading over one footprint keeps the edge continuous.
+  let edge = smoothstep(b.g.y - fp, b.g.y + fp, r) * (1.0 - smoothstep(b.g.z - fp, b.g.z + fp, r));
+  // A ray that hits the planet before the ring must not paint the far ring
+  // through the globe. At the limb the depth clamp can otherwise let a
+  // saturated far-side fragment punch a bright triangular shard through it.
+  let planetHit = raySphere(ro, rdo, 1.0);
+  let hiddenByPlanet = planetHit.x > 0.0 && planetHit.x < t;
   if (abs(dz) < 1e-7 || t <= 0.0) { discard; }
+  if (hiddenByPlanet || edge < 0.002) { discard; }
   if (r < b.g.y || r > b.g.z) { discard; }
   let ang = atan2(p.y, p.x);
   // Saturn returns a true optical depth; the other rings return a normalised
@@ -1622,13 +1654,18 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
   // brightest in the telescope).
   let ph = 0.48 + 0.40 * cosT + 1.55 * pow(clamp01(cosT), 8.0);
   let opp = 1.0 + 0.60 * pow(clamp01(-cosT), 2.0) + 1.40 * pow(clamp01(-cosT), 22.0);
-  // Single scattering alone underestimates an optically thick ring seen at
-  // grazing solar elevation: light that enters the slab at a shallow angle is
-  // scattered many times before it escapes, so the reflected radiance stops
-  // scaling with mu0. This gain is the multiple-scattering term, applied only
-  // where the slab is thick and the Sun is low.
-  let msGain = mix(1.0, 2.1, clamp01(tau * 0.8) * (1.0 - smoothstep(0.04, 0.42, mu0)));
-  let refl = msGain * alb * (mu0 / (mu0 + muV)) * (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV))) * (0.52 + 0.62 * ph) * opp * 1.38;
+  // Multiple scattering: the single-scattering slab term below only accounts
+  // for one encounter with a ring grain. Hapke's H-function adds the diffuse,
+  // isotropic component that becomes important in the optically thick B ring
+  // and at grazing illumination. It is added to the single-scattering term
+  // before the phase/opposition weighting, and reduced to zero for dark,
+  // tenuous rings where one scattering dominates.
+  let wSingle = clamp(alb, 0.02, 0.98);
+  let h0 = hapkeH(mu0, wSingle);
+  let hv = hapkeH(muV, wSingle);
+  let multi = (wSingle / (4.0 * PI)) * (mu0 / (mu0 + muV)) * max(h0 * hv - 1.0, 0.0);
+  let single = alb * (mu0 / (mu0 + muV)) * (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV)));
+  let refl = (single + 1.5 * multi) * (0.52 + 0.62 * ph) * opp * 1.38;
   // Albedo structure: radial ringlets at several scales, faded before they can
   // alias. The optically thick B ring shows its internal structure here rather
   // than in the optical depth.
@@ -1677,7 +1714,11 @@ struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32
   // the coverage (alpha), which is exactly the transfer equation. Scaling the
   // radiance by alpha again would double-count the absorption and darken the
   // tenuous rings.
-  o.col = vec4f(hue * b.s.x * (refl * lane + trans) * shadow, opacity);
+  // Saturnshine: the planet is a large, close source even when the rings are
+  // seen on their unlit face. It scales with the local optical depth, so the
+  // tenuous C ring and Cassini division gain little while the B ring lifts.
+  let shine = alb * ringPlanetShine(b, p, sd) * clamp(tau, 0.0, 1.0);
+  o.col = vec4f(hue * b.s.x * ((refl * lane + trans) * shadow + shine) * edge, opacity * edge);
   o.d = depthOf(t, rd);
   return o;
 }
@@ -1704,6 +1745,13 @@ struct RP { v: vec4f }; // body slot, first particle, count, period at 1 R
 @group(0) @binding(1) var<storage, read> B: array<Body>;
 @group(0) @binding(2) var<storage, read> P: array<vec4f>;
 @group(0) @binding(3) var<uniform> RPU: RP;
+@group(0) @binding(4) var tRingLut: texture_2d<f32>;
+@group(0) @binding(5) var sRingLut: sampler;
+// Normal optical depth from the same runtime LUT as the analytic ring surface.
+fn particleTau(b: Body, r: f32) -> f32 {
+  let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
+  return textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0).r * 4.5;
+}
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 fn w2b(b: Body, v: vec3f) -> vec3f { return vec3f(b.m0.x * v.x + b.m1.x * v.y + b.m2.x * v.z, b.m0.y * v.x + b.m1.y * v.y + b.m2.y * v.z, b.m0.z * v.x + b.m1.z * v.y + b.m2.z * v.z); }
 struct O {
@@ -1774,7 +1822,12 @@ struct O {
     let perp = sqrt(max(dot(pe, pe) - pow(dot(pe, sd), 2.0), 0.0));
     shadow = smoothstep(0.985, 1.02, perp);
   }
-  let bright = b.s.x * q1.x * (0.24 + 0.90 * phase) * energy * shadow * 0.70;
+  // Ring self-shadowing: a boulder sits inside the slab, so roughly half the
+  // local optical depth lies between it and the Sun. The tenuous C ring and the
+  // gaps leave particles fully lit; the B ring buries them in its own material.
+  let tauLocal = select(0.0, particleTau(b, r), b.k.w < 0.5);
+  let selfShadow = exp(-0.5 * tauLocal / max(abs(sd.z), 0.05));
+  let bright = b.s.x * q1.x * (0.24 + 0.90 * phase) * energy * shadow * selfShadow * 0.70;
   o.col = hue * bright;
   return o;
 }

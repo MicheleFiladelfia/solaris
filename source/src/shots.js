@@ -52,6 +52,24 @@ const SHOT_POSES = {
   venusclose: ['venus', 0.85, 0.15, 0.26],
 };
 
+/** Point on Earth's surface where the Sun-Moon axis intersects the globe. */
+function eclipseAxisPoint() {
+  const earth = BODY.find((body) => body.id === 'earth');
+  const moon = BODY.find((body) => body.id === 'moon');
+  if (!earth || !moon) return null;
+  const axisLength = hypot(moon.pos[0], moon.pos[1], moon.pos[2]) || 1;
+  const ax = moon.pos[0] / axisLength;
+  const ay = moon.pos[1] / axisLength;
+  const az = moon.pos[2] / axisLength;
+  const projected = earth.pos[0] * ax + earth.pos[1] * ay + earth.pos[2] * az;
+  const perp2 = earth.pos[0] * earth.pos[0] + earth.pos[1] * earth.pos[1] + earth.pos[2] * earth.pos[2]
+    - projected * projected;
+  const disc = earth.R * earth.R - perp2;
+  if (disc < 0) return null;
+  const distance = projected - sqrt(disc);
+  return [ax * distance, ay * distance, az * distance];
+}
+
 /** Apply a named camera pose, render twice, and wait for the GPU to settle. */
 // The clock at the first pose is the reference: poses that name a day jump to
 // it, every other pose returns here, so the order of --poses never matters.
@@ -116,7 +134,25 @@ window.__shot = async (name) => {
       clock.simDays = targetDay;
       updateWorld(clock.simDays);
     }
-    snapPose(focus, pose[1], pose[2], pose[3] || 1);
+    if (name === 'eclipse26') {
+      // Center the Sun-Moon axis on the globe instead of looking at the
+      // sub-solar point: at 17:47 UTC the umbra is near the evening limb and
+      // the old pose framed the Caribbean, missing the eclipse entirely.
+      const axis = eclipseAxisPoint();
+      const earth = BODY[focus];
+      if (axis) {
+        const nx = (axis[0] - earth.pos[0]) / earth.R;
+        const ny = (axis[1] - earth.pos[1]) / earth.R;
+        const nz = (axis[2] - earth.pos[2]) / earth.R;
+        const altitude = earth.R * 1.25;
+        lookAt(axis[0] + nx * altitude, axis[1] + ny * altitude, axis[2] + nz * altitude,
+          axis[0], axis[1], axis[2]);
+      } else {
+        snapPose(focus, pose[1], pose[2], pose[3] || 1);
+      }
+    } else {
+      snapPose(focus, pose[1], pose[2], pose[3] || 1);
+    }
     console.log('pose', name, 'phase', bodyPhaseAngle().toFixed(1));
     exposure = exposureTarget = computeExposureTarget();
   }
@@ -130,7 +166,62 @@ window.__shot = async (name) => {
 window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA}`
   + (timestampQuerySet ? ` gpu=${gpuFrameMs.toFixed(2)}ms` : '');
 
+/** Eclipse geometry probe: sub-lunar point, angular radii, visibility. */
+window.__eclipse = () => {
+  const earth = BODY.find((body) => body.id === 'earth');
+  const moon = BODY.find((body) => body.id === 'moon');
+  const dx = moon.pos[0] - earth.pos[0];
+  const dy = moon.pos[1] - earth.pos[1];
+  const dz = moon.pos[2] - earth.pos[2];
+  const distance = hypot(dx, dy, dz);
+  const nx = dx / distance, ny = dy / distance, nz = dz / distance;
+  const point = [earth.pos[0] + nx * earth.R, earth.pos[1] + ny * earth.R, earth.pos[2] + nz * earth.R];
+  const toSun = [-point[0], -point[1], -point[2]];
+  const toSunLength = hypot(...toSun);
+  const toMoon = [moon.pos[0] - point[0], moon.pos[1] - point[1], moon.pos[2] - point[2]];
+  const toMoonLength = hypot(...toMoon);
+  const cosine = clamp((toSun[0] * toMoon[0] + toSun[1] * toMoon[1] + toSun[2] * toMoon[2])
+    / (toSunLength * toMoonLength), -1, 1);
+  const caster = moon.R / toMoonLength;
+  const sunAng = uniformFloats[30];
+  const separation = acos(cosine);
+  // The umbra lies on the Sun-Moon axis, not on the sub-lunar point (Earth's
+  // radius shifts the latter by nearly a degree of parallax).
+  const axisLength = hypot(moon.pos[0], moon.pos[1], moon.pos[2]);
+  const ax = moon.pos[0] / axisLength;
+  const ay = moon.pos[1] / axisLength;
+  const az = moon.pos[2] / axisLength;
+  const eProj = earth.pos[0] * ax + earth.pos[1] * ay + earth.pos[2] * az;
+  const ePerp2 = earth.pos[0] * earth.pos[0] + earth.pos[1] * earth.pos[1] + earth.pos[2] * earth.pos[2] - eProj * eProj;
+  const axisDisc = earth.R * earth.R - ePerp2;
+  let axisPoint = null;
+  let axisVisibility = null;
+  if (axisDisc >= 0) {
+    const tAxis = eProj - Math.sqrt(axisDisc);
+    axisPoint = [ax * tAxis, ay * tAxis, az * tAxis];
+    const sx = -axisPoint[0], sy = -axisPoint[1], sz = -axisPoint[2];
+    const sl = hypot(sx, sy, sz);
+    const mx = moon.pos[0] - axisPoint[0], my = moon.pos[1] - axisPoint[1], mz = moon.pos[2] - axisPoint[2];
+    const ml = hypot(mx, my, mz);
+    const c = clamp((sx * mx + sy * my + sz * mz) / (sl * ml), -1, 1);
+    axisVisibility = sunVisibilityFraction(moon.R / ml, sunAng, acos(c));
+  }
+  return {
+    distance,
+    caster,
+    sunAng,
+    separation,
+    visibility: sunVisibilityFraction(caster, sunAng, separation),
+    point,
+    screen: project(point[0], point[1], point[2]),
+    axisPoint,
+    axisVisibility,
+    axisScreen: axisPoint ? project(axisPoint[0], axisPoint[1], axisPoint[2]) : null,
+  };
+};
+
 /** Headless verification: place the camera at an arbitrary distance multiplier. */
+window.__projectPoint = (point) => project(point[0], point[1], point[2]);
 window.__pose = (id, azimuth = 0.9, elevation = 0.2, distanceMultiplier = 1) => {
   const index = BODY.findIndex((body) => body.id === id);
   if (index < 0) return null;
@@ -214,6 +305,10 @@ window.__dbg = () => JSON.stringify({
   sat: [BODY[6].pos[0], BODY[6].pos[1], BODY[6].pos[2]],
   satR: BODY[6].R,
   earth: [BODY[3].pos[0], BODY[3].pos[1], BODY[3].pos[2]],
+  moon: (() => { const body = BODY.find((item) => item.id === 'moon'); return [body.pos[0], body.pos[1], body.pos[2]]; })(),
+  moonR: BODY.find((item) => item.id === 'moon').R,
+  earthR: BODY[3].R,
+  sunAng: uniformFloats[30],
   ord0: [orbitPathData[0], orbitPathData[1], orbitPathData[2], orbitPathData[2044], orbitPathData[2045], orbitPathData[2046]],
   orbits,
   n: [drawCounts.opaque, drawCounts.glow, drawCounts.ring, drawCounts.caster],

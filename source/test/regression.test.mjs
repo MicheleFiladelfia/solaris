@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, hapkeH, ringMultipleScattering, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -87,6 +87,19 @@ test('Moon is new at the 2026 solar eclipse and full at the 2026 lunar eclipse',
   const lunar = GEO('2026-03-03T11:33:00Z');
   assert.ok(lunar.elongDeg > 174, `lunar elongation ${lunar.elongDeg.toFixed(2)} deg`);
   assert.ok(Math.abs(lunar.latDeg) < 1.6, `lunar latitude ${lunar.latDeg.toFixed(2)} deg`);
+});
+
+test('solar eclipse visibility uses exact disc overlap', () => {
+  // A larger caster hides the Sun completely on axis; a smaller one leaves an
+  // annular ring; far away the Sun is untouched.
+  assert.equal(m.sunVisibilityFraction(0.006, 0.0047, 0), 0);
+  const annular = m.sunVisibilityFraction(0.0040, 0.0047, 0);
+  assert.ok(annular > 0.2 && annular < 0.35, `annular ${annular}`);
+  assert.equal(m.sunVisibilityFraction(0.004, 0.0047, 0.02), 1);
+  // Partial phase is monotonic and continuous at the outer contact.
+  const partial = m.sunVisibilityFraction(0.006, 0.0047, 0.005);
+  assert.ok(partial > 0 && partial < 1, `partial ${partial}`);
+  assert.ok(m.sunVisibilityFraction(0.006, 0.0047, 0.009) > partial);
 });
 
 test('Moon distance stays in the real perigee/apogee band', () => {
@@ -199,6 +212,70 @@ test('Saturnian parent-relative ephemeris is finite and in the real radius band'
   }
 });
 
+test('Galilean and Saturnian moons match JPL J2000 reference vectors', () => {
+  const galilean = [
+    ['io', [399714.2363, 129266.6509, 10663.2561]],
+    ['europa', [-561244.4737, -356013.0586, -17954.0976]],
+    ['ganymede', [-821345.0949, -685388.8243, -34557.7373]],
+    ['callisto', [325079.7306, 1852260.0337, 64754.7664]],
+  ];
+  const offsets = m.galileanParentOffsets(0);
+  galilean.forEach(([id, reference], index) => {
+    const dx = offsets[index * 3] - reference[0];
+    const dy = offsets[index * 3 + 1] - reference[1];
+    const dz = offsets[index * 3 + 2] - reference[2];
+    const error = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    assert.ok(error < 12000, `${id} J2000 error ${error.toFixed(0)} km`);
+  });
+
+  const saturnian = [
+    ['mimas', [140987.9472, -107642.9346, 44398.6359]],
+    ['enceladus', [161710.0973, -159324.8131, 67786.5734]],
+    ['tethys', [217033.7615, -186441.0864, 70590.9979]],
+    ['dione', [228548.6336, -273815.5473, 121141.7443]],
+    ['rhea', [-524762.3777, -1484.4833, 54641.0800]],
+    ['titan', [-946802.9384, 766868.0317, -302959.9877]],
+    ['iapetus', [-2853773.2388, -2019928.3185, 1050756.9131]],
+  ];
+  const saturnOffsets = m.saturnianParentOffsets(0);
+  saturnian.forEach(([id, reference], index) => {
+    const dx = saturnOffsets[index * 3] - reference[0];
+    const dy = saturnOffsets[index * 3 + 1] - reference[1];
+    const dz = saturnOffsets[index * 3 + 2] - reference[2];
+    const error = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    assert.ok(error < 12000, `${id} J2000 error ${error.toFixed(0)} km`);
+  });
+});
+
+test('Uranian, Neptunian and Charon mean elements match JPL J2000 vectors', () => {
+  const references = [
+    ['ariel', [175677.9355, -46703.8179, -59273.4483], 2500],
+    ['umbriel', [100010.3237, -55025.2865, -240255.0679], 3000],
+    ['titania', [-63107.0018, -46441.0944, -428906.4649], 3000],
+    ['oberon', [-560569.9600, 104036.8966, -124464.1671], 3000],
+    ['triton', [-205696.4745, 124061.5238, 261000.7740], 20000],
+    ['charon', [-6837.7211, -14480.5995, -11298.5559], 500],
+  ];
+  for (const [id, reference, tolerance] of references) {
+    const moon = m.MOONS.find((item) => item.id === id);
+    assert.ok(moon, id);
+    const parent = [...m.PLANETS, ...m.DWARFS].find((item) => item.id === moon.parent);
+    const pole = m.iauPoleToEcliptic(parent.pole[0], parent.pole[1]);
+    const orbit = {
+      a: moon.a / 6371, P: moon.P, e: moon.e || 0,
+      inc: moon.inc * m.DEG, node: moon.node * m.DEG, w: (moon.w || 0) * m.DEG,
+      phase: moon.phase, nodeRate: (moon.nodeRate || 0) * m.DEG,
+      wRate: (moon.wRate || 0) * m.DEG, ref: pole,
+    };
+    const offset = m.moonOrbitOffset(orbit, pole, 0, new Float64Array(9), new Float64Array(5));
+    const dx = offset[0] * 6371 - reference[0];
+    const dy = offset[1] * 6371 - reference[1];
+    const dz = offset[2] * 6371 - reference[2];
+    const error = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    assert.ok(error < tolerance, `${id} J2000 error ${error.toFixed(0)} km`);
+  }
+});
+
 test('heliocentric orbit paths are closed, epoch-aware, and sample every catalogue body', () => {
   const paths = m.buildHeliocentricOrbitPaths();
   const bodyCount = 17; // 9 planets (incl. Pluto) + 5 dwarfs/comet + 3 asteroids
@@ -247,7 +324,23 @@ test('ring particles stay inside the ring regions and avoid Saturn gaps', () => 
     assert.ok(Math.abs(radius - 2.2655) >= 0.0009, `Keeler gap ${radius}`);
     assert.ok(Math.abs(radius - 1.4565) >= 0.0022, `Maxwell gap ${radius}`);
     assert.ok(Math.abs(radius - 1.2870) >= 0.0030, `Colombo gap ${radius}`);
+    const offset = particles[i * 8 + 2];
+    const sizeKm = particles[i * 8 + 3] * 6371;
+    assert.ok(Math.abs(offset) <= 0.0000021, `vertical offset ${offset}`);
+    assert.ok(sizeKm > 0 && sizeKm < 11.5, `particle size ${sizeKm} km`);
   }
+});
+
+test('Hapke H-function and multiple scattering are physical', () => {
+  assert.ok(Math.abs(m.hapkeH(0, 0.9) - 1) < 1e-9);
+  assert.ok(m.hapkeH(0.8, 0.9) > m.hapkeH(0.2, 0.9));
+  assert.ok(m.hapkeH(0.8, 0.95) > m.hapkeH(0.8, 0.4));
+  assert.ok(Math.abs(m.hapkeH(1, 1) - 3) < 1e-9);
+  const dark = m.ringMultipleScattering(0.5, 0.5, 0.1);
+  const bright = m.ringMultipleScattering(0.5, 0.5, 0.95);
+  assert.ok(Number.isFinite(dark) && dark >= 0);
+  assert.ok(Number.isFinite(bright) && bright > dark);
+  assert.ok(bright < 0.5, `unexpected multiple-scattering energy ${bright}`);
 });
 
 test('Saturn ring shadow LUT is generated, finite, and preserves the main gaps', () => {

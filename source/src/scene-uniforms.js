@@ -114,6 +114,73 @@ function updateMoonOrbitGeometry() {
   }
 }
 
+const TAA_SAMPLES = 16;
+const TAA_JITTER = Array.from({ length: TAA_SAMPLES }, (_, index) => {
+  const halton = (i, base) => {
+    let fraction = 1;
+    let result = 0;
+    let value = i;
+    while (value > 0) {
+      fraction /= base;
+      result += fraction * (value % base);
+      value = floor(value / base);
+    }
+    return result;
+  };
+  return [halton(index + 1, 2) - 0.5, halton(index + 1, 3) - 0.5];
+});
+let taaIndex = 0;
+let taaPrevCamera = null;
+let taaPrevBasis = null;
+
+/** Keep the Halton jitter, history weight and reprojection basis in sync. */
+function updateTaaUniforms(uniforms) {
+  if (!taaMode) {
+    for (let i = 44; i < 64; i++) uniforms[i] = 0;
+    taaPrevBasis = null;
+    return;
+  }
+  // Camera translation and simulation time invalidate the history: the TAA
+  // pass reprojects rotation by transforming the view ray into the previous
+  // camera basis, but it has no depth buffer for translational parallax.
+  const snapshot = [camera.x, camera.y, camera.z, fovDegrees, clock.simDays, renderWidth, renderHeight];
+  const moved = !taaPrevCamera || taaPrevCamera.some((value, index) => Math.abs(value - snapshot[index]) > 1e-6);
+  taaPrevCamera = snapshot;
+  if (moved) taaIndex = 0;
+  const jitter = TAA_JITTER[taaIndex % TAA_SAMPLES];
+  taaIndex++;
+  uniforms[44] = jitter[0] * 2 / max(renderWidth, 1);
+  uniforms[45] = jitter[1] * 2 / max(renderHeight, 1);
+  uniforms[46] = moved ? 0 : 0.82;
+  uniforms[47] = moved ? 1 : 0;
+
+  const aspect = renderWidth / max(renderHeight, 1);
+  const currentTanX = tanHalfFov * aspect;
+  if (taaPrevBasis) {
+    uniforms[48] = taaPrevBasis[0];
+    uniforms[49] = taaPrevBasis[1];
+    uniforms[50] = taaPrevBasis[2];
+    uniforms[51] = taaPrevBasis[3];
+    uniforms[52] = taaPrevBasis[4];
+    uniforms[53] = taaPrevBasis[5];
+    uniforms[54] = taaPrevBasis[6];
+    uniforms[55] = taaPrevBasis[7];
+    uniforms[56] = taaPrevBasis[8];
+    uniforms[57] = taaPrevBasis[9];
+    uniforms[58] = taaPrevBasis[10];
+    uniforms[59] = moved ? 0 : 1;
+  } else {
+    for (let i = 48; i < 60; i++) uniforms[i] = 0;
+    uniforms[59] = 0;
+  }
+  for (let i = 60; i < 64; i++) uniforms[i] = 0;
+  taaPrevBasis = [
+    camera.forwardX, camera.forwardY, camera.forwardZ, tanHalfFov,
+    camera.rightX, camera.rightY, camera.rightZ, currentTanX,
+    camera.upX, camera.upY, camera.upZ,
+  ];
+}
+
 /** Prepare the scene, write the uniform block, and upload every instance array. */
 function updateFrameUniforms() {
   const camX = camera.x;
@@ -179,7 +246,9 @@ function updateFrameUniforms() {
   uniforms[40] = camX;
   uniforms[41] = camY;
   uniforms[42] = camZ;
-  uniforms[43] = 0;
+  uniforms[43] = (isDebugPassEnabled('noshadow') ? 1 : 0) + (isDebugPassEnabled('nocloud') ? 2 : 0);
+
+  updateTaaUniforms(uniforms);
 
   gpuQueue.writeBuffer(uniformBuffer, 0, uniforms);
   gpuQueue.writeBuffer(bodyBuffer, 0, bodyFloats);

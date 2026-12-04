@@ -162,6 +162,7 @@ function bindButton(id, handler) {
   $(id).addEventListener('click', (event) => {
     ensureAudioStarted();
     handler(event);
+    playUiTone();
     if (event.detail) event.currentTarget.blur();
     updateHud();
   });

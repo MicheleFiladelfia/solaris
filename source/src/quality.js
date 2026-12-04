@@ -46,6 +46,8 @@ function resolveQualityLevel() {
 const qualityLevel = resolveQualityLevel();
 /** Headless screenshot mode: fixed clock, no menu, no adaptive resolution. */
 const headlessMode = queryParams.has('shot');
+/** Opt-in temporal supersampling; off by default because it needs a reset on camera motion. */
+const taaMode = queryParams.has('taa');
 
 // Derived feature budgets. Every GPU allocation reads these instead of
 // hard-coding its own thresholds.

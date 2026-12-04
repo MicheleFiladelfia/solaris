@@ -5,6 +5,7 @@
 // ============================================================================
 
 const moonMatrix = identityMatrix3();
+const moonOffset = new Float64Array(5);
 const tmpPosition = new Float64Array(3);
 let simDaysNow = 0; // last simulated day, used by the moon-orbit path builder
 
@@ -103,35 +104,19 @@ function updateMoonBodies(days) {
       continue;
     }
 
-    const orbit = body.orbit;
-    const meanAnomaly = orbit.phase + TAU * days / orbit.P;
-    const [, trueAnomaly] = orbit.e > 1e-4
-      ? solveKepler(meanAnomaly, orbit.e)
-      : [meanAnomaly, meanAnomaly];
-
-    const radius = orbit.a * (1 - orbit.e * orbit.e) / (1 + orbit.e * cos(trueAnomaly));
-
-    // Secular precession: the Moon's node regresses (18.6 y) and its perigee
-    // advances (8.85 y) in inertial space. Without this no eclipse lines up.
-    const node = orbit.node + (orbit.nodeRate || 0) * days;
-    const argumentOfPerihelion = (orbit.w || 0) + (orbit.wRate || 0) * days;
-    const plane = orbitRotationMatrix(orbit.ref || parent.pole, orbit.inc, node, moonMatrix);
-    const argumentOfLatitude = trueAnomaly + argumentOfPerihelion;
-
-    const x = radius * cos(argumentOfLatitude);
-    const y = radius * sin(argumentOfLatitude);
-    body.pos[0] = parent.pos[0] + plane[0] * x + plane[1] * y;
-    body.pos[1] = parent.pos[1] + plane[3] * x + plane[4] * y;
-    body.pos[2] = parent.pos[2] + plane[6] * x + plane[7] * y;
+    const offset = moonOrbitOffset(body.orbit, parent.pole, days, moonMatrix, moonOffset);
+    body.pos[0] = parent.pos[0] + offset[0];
+    body.pos[1] = parent.pos[1] + offset[1];
+    body.pos[2] = parent.pos[2] + offset[2];
     body.flux = parent.flux;
     body.rAU = parent.rAU;
 
     // Tidally locked worlds keep one face toward the parent. Using the true
     // argument of latitude (not the mean anomaly) also yields real optical
     // libration, worth about 6° for the Moon.
-    body.locked = argumentOfLatitude;
+    body.locked = offset[4];
 
-    if (body.id === 'enceladus') body.plume = 0.55 + 0.45 * cos(trueAnomaly);
+    if (body.id === 'enceladus') body.plume = 0.55 + 0.45 * cos(offset[3]);
     if (body.id === 'charon') charon = body;
   }
 

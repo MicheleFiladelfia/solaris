@@ -27,6 +27,7 @@ let prefilterPipeline;
 let downsamplePipeline;
 let upsamplePipeline;
 let postPipeline;
+let taaPipeline;
 let copyPipeline;
 
 const ringGroups = [];
@@ -85,6 +86,8 @@ function initRingParticleGroups() {
         { binding: 1, resource: { buffer: bodyBuffer } },
         { binding: 2, resource: { buffer: particleBuffer } },
         { binding: 3, resource: { buffer: paramsBuffer } },
+        { binding: 4, resource: ringLutView },
+        { binding: 5, resource: ringLutSampler },
       ],
     });
 
@@ -129,6 +132,7 @@ function initPostPipelines() {
   downsamplePipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown' });
   upsamplePipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsUp', blend: ADDITIVE_BLEND });
   postPipeline = createFullscreenPipeline(createShaderModule(W_POST), { fmt: canvasFormat });
+  taaPipeline = createFullscreenPipeline(createShaderModule(W_TAA), { layout: taaPipelineLayout });
   copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
 }
 

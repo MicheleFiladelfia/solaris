@@ -35,7 +35,12 @@ function galileanSkyPositions(jde) {
   const DS = 3.12 * p * sin(lambda + 42.8 * p);
   const DE = DS - 2.22 * p * sin(psi) * cos(lambda + 22 * p)
     - ((1.3 * p * (r - delta)) / delta) * sin(lambda - 100.5 * p);
-  const dd = d - delta / 173;
+  // Geometric epoch: the simulation displays where each moon is at the current
+  // simulation time. Meeus' low-accuracy method subtracts the Earth-Jupiter
+  // light time (≈40 min) to produce an apparent position; that would shift the
+  // moon by its own orbital motion during the delay and fail a geometric JPL
+  // comparison by several degrees for Io.
+  const dd = d;
   const u1 = 163.8069 * p + 203.4058646 * p * dd + psi - B;
   const u2 = 358.414 * p + 101.2916335 * p * dd + psi - B;
   const u3 = 5.7176 * p + 50.234518 * p * dd + psi - B;
@@ -58,23 +63,35 @@ function galileanSkyPositions(jde) {
   return [xy(u1 + c1, r1), xy(u2 + c2, r2), xy(u3 + c3, r3), xy(u4 + c4, r4)];
 }
 
-/** Rotate a sky-plane vector (east, north, line-of-sight) into ecliptic axes. */
-function skyPlaneToEcliptic(sky, earth, planet, out) {
+/** Ecliptic pole of a planet, or the ecliptic north pole as a fallback. */
+function parentPoleEcliptic(id) {
+  const planet = typeof PLANETS !== 'undefined' ? PLANETS.find((item) => item.id === id) : null;
+  return planet && planet.pole ? iauPoleToEcliptic(planet.pole[0], planet.pole[1]) : [0, 0, 1];
+}
+
+/**
+ * Rotate a sky-plane vector (x = node, y = projected parent pole, z = line of
+ * sight) into ecliptic axes. The old version used the ecliptic north pole,
+ * which rotated every moon by the obliquity and produced positions tens of
+ * degrees off the JPL vectors; the sky plane is defined by the parent's pole.
+ */
+function skyPlaneToEcliptic(sky, earth, planet, pole, out) {
   let vx = planet.x - earth.x;
   let vy = planet.y - earth.y;
   let vz = planet.z - earth.z;
   const viewLength = hypot(vx, vy, vz) || 1;
   vx /= viewLength; vy /= viewLength; vz /= viewLength;
-  // East = normalize(ecliptic north × view).
-  let ex = -vy;
-  let ey = vx;
-  let ez = 0;
-  const eastLength = hypot(ex, ey) || 1;
-  ex /= eastLength; ey /= eastLength; ez = 0;
-  // North = view × east.
-  const nx = vy * ez - vz * ey;
-  const ny = vz * ex - vx * ez;
-  const nz = vx * ey - vy * ex;
+  // Project the parent pole onto the sky plane; this is the local "north".
+  const poleDotView = pole[0] * vx + pole[1] * vy + pole[2] * vz;
+  let nx = pole[0] - vx * poleDotView;
+  let ny = pole[1] - vy * poleDotView;
+  let nz = pole[2] - vz * poleDotView;
+  const northLength = hypot(nx, ny, nz) || 1;
+  nx /= northLength; ny /= northLength; nz /= northLength;
+  // Node direction: perpendicular to both the view and the projected pole.
+  const ex = vy * nz - vz * ny;
+  const ey = vz * nx - vx * nz;
+  const ez = vx * ny - vy * nx;
   const [x, y, z] = sky;
   out[0] = x * ex + y * nx + z * vx;
   out[1] = x * ey + y * ny + z * vy;
@@ -92,9 +109,10 @@ function galileanParentOffsets(days) {
   if (!earthPos || !jupiterPos) return null;
   const sky = galileanSkyPositions(2451545.0 + days);
   const jupiterRadiusKm = 71492;
+  const jupiterPole = parentPoleEcliptic('jupiter');
   const out = new Float64Array(4 * 3);
   for (let i = 0; i < 4; i++) {
-    const offset = skyPlaneToEcliptic(sky[i], earthPos, jupiterPos, new Float64Array(3));
+    const offset = skyPlaneToEcliptic(sky[i], earthPos, jupiterPos, jupiterPole, new Float64Array(3));
     out[i * 3] = offset[0] * jupiterRadiusKm;
     out[i * 3 + 1] = offset[1] * jupiterRadiusKm;
     out[i * 3 + 2] = offset[2] * jupiterRadiusKm;

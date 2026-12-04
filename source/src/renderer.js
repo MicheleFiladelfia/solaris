@@ -135,6 +135,21 @@ function encodeScenePass(encoder) {
   pass.end();
 }
 
+/** Optional static-camera temporal resolve; copy the result back to history. */
+function encodeTaaResolve(encoder) {
+  if (!taaMode || !taaPass || !taaBindGroup) return;
+  const pass = encoder.beginRenderPass(taaPass);
+  pass.setPipeline(taaPipeline);
+  pass.setBindGroup(0, taaBindGroup);
+  pass.draw(3);
+  pass.end();
+  encoder.copyTextureToTexture(
+    { texture: taaWriteTexture },
+    { texture: taaReadTexture },
+    [renderWidth, renderHeight, 1],
+  );
+}
+
 /** Bloom: prefilter the scene, then downsample and upsample. */
 function encodeBloomChain(encoder) {
   let pass = encoder.beginRenderPass(prefilterPass);
@@ -203,6 +218,8 @@ function renderFrame() {
   }
 
   encodeScenePass(encoder);
+
+  if (taaMode) encodeTaaResolve(encoder);
 
   if (timestampQuerySet && !timestampPending) {
     encoder.resolveQuerySet(timestampQuerySet, 0, 2, timestampResolveBuffer, 0);

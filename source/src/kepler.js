@@ -74,9 +74,34 @@ function heliocentricPosition(elements, T, out) {
   return r;
 }
 
+/**
+ * Parent-relative position of a moon on a Keplerian orbit, in Earth radii.
+ * `out[0..2]` is the offset, `out[3]` the true anomaly and `out[4]` the
+ * argument of latitude. `plane` and `out` are caller-owned scratch arrays so
+ * the per-frame path does not allocate.
+ */
+function moonOrbitOffset(orbit, parentPole, days, plane, out) {
+  const meanAnomaly = orbit.phase + TAU * days / orbit.P;
+  const [, trueAnomaly] = orbit.e > 1e-4
+    ? solveKepler(meanAnomaly, orbit.e)
+    : [meanAnomaly, meanAnomaly];
+  const radius = orbit.a * (1 - orbit.e * orbit.e) / (1 + orbit.e * cos(trueAnomaly));
+  const node = orbit.node + (orbit.nodeRate || 0) * days;
+  const argumentOfPerihelion = (orbit.w || 0) + (orbit.wRate || 0) * days;
+  const matrix = orbitRotationMatrix(orbit.ref || parentPole, orbit.inc, node, plane);
+  const argumentOfLatitude = trueAnomaly + argumentOfPerihelion;
+  const x = radius * cos(argumentOfLatitude);
+  const y = radius * sin(argumentOfLatitude);
+  out[0] = matrix[0] * x + matrix[1] * y;
+  out[1] = matrix[3] * x + matrix[4] * y;
+  out[2] = matrix[6] * x + matrix[7] * y;
+  out[3] = trueAnomaly;
+  out[4] = argumentOfLatitude;
+  return out;
+}
+
 /** Earth's mean orbital speed, used by the vis-viva formula. */
 const EARTH_ORBITAL_SPEED_KMS = 29.7846918;
-
 /** Heliocentric orbital speed in km/s: v = v_earth · sqrt(2/r − 1/a). */
 function orbitalSpeedKmS(rAU, aAU) {
   if (!Number.isFinite(rAU) || !Number.isFinite(aAU) || rAU <= 0 || aAU <= 0) return 0;

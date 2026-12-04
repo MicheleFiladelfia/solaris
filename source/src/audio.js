@@ -182,6 +182,24 @@ function scheduleChime() {
   }, 9000 + Math.random() * 18000);
 }
 
+/** A short, quiet UI confirmation tick; only after the user has enabled sound. */
+function playUiTone(frequency = 880, volume = 0.022) {
+  if (!audioContext || !masterGain || muted || audioContext.state !== 'running') return;
+  const now = audioContext.currentTime;
+  const oscillator = audioContext.createOscillator();
+  const envelope = audioContext.createGain();
+  oscillator.type = 'triangle';
+  oscillator.frequency.setValueAtTime(frequency, now);
+  oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.72, now + 0.045);
+  envelope.gain.setValueAtTime(0.0001, now);
+  envelope.gain.linearRampToValueAtTime(volume, now + 0.004);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+  oscillator.connect(envelope);
+  envelope.connect(masterGain);
+  oscillator.start(now);
+  oscillator.stop(now + 0.06);
+}
+
 /** Toggle sound and persist the choice. */
 function toggleMute() {
   muted = !muted;

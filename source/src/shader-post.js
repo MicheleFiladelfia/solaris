@@ -72,6 +72,51 @@ const W_MIP = W_QUAD + /*wgsl*/`
 `;
 
 // ---------------------------------------------------------------------------
+// optional temporal supersampling (static-camera TAA)
+// ---------------------------------------------------------------------------
+const W_TAA = W_LIB + W_QUAD + /*wgsl*/`
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var sSrc: sampler;
+@group(0) @binding(2) var tScene: texture_2d<f32>;
+@group(0) @binding(3) var tHistory: texture_2d<f32>;
+// Local copy of the shared ray constructor: W_TAA deliberately does not pull
+// in W_BIND, whose scene buffers are not bound to this fullscreen pass.
+fn taaRay(uv: vec2f) -> vec3f {
+  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) + U.taa.xy;
+  return normalize(U.fwd.xyz + U.rgt.xyz * (ndc.x * U.rgt.w) + U.upv.xyz * (ndc.y * U.fwd.w));
+}
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let texel = vec2f(U.scr.z, U.scr.w);
+  let current = textureSampleLevel(tScene, sSrc, in.uv, 0.0).rgb;
+  // Neighborhood clamp: animated surfaces and subpixel sparkle must not leave
+  // long-lived trails when the history is retained.
+  let n0 = textureSampleLevel(tScene, sSrc, in.uv + vec2f(texel.x, 0.0), 0.0).rgb;
+  let n1 = textureSampleLevel(tScene, sSrc, in.uv - vec2f(texel.x, 0.0), 0.0).rgb;
+  let n2 = textureSampleLevel(tScene, sSrc, in.uv + vec2f(0.0, texel.y), 0.0).rgb;
+  let n3 = textureSampleLevel(tScene, sSrc, in.uv - vec2f(0.0, texel.y), 0.0).rgb;
+  let lo = min(min(min(current, n0), min(n1, n2)), n3) * 0.92;
+  let hi = max(max(max(current, n0), max(n1, n2)), n3) * 1.08;
+  // Camera-rotation reprojection: transform the current view ray into the
+  // previous camera basis. Translation resets the history (weight 0), so the
+  // missing depth-based parallax cannot smear a near body.
+  var uvHistory = in.uv;
+  if (U.prevUp.w > 0.5) {
+    let rd = taaRay(in.uv);
+    let zf = dot(rd, U.prevFwd.xyz);
+    if (zf > 1e-5) {
+      let sx = dot(rd, U.prevRgt.xyz) / (zf * max(U.prevRgt.w, 1e-4));
+      let sy = dot(rd, U.prevUp.xyz) / (zf * max(U.prevFwd.w, 1e-4));
+      uvHistory = vec2f(sx * 0.5 + 0.5, 0.5 - sy * 0.5);
+    }
+  }
+  let inside = all(uvHistory >= vec2f(0.0)) && all(uvHistory <= vec2f(1.0));
+  let history = clamp(textureSampleLevel(tHistory, sSrc, clamp(uvHistory, vec2f(0.0), vec2f(1.0)), 0.0).rgb, lo, hi);
+  let w = select(0.0, clamp(U.taa.z, 0.0, 0.9), inside);
+  return vec4f(mix(current, history, w), 1.0);
+}
+`;
+
+// ---------------------------------------------------------------------------
 // composite
 // ---------------------------------------------------------------------------
 const W_POST = W_LIB + W_QUAD + /*wgsl*/`

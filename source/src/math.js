@@ -24,6 +24,29 @@ const smoothstep = (edge0, edge1, x) => {
 };
 
 /**
+ * Fraction of the solar disc still visible when a spherical caster of angular
+ * radius `caster` is `separation` radians from the Sun's centre and the Sun has
+ * angular radius `sun`. This is the exact circle-circle overlap, not a linear
+ * penumbra ramp: it gives a real umbra when the caster is larger than the Sun,
+ * a dark antumbra for an annular eclipse, and the correct partial phase.
+ */
+function sunVisibilityFraction(caster, sun, separation) {
+  const a = max(caster, 0);
+  const b = max(sun, 1e-6);
+  const d = max(separation, 0);
+  if (d >= a + b) return 1;
+  if (d <= abs(b - a)) return a >= b ? 0 : 1 - (a * a) / (b * b);
+  const a2 = a * a;
+  const b2 = b * b;
+  const d2 = d * d;
+  const x = clamp((d2 + a2 - b2) / (2 * d * a), -1, 1);
+  const y = clamp((d2 + b2 - a2) / (2 * d * b), -1, 1);
+  const triangle = 0.5 * sqrt(max((-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b), 0));
+  const overlap = a2 * acos(x) + b2 * acos(y) - triangle;
+  return clamp(1 - overlap / (PI * b2), 0, 1);
+}
+
+/**
  * Deterministic mulberry32 pseudo-random generator.
  * Ships the same star/belt/ring distribution on every load and screenshot.
  */

@@ -15,8 +15,12 @@ let depthTexture;
 let sceneTexture;
 let prefilterTexture;
 let bloomTextures = [];
+let taaReadTexture = null;
+let taaWriteTexture = null;
 
 let scenePass;
+let taaPass = null;
+let taaBindGroup = null;
 let prefilterPass;
 let downsamplePasses = [];
 let downsampleGroups = [];
@@ -42,7 +46,7 @@ function resizeRenderer(force) {
   canvas.height = renderHeight;
   gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
 
-  for (const texture of [msaaTexture, depthTexture, sceneTexture, prefilterTexture, ...bloomTextures]) {
+  for (const texture of [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, ...bloomTextures]) {
     texture?.destroy();
   }
 
@@ -52,6 +56,19 @@ function resizeRenderer(force) {
   depthTexture = createRenderTexture(renderWidth, renderHeight, DEPTH_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA });
   sceneTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
   prefilterTexture = createRenderTexture(renderWidth >> 1, renderHeight >> 1, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
+
+  // Two full-resolution HDR histories for the optional static-camera TAA. The
+  // write target is copied into the read target after the resolve, so the
+  // post/bloom bind groups always sample a stable view.
+  if (taaMode) {
+    const taaUsage = TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING
+      | TEXTURE_USAGE.COPY_SRC | TEXTURE_USAGE.COPY_DST;
+    taaReadTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, taaUsage);
+    taaWriteTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, taaUsage);
+  } else {
+    taaReadTexture = null;
+    taaWriteTexture = null;
+  }
 
   bloomTextures = [];
   for (let i = 0; i < BLOOM_N; i++) {
@@ -92,6 +109,25 @@ function buildScenePassDescriptor() {
   }
 }
 
+/** Temporal resolve: current HDR frame mixed with the previous history. */
+function buildTaaDescriptor() {
+  if (!taaMode || !taaReadTexture || !taaWriteTexture) {
+    taaPass = null;
+    taaBindGroup = null;
+    return;
+  }
+  taaPass = { colorAttachments: [clearAttachment(taaWriteTexture.createView())] };
+  taaBindGroup = device.createBindGroup({
+    layout: taaPipeline.getBindGroupLayout(0),
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: blitSampler },
+      { binding: 2, resource: sceneTexture.createView() },
+      { binding: 3, resource: taaReadTexture.createView() },
+    ],
+  });
+}
+
 /** Bloom prefilter: half-resolution HDR threshold pass. */
 function buildPrefilterDescriptor() {
   prefilterPass = { colorAttachments: [clearAttachment(prefilterTexture.createView())] };
@@ -99,7 +135,7 @@ function buildPrefilterDescriptor() {
     layout: prefilterPipeline.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: blitSampler },
-      { binding: 1, resource: sceneTexture.createView() },
+      { binding: 1, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
       { binding: 2, resource: { buffer: uniformBuffer } },
     ],
   });
@@ -157,7 +193,7 @@ function buildPostDescriptor() {
     entries: [
       { binding: 0, resource: { buffer: uniformBuffer } },
       { binding: 1, resource: blitSampler },
-      { binding: 2, resource: sceneTexture.createView() },
+      { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
       { binding: 3, resource: bloomTextures[0].createView() },
     ],
   });
@@ -166,6 +202,7 @@ function buildPostDescriptor() {
 /** Rebuild the render-pass descriptors and bloom bind groups for the new size. */
 function buildPassDescriptors() {
   buildScenePassDescriptor();
+  buildTaaDescriptor();
   buildPrefilterDescriptor();
   buildBloomDescriptors();
   buildPostDescriptor();

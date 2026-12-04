@@ -107,12 +107,12 @@ const MOONS = [
   { id: 'rhea', name: 'Rhea', parent: 'saturn', kind: 21, r: 763.8, a: 527108, P: 4.518212, e: 0.0013, inc: 0.35, node: 70, phase: 1.4, seed: 1.9 },
   { id: 'titan', name: 'Titan', parent: 'saturn', kind: 15, r: 2574.7, a: 1221870, P: 15.945421, e: 0.0288, inc: 0.35, node: 120, phase: 2.7, seed: 3.7 },
   { id: 'iapetus', name: 'Iapetus', parent: 'saturn', kind: 22, r: 734.5, a: 3560820, P: 79.3215, e: 0.0286, inc: 15.47, node: 200, phase: 4.2, seed: 6.8 },
-  { id: 'ariel', name: 'Ariel', parent: 'uranus', kind: 25, r: 578.9, a: 190900, P: 2.520379, e: 0.0012, inc: 0.26, node: 0, phase: 0.8, seed: 5.5 },
-  { id: 'umbriel', name: 'Umbriel', parent: 'uranus', kind: 26, r: 584.7, a: 266000, P: 4.144177, e: 0.0039, inc: 0.13, node: 60, phase: 3.4, seed: 7.1 },
-  { id: 'titania', name: 'Titania', parent: 'uranus', kind: 23, r: 788.9, a: 435910, P: 8.705872, e: 0.0011, inc: 0.34, node: 130, phase: 5.7, seed: 2.9 },
-  { id: 'oberon', name: 'Oberon', parent: 'uranus', kind: 24, r: 761.4, a: 583520, P: 13.463239, e: 0.0014, inc: 0.06, node: 210, phase: 1.2, seed: 8.6 },
-  { id: 'triton', name: 'Triton', parent: 'neptune', kind: 17, r: 1353.4, a: 354759, P: 5.876854, e: 0.00002, inc: 156.9, node: 0, phase: 2.5, seed: 4.8 },
-  { id: 'charon', name: 'Charon', parent: 'pluto', kind: 18, r: 606, a: 19591, P: 6.387230, e: 0.0002, inc: 0.08, node: 0, phase: 3.8, seed: 9.2 },
+  { id: 'ariel', name: 'Ariel', parent: 'uranus', kind: 25, r: 578.9, a: 190900, P: 2.520379, e: 0.0012, inc: 0.26, node: 0, phase: 5.965002, seed: 5.5 },
+  { id: 'umbriel', name: 'Umbriel', parent: 'uranus', kind: 26, r: 584.7, a: 266000, P: 4.144177, e: 0.0039, inc: 0.13, node: 60, phase: 4.089336, seed: 7.1 },
+  { id: 'titania', name: 'Titania', parent: 'uranus', kind: 23, r: 788.9, a: 435910, P: 8.705872, e: 0.0011, inc: 0.34, node: 130, phase: 2.324584, seed: 2.9 },
+  { id: 'oberon', name: 'Oberon', parent: 'uranus', kind: 24, r: 761.4, a: 583520, P: 13.463239, e: 0.0014, inc: 0.06, node: 210, phase: 5.976856, seed: 8.6 },
+  { id: 'triton', name: 'Triton', parent: 'neptune', kind: 17, r: 1353.4, a: 354759, P: 5.876854, e: 0.00002, inc: 156.9, node: -153.646, phase: 1.889564, seed: 4.8 },
+  { id: 'charon', name: 'Charon', parent: 'pluto', kind: 18, r: 606, a: 19591, P: 6.387230, e: 0.0002, inc: 0.08, node: 0, phase: 5.606744, seed: 9.2 },
 ];
 
 // iconic spacecraft tracked in real time

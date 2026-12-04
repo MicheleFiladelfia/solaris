@@ -48,7 +48,7 @@ let markerBuffer;
 
 /** Create the scene, orbit, belt, and marker buffers. Call after buildBodies(). */
 function initGpuBuffers() {
-  uniformFloats = new Float32Array(44);
+  uniformFloats = new Float32Array(64);
   uniformBuffer = device.createBuffer({
     size: uniformFloats.byteLength,
     usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST,

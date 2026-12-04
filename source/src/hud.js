@@ -196,6 +196,7 @@ function updateHud() {
   $('bpause').textContent = speedIndex === PAUSE_INDEX ? '▶' : '❚❚';
 
   const body = BODY[focus];
+  canvas.setAttribute('aria-label', T('canvasLabel').replace('{name}', body.name));
   $('fo').textContent = body.name;
   $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;
   $('scalet').textContent = trueScale ? T('scaleTrue') : T('scaleCompressed');
