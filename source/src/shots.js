@@ -164,7 +164,7 @@ window.__shot = async (name) => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 };
 
-window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA} detail=${perfDetail.toFixed(2)}`
+window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA} detail=${perfDetail.toFixed(2)}${histogramMode ? ` hist=${histogramExposure.toFixed(2)}` : ''}`
   + (timestampQuerySet ? ` gpu=${gpuFrameMs.toFixed(2)}ms` : '');
 
 /** Eclipse geometry probe: sub-lunar point, angular radii, visibility. */
@@ -296,6 +296,7 @@ window.__project = (id) => {
   return { id, point: project(body.pos[0], body.pos[1], body.pos[2]), distance: bodyDistances[BODY.indexOf(body)] };
 };
 
+window.__hist = () => (histogramStats ? JSON.stringify(histogramStats) : 'null');
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],
   yaw: camera.yaw,

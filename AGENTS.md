@@ -199,7 +199,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `prevRgt` | right camera del frame precedente + tanX |
 | `prevUp` | up camera del frame precedente + valid flag |
 | `prevCam` | camera assoluta del frame precedente |
-| `fx` | focus distance, apertura, DOF enable, riservato |
+| `fx` | focus distance, apertura, DOF enable, photo filter id |
 
 Se aggiungi un uniform, aggiorna `uniformFloats` in `gpu-buffers.js`, `updateFrameUniforms()` e il commento in `Uni`.
 
@@ -384,7 +384,7 @@ Checklist:
 ## 11. Performance e qualità
 
 - Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low (1× + FXAA); `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
-- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: p95 14,5 ms a 906×510 interno (max 23,4 ms).
+- `pixelBudget` in `render-targets.js` parte da 1600×900 high. Sul preset high l'adattività è **default** e usa un controller su p95 GPU: prima riduce detail ladder e pixel budget, con resize differito (i vecchi target vengono distrutti solo dopo `onSubmittedWorkDone`, niente lampo nero). `?noadaptive` disabilita, `?adaptive` forza, `?detail=` fissa il dettaglio. Misura assestata: p95 15,9 ms a 834×470 interno (max 20,7 ms).
 - TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection depth-aware di rotazione e traslazione, **velocity pass** con traslazione/rotazione per-pixel dei corpi, particelle belt/Kuiper e orbite lunari, clamp del vicinato e riduzione del peso sui bordi di profondità. La storia viene invalidata su cambio FOV, resize, focus, teleport e salti di tempo >0,05 d; un normale passo di simulazione la conserva. TAA forza AA 4×.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
@@ -428,6 +428,9 @@ Debug:
 ?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,face,noshadow,nocloud,noringox
 ?q=high|medium|low
 ?taa=1
+?histogram=1
+?dof=1
+?snap8k
 ?perf=1
 ?adaptive=1
 ?scale=true
@@ -483,15 +486,16 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
-- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K photo/motion blur/DOF, belt/Kuiper/ring compute culling/indirect, label canvas dinamica.
+- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 37 verdi; matrice 52 pose headless senza errori.
+- Test: 39 verdi; matrice 52 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default il p95 scende a ~14,5 ms a 906×510 interno nella migliore misura assestata, ma la varianza headless può salire a ~25 ms. Il target p95 è raggiunto a risoluzione interna ridotta, non nativa.
-- Calibrazione/varianza Monte Carlo ring e compute bake/histogram.
+- Performance high: native 1600×900 p50 ~14–16 ms / p95 ~30–37 ms; con adaptive default (floor 36e4) il p95 scende a ~15,9 ms a 834×470 interno (p50 6,1 ms, max 20,7 ms). Il target p95 è raggiunto a risoluzione interna ridotta, non nativa.
+- Calibrazione MC/doubling corretta e testata; restano bake texture del cielo in compute e occlusion culling.
+- C4: ACES + gamma 2.2; AgX/PBR Neutral non implementati. C5: displacement solo bump, niente texture array/data pack per vincolo.
 
 ### P2/P3
 

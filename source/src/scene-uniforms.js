@@ -37,6 +37,9 @@ function computeExposureTarget() {
   // Dark-side eye adaptation: gently boost exposure when viewing the night side.
   if (phase > 115) value *= mix(1.0, 1.42, smoothstep(115, 168, phase));
   value *= pow(2, exposureBias);
+  // The optional compute histogram closes the loop on the final HDR frame:
+  // it nudges the photographic exposure toward a stable mean luminance.
+  if (histogramMode) value *= histogramExposure;
   return clamp(value, 0.03, 1200);
 }
 
@@ -291,7 +294,7 @@ function updateFrameUniforms() {
   uniforms[64] = hypot(camera.x - focusBody.pos[0], camera.y - focusBody.pos[1], camera.z - focusBody.pos[2]);
   uniforms[65] = 0.02;
   uniforms[66] = ((photoMode || dofMode) && AA > 1) ? 1 : 0;
-  uniforms[67] = 0;
+  uniforms[67] = photoFilter;
 
   updateTaaUniforms(uniforms);
 

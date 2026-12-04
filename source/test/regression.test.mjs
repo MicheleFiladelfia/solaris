@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -452,6 +452,35 @@ test('non-axisymmetric 3D Monte Carlo ring LUT is finite and energy-bounded', ()
   assert.ok(max - min > 0.005, `B-ring azimuthal variation ${min}..${max}`);
 });
 
+test('Monte Carlo slab transmission is calibrated against the doubling LUT', () => {
+  // Radiometric cross-check: at normal incidence the 3D Monte Carlo
+  // transmittance must track the adding/doubling solution at the same local
+  // optical depth. This is what caught the half-slab (mid-plane start) and the
+  // lateral-escape-as-transmission errors.
+  const profile = m.buildSaturnRingLut(1024);
+  const mc = m.buildRingShadowLut(32, 8, 4, 128);
+  const doubling = m.buildRingDoublingLut(64, 64);
+  const doublingT = (tau) => {
+    const x = Math.max(0, Math.min(63, tau / 4.5 * 63));
+    const i = Math.floor(x);
+    const f = x - i;
+    const row = Math.round(0.8 * 63) * 64 * 4;
+    const t0 = doubling.data[row + i * 4 + 1];
+    const t1 = doubling.data[row + Math.min(63, i + 1) * 4 + 1];
+    return t0 + (t1 - t0) * f;
+  };
+  let maxDiff = 0;
+  for (const radius of [1.5, 1.6, 1.7, 1.8, 1.9, 2.1, 2.2, 2.25]) {
+    const tau = m.saturnTauAt(profile.values, profile.inner, profile.outer, radius, 0);
+    const x = Math.round((radius - profile.inner) / (profile.outer - profile.inner) * 31);
+    const mcT = mc.data[((3 * 8 + 0) * 32 + x) * 4];
+    const diff = Math.abs(mcT - doublingT(tau));
+    maxDiff = Math.max(maxDiff, diff);
+    assert.ok(diff < 0.18, `radius ${radius} tau ${tau.toFixed(2)} MC ${mcT.toFixed(3)} doubling ${doublingT(tau).toFixed(3)}`);
+  }
+  assert.ok(maxDiff < 0.17, `worst radiometric mismatch ${maxDiff.toFixed(3)}`);
+});
+
 test('Monte Carlo ring LUT converges as samples increase', () => {
   const coarse = m.buildRingShadowLut(8, 4, 3, 32);
   const fine = m.buildRingShadowLut(8, 4, 3, 128);
@@ -467,6 +496,18 @@ test('Monte Carlo ring LUT converges as samples increase', () => {
   }
   assert.ok(sum / count < 0.12, `mean convergence ${sum / count}`);
   assert.ok(max < 0.5, `max convergence ${max}`);
+});
+
+test('histogram auto-exposure is monotonic, bounded and targets mid-grey', () => {
+  // The compute histogram maps mean log luminance back to a linear mean, then
+  // asks for the EV offset that would put it near 0.10. Darker scenes need a
+  // positive offset, brighter scenes a negative one, and both stay clamped.
+  assert.ok(m.histogramEV(0.10) > -0.01 && m.histogramEV(0.10) < 0.01);
+  assert.ok(m.histogramEV(0.05) > 0.9, 'one stop darker needs about +1 EV');
+  assert.ok(m.histogramEV(0.025) > m.histogramEV(0.05), 'monotonic');
+  assert.ok(m.histogramEV(0.8) < -2.0);
+  assert.ok(m.histogramEV(1e-12) <= 2.5);
+  assert.ok(m.histogramEV(1e12) >= -2.5);
 });
 
 test('ring doubling LUT conserves energy and is physically monotonic', () => {

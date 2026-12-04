@@ -21,11 +21,11 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   return o;
 }
 
-struct Surf { alb: vec3f, emis: vec3f, bump: vec3f, spec: f32, cloud: f32 };
+struct Surf { alb: vec3f, emis: vec3f, bump: vec3f, spec: f32, cloud: f32, rough: f32 };
 
 fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   var s: Surf;
-  s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0;
+  s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.16;
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
   let uv = vec2f(lon / TAU + 0.5, 0.5 - lat / PI);
@@ -619,7 +619,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
 }
 fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct: i32) -> Surf {
   var s: Surf;
-  s.alb = vec3f(0.5); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0;
+  s.alb = vec3f(0.5); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.5;
   if (kind == 3u) { return earthA(p, vObj, sunObj, fp, oct); }
   if (kind == 7u) {
     s.alb = saturnBands(p, seed, fp, oct, abs(dot(p, vObj)));
@@ -1032,6 +1032,21 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   alb *= 0.82 + 0.34 * mottle;
   alb += vec3f(0.05) * c.a;
   s.alb = alb;
+  // C5 material response: ice-rich surfaces (Europa, Enceladus, Triton,
+  // Charon, the Uranian moons) carry a broad Fresnel sheen; dust-covered rock
+  // and asteroid regolith only a faint, very rough glint.
+  if (kind == 12u || kind == 13u || kind == 16u || kind == 17u || kind == 18u
+    || kind == 21u || kind == 22u || kind == 23u || kind == 24u || kind == 25u || kind == 26u) {
+    s.spec = 0.20;
+    s.rough = 0.38;
+  } else if (kind == 10u || kind == 27u || kind == 28u || kind == 29u || kind == 31u) {
+    s.spec = 0.05;
+    s.rough = 0.66;
+  }
+  // Regolith roughens the microfacet distribution; the variation is tied to
+  // the same noise that drives the albedo so the sheen never floats free of
+  // the visible terrain.
+  s.rough = clamp(s.rough * (0.84 + 0.30 * regolith), 0.08, 0.9);
   return s;
 }
 
@@ -1204,12 +1219,28 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let nh = max(dot(n, H), 0.0);
     let nv = max(dot(n, V), 0.0);
     let fres = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
-    // Ocean sun glint: the sea is never a mirror, so the highlight is a wide,
-    // soft glare path (surface roughness ~0.15) with a sharper glitter core
-    // riding on it, unlike the pinpoint specular of a smooth body.
-    let spec = (pow(nh, 20.0) * 0.050 + pow(nh, 150.0) * 0.30 + pow(nh, 1200.0) * 2.10)
-      * (0.30 + 0.70 * fres);
-    col += vec3f(1.0, 0.95, 0.86) * spec * s.spec * b.s.x * shade
+    var spec = 0.0;
+    if (kind == 3u) {
+      // Ocean sun glint: the sea is never a mirror, so the highlight is a wide,
+      // soft glare path with a sharper glitter core riding on it.
+      spec = (pow(nh, 20.0) * 0.050 + pow(nh, 150.0) * 0.30 + pow(nh, 1200.0) * 2.10)
+        * (0.30 + 0.70 * fres);
+    } else {
+      // C5: rough dielectric microfacet BRDF (GGX NDF + Smith-Schlick masking).
+      // This replaces the hand-tuned Blinn lobe for ice and regolith with a
+      // physically-shaped response whose width follows the class roughness.
+      let a = max(s.rough * s.rough, 1e-3);
+      let a2 = a * a;
+      let d = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0) + 1e-6);
+      let nl = max(ndl, 1e-3);
+      let k = a * 0.5;
+      let gv = nv / (nv * (1.0 - k) + k);
+      let gl = nl / (nl * (1.0 - k) + k);
+      let f0 = 0.02 + 0.10 * smoothstep(0.2, 1.0, s.spec);
+      spec = d * gv * gl * (f0 + (1.0 - f0) * pow(1.0 - nv, 5.0)) / max(4.0 * nv * nl, 1e-3);
+    }
+    let tint = select(vec3f(0.95, 0.97, 1.0), vec3f(1.0, 0.95, 0.86), kind == 3u);
+    col += tint * spec * s.spec * b.s.x * shade
       * smoothstep(-0.02, 0.10, ndl) * (1.0 - s.cloud * 0.92);
   }
   if (s.cloud > 0.0) {

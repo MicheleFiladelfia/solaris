@@ -54,6 +54,7 @@ const adaptiveMode = queryParams.has('adaptive') || (qualityLevel === 0 && !head
 const detailParam = parseFloat(queryParams.get('detail') || '');
 const detailAdaptive = !Number.isFinite(detailParam);
 const dofMode = queryParams.has('dof');
+const histogramMode = queryParams.has('histogram');
 let perfDetail = detailAdaptive ? 1 : Math.max(0.5, Math.min(1, detailParam));
 
 // Derived feature budgets. Every GPU allocation reads these instead of
@@ -63,6 +64,6 @@ const AA = taaMode ? 4 : qualityLevel > 1 ? 1 : 4;   // MSAA sample count (TAA n
 const OCT = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 6; // octaves for procedural detail
 const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
 const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.2 : 1.35;
-const PIXMIN = qualityLevel > 1 ? 32e4 : 45e4;       // adaptive-resolution floor
+const PIXMIN = qualityLevel > 1 ? 32e4 : 36e4;       // adaptive-resolution floor
 const RING_PART_N = qualityLevel > 1 ? 12000 : qualityLevel ? 28000 : 60000;
 const BLOOM_N = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 5;

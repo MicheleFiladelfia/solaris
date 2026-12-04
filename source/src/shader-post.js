@@ -189,6 +189,12 @@ fn fxaa(uv: vec2f) -> vec3f {
   let uv = in.uv;
   var sceneCol = textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb;
   if (U.misc2.w > 0.5) { sceneCol = fxaa(uv); }
+  // C4 chromatic aberration: a sub-pixel radial channel split, photo only.
+  if ((i32(U.origin.w + 0.5) & 8) != 0) {
+    let ca = (uv - vec2f(0.5)) * 0.0022;
+    sceneCol.r = textureSampleLevel(tSrc, sSrc, uv + ca, 0.0).r;
+    sceneCol.b = textureSampleLevel(tSrc, sSrc, uv - ca, 0.0).b;
+  }
   // Photo-mode motion blur: the velocity pass is evaluated even when TAA is
   // off, so the shutter can integrate the same per-pixel body/belt motion.
   if ((i32(U.origin.w + 0.5) & 8) != 0) {
@@ -231,12 +237,32 @@ fn fxaa(uv: vec2f) -> vec3f {
     let g = clamp(sunUV - d * 1.9, vec2f(0.0), vec2f(1.0));
     let edge = smoothstep(0.0, 0.12, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)));
     col += textureSampleLevel(tBloom, sSrc, g, 0.0).rgb * (0.04 * sv * edge);
+    // C4 starburst and ghost: a six-spike diffraction pattern around the Sun
+    // and one faint mirrored aperture ghost, both energy-scaled by the bloom
+    // already integrated above so they never wash out the disc.
+    let ang = atan2(d.y, d.x);
+    let spikes = pow(abs(cos(ang * 3.0)), 34.0) + 0.35 * pow(abs(cos(ang * 3.0 + 0.52)), 60.0);
+    col += vec3f(1.0, 0.92, 0.78) * spikes * exp(-da * 9.0) * (0.010 * sv);
+    let ghost = clamp(vec2f(0.5) + (vec2f(0.5) - sunUV) * 0.72, vec2f(0.0), vec2f(1.0));
+    let gd = length((ghost - uv) * vec2f(U.scr.x * U.scr.w, 1.0));
+    col += vec3f(0.55, 0.72, 1.0) * exp(-gd * 26.0) * (0.006 * sv);
   }
   col *= U.misc2.z;
   col = aces(col);
   let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
   col = mix(vec3f(luma), col, 1.08);
   col = pow(max(col, vec3f(0.0)), vec3f(1.0 / 2.2));
+  // Photo filters are applied after the display transform, where a real
+  // photographic filter would sit. They are opt-in in photo mode.
+  let filterId = i32(U.fx.w + 0.5);
+  if (filterId == 1) {
+    let y = dot(col, vec3f(0.299, 0.587, 0.114));
+    col = mix(col, vec3f(y) * vec3f(1.03, 1.0, 0.97), 0.92);
+  } else if (filterId == 2) {
+    col *= vec3f(1.10, 1.00, 0.84);
+  } else if (filterId == 3) {
+    col *= vec3f(0.86, 0.98, 1.12);
+  }
   let v = length((uv - 0.5) * vec2f(1.06, 1.0)) * 1.32;
   col *= 1.0 - 0.34 * pow(v, 2.3);
   col += (hash(uv * U.scr.xy + U.cam.w) - 0.5) / 255.0;
@@ -260,5 +286,26 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     depth += textureLoad(tDepth, vec2i(id.xy), i);
   }
   textureStore(tOut, vec2i(id.xy), vec4f(depth / f32(${AA}), 0.0, 0.0, 0.0));
+}
+`;
+
+// ---------------------------------------------------------------------------
+// Compute luminance histogram of the resolved HDR scene. Bins are log2
+// luminance from 2^-12 to 2^8; a 4-pixel stride keeps the dispatch and the
+// atomic traffic small while still sampling ~500k texels at 4K.
+// ---------------------------------------------------------------------------
+const W_HISTOGRAM = /*wgsl*/`
+@group(0) @binding(0) var tScene: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> HIST: array<atomic<u32>>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tScene);
+  let coord = vec2i(id.xy * 4u);
+  if (coord.x >= i32(dims.x) || coord.y >= i32(dims.y)) { return; }
+  let c = textureLoad(tScene, coord, 0).rgb;
+  let lum = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+  let t = clamp((log2(max(lum, 1e-5)) + 12.0) / 20.0, 0.0, 0.9999);
+  let bin = u32(t * 255.0);
+  atomicAdd(&HIST[bin], 1u);
 }
 `;

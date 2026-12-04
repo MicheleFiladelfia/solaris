@@ -57,6 +57,12 @@ const kuiperIndirectValues = new Uint32Array([4, 0, 0, 0]);
 // Sub-pixel world / probe markers.
 let markerFloats;
 let markerBuffer;
+let histogramBuffer;
+let histogramReadBuffer;
+let histogramClear;
+let histogramPending = false;
+let histogramExposure = 1;
+let histogramStats = null;
 
 /** Pack one body's centre, rotation and axes for the motion-vector pass. */
 function writeVelocityBody(data, index, body) {
@@ -169,6 +175,16 @@ function initGpuBuffers() {
   kuiperIndirectBuffer = device.createBuffer({ size: 16, usage: indirectUsage });
   gpuQueue.writeBuffer(beltIndirectBuffer, 0, beltIndirectValues);
   gpuQueue.writeBuffer(kuiperIndirectBuffer, 0, kuiperIndirectValues);
+
+  histogramClear = new Uint32Array(256);
+  histogramBuffer = device.createBuffer({
+    size: histogramClear.byteLength,
+    usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_SRC | BUFFER_USAGE.COPY_DST,
+  });
+  histogramReadBuffer = device.createBuffer({
+    size: histogramClear.byteLength,
+    usage: BUFFER_USAGE.MAP_READ | BUFFER_USAGE.COPY_DST,
+  });
 
   markerFloats = new Float32Array(MAX_MARKERS * 8);
   markerBuffer = device.createBuffer({

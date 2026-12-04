@@ -124,6 +124,70 @@ function encodeGlow(pass) {
   pass.draw(4, drawCounts.glow, 0, drawCounts.opaque);
 }
 
+let histogramFrameCounter = 0;
+let histogramCopied = false;
+
+/** Dispatch the log-luminance histogram and queue its async readback. */
+function encodeHistogram(encoder) {
+  if (!histogramMode || histogramPending || !histogramBindGroup) return;
+  histogramFrameCounter++;
+  // Exposure adaptation is slow by design: one measurement every ~45 frames
+  // is plenty and avoids a readback on the critical path.
+  if (histogramFrameCounter < 45) return;
+  histogramFrameCounter = 0;
+  gpuQueue.writeBuffer(histogramBuffer, 0, histogramClear);
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(histogramPipeline);
+  pass.setBindGroup(0, histogramBindGroup);
+  pass.dispatchWorkgroups(Math.ceil(renderWidth / 32), Math.ceil(renderHeight / 32));
+  pass.end();
+  encoder.copyBufferToBuffer(histogramBuffer, 0, histogramReadBuffer, 0, histogramClear.byteLength);
+  histogramCopied = true;
+}
+
+/** Map the histogram and derive the auto-exposure offset from its log mean. */
+function mapHistogram() {
+  if (!histogramCopied) return;
+  histogramCopied = false;
+  histogramPending = true;
+  histogramReadBuffer.mapAsync(GPUMapMode.READ).then(() => {
+    const bins = new Uint32Array(histogramReadBuffer.getMappedRange());
+    let total = 0;
+    let weighted = 0;
+    for (let i = 0; i < bins.length; i++) {
+      const count = bins[i];
+      if (!count) continue;
+      total += count;
+      weighted += count * (i + 0.5);
+    }
+    if (total > 0) {
+      // Empty sky dominates the mean, so the exposure metric ignores the
+      // sub-noise floor bins and uses the bright-end percentile of the
+      // remaining samples. That tracks the subject, not the black frame.
+      let lit = 0;
+      for (let i = 2; i < bins.length; i++) lit += bins[i];
+      const litTotal = lit || total;
+      let acc = 0;
+      let p90 = 255;
+      for (let i = 0; i < bins.length; i++) {
+        acc += bins[i];
+        if (acc >= litTotal * 0.90) { p90 = i; break; }
+      }
+      const meanLog = (weighted / total / 256) * 20 - 12;
+      const meanLum = Math.pow(2, meanLog);
+      const p90Lum = Math.pow(2, (p90 + 0.5) / 256 * 20 - 12);
+      // Closed loop on the *displayed* 90th percentile: the base exposure is
+      // already calibrated to the focused body's flux, the histogram only
+      // trims the remaining error by at most one stop per measurement.
+      const ev = clamp(Math.log2(0.022 / Math.max(p90Lum * exposure, 1e-9)), -0.5, 0.5);
+      histogramExposure = clamp(histogramExposure * Math.pow(2, ev), 0.6, 1.7);
+      histogramStats = { meanLum, p90Lum, ev, auto: histogramExposure, samples: total, lit };
+    }
+    histogramReadBuffer.unmap();
+    histogramPending = false;
+  }).catch(() => { histogramPending = false; });
+}
+
 /** GPU frustum culling for ring boulders into indirect draw buffers. */
 function encodeRingCull(encoder) {
   if (!ringCullPipeline || !ringGroups.length || isDebugPassEnabled('noringpart')) return;
@@ -282,6 +346,7 @@ function renderFrame() {
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
   encodeDepthResolve(encoder);
+  encodeHistogram(encoder);
 
   if (taaMode) encodeTaaResolve(encoder);
 
@@ -299,4 +364,5 @@ function renderFrame() {
   encodeBloomChain(encoder);
   encodeComposite(encoder);
   gpuQueue.submit([encoder.finish()]);
+  mapHistogram();
 }

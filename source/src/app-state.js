@@ -39,6 +39,7 @@ let orbits = true;
 let minimapVisible = !headlessMode;
 let infoVisible = false;
 let photoMode = false;
+let photoFilter = 0; // 0 none, 1 mono, 2 warm, 3 cool
 let activePopover = null;   // 'pick' | 'evp' | null
 
 // ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ let taaWriteTexture = null;
 let velocityTexture = null;
 let depthResolveTexture = null;
 let depthResolveBindGroup = null;
+let histogramBindGroup = null;
 
 let scenePass;
 let taaPass = null;
@@ -222,6 +223,19 @@ function buildDepthResolveDescriptor() {
     : null;
 }
 
+/** Compute bind group for the scene luminance histogram. */
+function buildHistogramDescriptor() {
+  histogramBindGroup = histogramPipeline
+    ? device.createBindGroup({
+      layout: histogramPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: sceneTexture.createView() },
+        { binding: 1, resource: { buffer: histogramBuffer } },
+      ],
+    })
+    : null;
+}
+
 /** Final composite bind group. */
 function buildPostDescriptor() {
   postBindGroup = device.createBindGroup({
@@ -245,6 +259,7 @@ function buildPassDescriptors() {
   buildPrefilterDescriptor();
   buildBloomDescriptors();
   buildDepthResolveDescriptor();
+  buildHistogramDescriptor();
   buildPostDescriptor();
 }
 

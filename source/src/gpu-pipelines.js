@@ -32,6 +32,7 @@ let downsamplePipeline;
 let upsamplePipeline;
 let postPipeline;
 let depthResolvePipeline;
+let histogramPipeline;
 let taaPipeline;
 let velocityPipeline;
 let copyPipeline;
@@ -174,6 +175,10 @@ function initPostPipelines() {
   depthResolvePipeline = device.createComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_DEPTH_RESOLVE), entryPoint: 'main' },
+  });
+  histogramPipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_HISTOGRAM), entryPoint: 'main' },
   });
   copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
 }

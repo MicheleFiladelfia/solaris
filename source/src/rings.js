@@ -173,9 +173,33 @@ function buildRingDoublingLut(tauSamples = 32, omegaSamples = 64) {
 
 
 /**
+ * Local optical depth of the Saturn ring slab: radial profile, B-ring spokes
+ * and the F-ring braid. Pure and shared with the regression suite so the
+ * Monte Carlo LUT can be calibrated against the doubling LUT at the same tau.
+ */
+function saturnTauAt(values, inner, outer, r, angle) {
+  const normalized = clamp((r - inner) / (outer - inner), 0, 1);
+  const x = normalized * (values.length - 1);
+  const i = floor(x);
+  const f = x - i;
+  const a = values[i] || 0;
+  const b = values[min(i + 1, values.length - 1)] || a;
+  let tau = a + (b - a) * f;
+  // B-ring spokes: a slow azimuthal modulation that fades out at the edges.
+  const spokeBand = smoothstep(1.56, 1.64, r) * (1 - smoothstep(1.84, 1.90, r));
+  const spokes = 0.5 + 0.5 * sin(3.0 * angle + r * 42.0) * sin(5.0 * angle - r * 17.0 + 0.7);
+  tau *= max(0.55, 1.0 + spokeBand * (spokes - 0.5) * 0.85);
+  // Braided F ring just outside the A ring.
+  const braid = 0.5 + 0.5 * sin(3.0 * angle + r * 240.0);
+  if (r > 2.305 && r < 2.335) tau += 0.12 * (0.55 + 0.75 * braid);
+  return tau;
+}
+
+/**
  * Non-axisymmetric 3D Monte Carlo ring-on-ring LUT. The ring is sampled on a
  * radial x azimuthal x elevation grid; backward photons start at the local
- * mid-plane and travel toward the Sun through a finite-thickness slab. The
+ * bottom face and travel toward the Sun through a finite-thickness slab, so the
+ * full optical depth is traversed. The
  * optical depth includes the measured radial profile, B-ring spokes and the
  * braided F ring, and every photon can scatter laterally and azimuthally.
  * First-collision distances are stratified (variance reduction); the stored
@@ -189,26 +213,7 @@ function buildRingShadowLut(radiusSamples = 64, phiSamples = 24, muSamples = 12,
   const inner = profile.inner;
   const outer = profile.outer;
   const profileValues = profile.values;
-  const profileAt = (r) => {
-    const normalized = clamp((r - inner) / (outer - inner), 0, 1);
-    const x = normalized * (profileValues.length - 1);
-    const i = floor(x);
-    const f = x - i;
-    const a = profileValues[i] || 0;
-    const b = profileValues[min(i + 1, profileValues.length - 1)] || a;
-    return a + (b - a) * f;
-  };
-  const tauAt = (r, angle) => {
-    let tau = profileAt(r);
-    // B-ring spokes: a slow azimuthal modulation that fades out at the edges.
-    const spokeBand = smoothstep(1.56, 1.64, r) * (1 - smoothstep(1.84, 1.90, r));
-    const spokes = 0.5 + 0.5 * sin(3.0 * angle + r * 42.0) * sin(5.0 * angle - r * 17.0 + 0.7);
-    tau *= max(0.55, 1.0 + spokeBand * (spokes - 0.5) * 0.85);
-    // Braided F ring just outside the A ring.
-    const braid = 0.5 + 0.5 * sin(3.0 * angle + r * 240.0);
-    if (r > 2.305 && r < 2.335) tau += 0.12 * (0.55 + 0.75 * braid);
-    return tau;
-  };
+  const tauAt = (r, angle) => saturnTauAt(profileValues, inner, outer, r, angle);
   const halfThickness = 0.00004;
   const totalThickness = halfThickness * 2;
   const albedo = 0.8;
@@ -223,9 +228,13 @@ function buildRingShadowLut(radiusSamples = 64, phiSamples = 24, muSamples = 12,
         const random = createRandom((x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ 0x9e3779b9);
         let transmitted = 0;
         for (let sample = 0; sample < samples; sample++) {
+          // Enter through the bottom face: a ray crossing the slab must
+          // traverse the full optical depth, not half of it from the mid-plane.
+          // Starting at z=0 measured only tau/2 and made the MC transmission
+          // systematically too high relative to the doubling LUT.
           let px = radius * cos(phi);
           let py = radius * sin(phi);
-          let pz = 0;
+          let pz = -halfThickness;
           let dx = horizontal;
           let dy = 0;
           let dz = mu;
@@ -245,9 +254,12 @@ function buildRingShadowLut(radiusSamples = 64, phiSamples = 24, muSamples = 12,
             const nextY = py + dy * distance;
             const nextZ = pz + dz * distance;
             const nextR = hypot(nextX, nextY);
-            if (nextR < inner || nextR > outer || nextZ < -halfThickness || nextZ > halfThickness) {
-              escaped = true; break;
-            }
+            // Only a photon that exits through the sunward face contributes to
+            // transmission. A radial exit leaves the local annulus, and a
+            // downward exit is back-reflection: both are losses for this
+            // estimator, not transmitted light.
+            if (nextR < inner || nextR > outer || nextZ < -halfThickness) { break; }
+            if (nextZ > halfThickness) { escaped = true; break; }
             px = nextX; py = nextY; pz = nextZ;
             if (random() > albedo) break;
             const cosT = 2 * random() - 1;

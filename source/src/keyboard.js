@@ -121,6 +121,12 @@ function handleCommandKey(event) {
       exposureBias = clamp(exposureBias - 0.5, -4, 4);
       showToast(`${T('exposure')} ${exposureBias.toFixed(1)} EV`);
       break;
+    case 'KeyU':
+      if (photoMode) {
+        photoFilter = (photoFilter + 1) % 4;
+        showToast(`${T('filter')} · ${T(['filterNone', 'filterMono', 'filterWarm', 'filterCool'][photoFilter])}`);
+      }
+      break;
     case 'KeyM': toggleMute(); break;
     case 'KeyG':
       followFocus = !followFocus;

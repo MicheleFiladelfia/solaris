@@ -135,3 +135,13 @@ function compressHeliocentricRadius(rAU) {
 
 /** Earth sidereal rotation angle, calibrated so Greenwich faces the Sun at the J2000 epoch. */
 const earthRotationAngle = (days) => (280.46061837 + 360.98564736629 * days) * DEG + PI;
+
+
+/**
+ * Auto-exposure offset from the scene's mean log-luminance. The target keeps
+ * the average of the exposed frame near 0.10, clamped to +/-2.5 stops so a
+ * night-side or sunlit limb view never swings the whole exposure.
+ */
+function histogramEV(meanLum) {
+  return clamp(Math.log2(0.10 / max(meanLum, 1e-5)), -2.5, 2.5);
+}
