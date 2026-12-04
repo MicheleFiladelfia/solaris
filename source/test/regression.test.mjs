@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, hapkeH, ringMultipleScattering, ringRadialTransmission, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, ringRadialTransmission, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -354,16 +354,36 @@ test('ring particles stay inside the ring regions and avoid Saturn gaps', () => 
   }
 });
 
-test('Hapke H-function and multiple scattering are physical', () => {
-  assert.ok(Math.abs(m.hapkeH(0, 0.9) - 1) < 1e-9);
-  assert.ok(m.hapkeH(0.8, 0.9) > m.hapkeH(0.2, 0.9));
-  assert.ok(m.hapkeH(0.8, 0.95) > m.hapkeH(0.8, 0.4));
-  assert.ok(Math.abs(m.hapkeH(1, 1) - 3) < 1e-9);
-  const dark = m.ringMultipleScattering(0.5, 0.5, 0.1);
-  const bright = m.ringMultipleScattering(0.5, 0.5, 0.95);
-  assert.ok(Number.isFinite(dark) && dark >= 0);
-  assert.ok(Number.isFinite(bright) && bright > dark);
-  assert.ok(bright < 0.5, `unexpected multiple-scattering energy ${bright}`);
+test('ring doubling LUT conserves energy and is physically monotonic', () => {
+  const lut = m.buildRingDoublingLut(32, 64);
+  assert.equal(lut.width, 32);
+  assert.equal(lut.height, 64);
+  assert.equal(lut.data.length, 32 * 64 * 4);
+  const at = (x, y) => {
+    const offset = (y * lut.width + x) * 4;
+    return [lut.data[offset], lut.data[offset + 1], lut.data[offset + 2]];
+  };
+  for (let y = 0; y < lut.height; y++) {
+    for (let x = 0; x < lut.width; x++) {
+      const [r, t, a] = at(x, y);
+      assert.ok(Number.isFinite(r) && Number.isFinite(t) && Number.isFinite(a));
+      assert.ok(r >= 0 && r <= 1 && t >= 0 && t <= 1);
+      assert.ok(r + t <= 1.000001, `energy ${r + t} at ${x},${y}`);
+      assert.ok(Math.abs(r + t + a - 1) < 1e-6, `closure at ${x},${y}`);
+    }
+  }
+  // Conservative scattering: no absorption, R+T=1 for every optical depth.
+  const conservative = [];
+  for (let x = 0; x < lut.width; x++) {
+    const [r, t] = at(x, lut.height - 1);
+    assert.ok(Math.abs(r + t - 1) < 1e-5, `conservative ${x}: ${r + t}`);
+    conservative.push(r);
+  }
+  assert.ok(conservative[conservative.length - 1] > conservative[0], 'R must grow with tau');
+  // A completely absorbing slab reflects nothing and transmits exp(-tau).
+  const [darkR, darkT] = at(8, 0);
+  assert.ok(darkR < 0.001, `dark R ${darkR}`);
+  assert.ok(Math.abs(darkT - Math.exp(-4.5 * 8 / 31)) < 0.02, `dark T ${darkT}`);
 });
 
 test('ring-on-ring transmission only reacts to excess radial optical depth', () => {

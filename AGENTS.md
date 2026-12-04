@@ -372,7 +372,7 @@ Checklist:
 - Buffer in `gpu-buffers.js`; upload in `scene-uniforms.js`/`scene-instances.js`; bind group in `gpu-bindings.js`; pipeline in `gpu-pipelines.js`.
 - `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=8`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
 - `ringGroups` creati una volta per pianeta con anelli; `initRingParticleGroups`.
-- `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler): è generata da `buildSaturnRingLut()` e non è un file. Non sostituirla con una texture esterna.
+- `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler) e la **doubling/adding LUT** R/T (binding 9 texture, 10 sampler): sono generate da `buildSaturnRingLut()`/`buildRingDoublingLut()` e non sono file. Non sostituirle con texture esterne.
 - `bakeSkyCubemap()` al boot; `skyTexture` cubemap 6 facce; mip manuali.
 - `gpuQueue.writeBuffer` per frame; evita allocazioni per frame.
 
@@ -480,15 +480,15 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati.
-- TAA opt-in, ring Hapke/self-shadow/ring-shine/ring-on-ring a equinozio, eclissi a overlap esatto, audio UI, label canvas dinamica.
+- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring a equinozio, eclissi a overlap esatto, audio UI, label canvas dinamica.
 - Test: 33 verdi; matrice 51 pose headless senza errori.
 
 ### P1 — prossimo
 
 - Motion vector per il moto dei corpi e adaptive ladder più raffinata (TAA camera già depth-aware).
-- Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~35–37 ms; il target 60 fps stabile (p95) non è garantito.
+- Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~30–37 ms; il target 60 fps stabile (p95) non è garantito.
 - Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
-- Ring doubling/adding completo al posto dell'integrale radiale a 7 campioni; Besselian eclipse predictor.
+- Adding 3D radiale-verticale completo per ring-on-ring; Besselian eclipse predictor.
 
 ### P2/P3
 

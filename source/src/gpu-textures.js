@@ -8,6 +8,9 @@ let landSampler;
 let ringLutTexture;
 let ringLutView;
 let ringLutSampler;
+let ringMsTexture;
+let ringMsView;
+let ringMsSampler;
 let skyTexture;
 let skyTextureView;
 let skySampler;
@@ -59,6 +62,27 @@ function initGpuTextures() {
     magFilter: 'linear', minFilter: 'linear',
     addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
   });
+
+  // Runtime doubling/adding LUT for ring reflectance (R) and transmittance (T).
+  // x = optical depth 0..4.5, y = single-scattering albedo 0..1. No texture file.
+  const ringMs = buildRingDoublingLut(32, 64);
+  const ringMsPixels = new Uint8Array(ringMs.data.length);
+  for (let i = 0; i < ringMs.data.length; i++) {
+    ringMsPixels[i] = round(clamp(ringMs.data[i], 0, 1) * 255);
+  }
+  ringMsTexture = device.createTexture({
+    size: [ringMs.width, ringMs.height],
+    format: 'rgba8unorm',
+    usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_DST,
+  });
+  gpuQueue.writeTexture(
+    { texture: ringMsTexture },
+    ringMsPixels,
+    { bytesPerRow: ringMs.width * 4 },
+    [ringMs.width, ringMs.height],
+  );
+  ringMsView = ringMsTexture.createView();
+  ringMsSampler = ringLutSampler;
 
   // Galaxy cubemap: filled by bakeSkyCubemap() after the pipelines exist.
   skyMatrix = galacticMatrix();

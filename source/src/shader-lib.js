@@ -340,12 +340,6 @@ fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
 }
 fn phaseRay(cosT: f32) -> f32 { return 0.75 * (1.0 + cosT * cosT); }
 fn phaseHG(cosT: f32, g: f32) -> f32 { let g2 = g * g; return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * cosT, 1.5)); }
-// Hapke's analytic H-function for isotropic multiple scattering. H(0)=1 and
-// H rises with both the cosine of the angle and the single-scattering albedo.
-fn hapkeH(mu: f32, w: f32) -> f32 {
-  let s = sqrt(max(1.0 - clamp(w, 0.0, 1.0), 0.0));
-  return (1.0 + 2.0 * clamp(mu, 0.0, 1.0)) / (1.0 + 2.0 * clamp(mu, 0.0, 1.0) * s);
-}
 `;
 
 const W_BIND = /*wgsl*/`
@@ -368,6 +362,8 @@ struct Body {
 @group(0) @binding(6) var sLand: sampler;
 @group(0) @binding(7) var tRingLut: texture_2d<f32>;
 @group(0) @binding(8) var sRingLut: sampler;
+@group(0) @binding(9) var tRingMs: texture_2d<f32>;
+@group(0) @binding(10) var sRingMs: sampler;
 
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 fn w2b(b: Body, v: vec3f) -> vec3f {
@@ -435,6 +431,11 @@ fn ringDensityCoarse(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
 fn ringLutTau(b: Body, r: f32) -> f32 {
   let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
   return textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0).r * 4.5;
+}
+// Ring slab reflectance/transmittance from the runtime doubling/adding LUT.
+// rg = (R, T); x = tau/4.5, y = single-scattering albedo.
+fn ringDoubling(tau: f32, albedo: f32) -> vec2f {
+  return textureSampleLevel(tRingMs, sRingMs, vec2f(clamp(tau / 4.5, 0.0, 1.0), clamp(albedo, 0.0, 1.0)), 0.0).rg;
 }
 // Ring-on-ring shadow at low solar elevation. The rings are a slab of finite
 // thickness: a point sees the Sun through the slab, and at equinox that ray

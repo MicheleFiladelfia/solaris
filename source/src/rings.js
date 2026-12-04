@@ -127,24 +127,48 @@ function buildSaturnRingLut(size = 4096) {
  * style: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter.
  */
 /**
- * Hapke H-function for isotropic multiple scattering, using Hapke's analytic
- * approximation. `mu` is the cosine of the incidence/view angle and `w` the
- * single-scattering albedo. H(0)=1 and H grows with both mu and w, so a bright
- * optically thick ring gains more from multiple scattering than a dark one.
+ * Reflection/transmission of a homogeneous slab by repeated adding (doubling)
+ * of a thin layer. The first-order thin layer is exact to O(dτ²); the adding
+ * recursion is the standard R' = R + T²R/(1-R²), T' = T²/(1-R²). For a
+ * conservative slab (ω=1) this preserves R+T=1 exactly, which the regression
+ * test checks.
  */
-function hapkeH(mu, w) {
-  const safeMu = clamp(mu, 0, 1);
-  const safeW = clamp(w, 0, 1);
-  const s = Math.sqrt(max(1 - safeW, 0));
-  return (1 + 2 * safeMu) / (1 + 2 * safeMu * s);
+function ringDoublingLayer(tau, omega) {
+  const depth = max(tau, 0);
+  const albedo = clamp(omega, 0, 1);
+  if (depth < 1e-7) return [0, 1];
+  const steps = 20;
+  const thin = depth / 2 ** steps;
+  let R = albedo * thin * 0.5;
+  let T = 1 - (1 - albedo) * thin - R;
+  for (let i = 0; i < steps; i++) {
+    const inv = 1 / max(1 - R * R, 1e-12);
+    const nextR = R + T * T * R * inv;
+    const nextT = T * T * inv;
+    R = nextR;
+    T = nextT;
+  }
+  return [clamp(R, 0, 1), clamp(T, 0, 1)];
 }
 
-/** Isotropic multiple-scattering reflectance term for a ring slab. */
-function ringMultipleScattering(mu0, mu, w) {
-  const a = clamp(mu0, 0, 1);
-  const b = clamp(mu, 0, 1);
-  const albedo = clamp(w, 0, 1);
-  return (albedo / (4 * PI)) * (a / max(a + b, 1e-4)) * max(hapkeH(a, albedo) * hapkeH(b, albedo) - 1, 0);
+/** Runtime 2D LUT: x = optical depth 0..4.5, y = single-scattering albedo 0..1. */
+function buildRingDoublingLut(tauSamples = 32, omegaSamples = 64) {
+  const width = max(2, tauSamples);
+  const height = max(2, omegaSamples);
+  const data = new Float32Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const omega = y / (height - 1);
+    for (let x = 0; x < width; x++) {
+      const tau = (x / (width - 1)) * 4.5;
+      const [r, t] = ringDoublingLayer(tau, omega);
+      const offset = (y * width + x) * 4;
+      data[offset] = r;
+      data[offset + 1] = t;
+      data[offset + 2] = max(1 - r - t, 0);
+      data[offset + 3] = 1;
+    }
+  }
+  return { width, height, data };
 }
 
 /** Excess transmittance from ring material at neighbouring radii. */

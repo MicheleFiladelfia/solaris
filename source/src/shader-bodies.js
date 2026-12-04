@@ -1654,18 +1654,14 @@ fn ringPlanetShine(b: Body, pObj: vec3f, sunDir: vec3f) -> vec3f {
   // brightest in the telescope).
   let ph = 0.48 + 0.40 * cosT + 1.55 * pow(clamp01(cosT), 8.0);
   let opp = 1.0 + 0.60 * pow(clamp01(-cosT), 2.0) + 1.40 * pow(clamp01(-cosT), 22.0);
-  // Multiple scattering: the single-scattering slab term below only accounts
-  // for one encounter with a ring grain. Hapke's H-function adds the diffuse,
-  // isotropic component that becomes important in the optically thick B ring
-  // and at grazing illumination. It is added to the single-scattering term
-  // before the phase/opposition weighting, and reduced to zero for dark,
-  // tenuous rings where one scattering dominates.
+  // Total slab reflectance/transmittance from the runtime doubling/adding LUT.
+  // The LUT already contains all scattering orders; the phase and opposition
+  // terms only restore the angular dependence that the two-stream model does
+  // not carry. This replaces the old single-scattering + Hapke patchwork.
   let wSingle = clamp(alb, 0.02, 0.98);
-  let h0 = hapkeH(mu0, wSingle);
-  let hv = hapkeH(muV, wSingle);
-  let multi = (wSingle / (4.0 * PI)) * (mu0 / (mu0 + muV)) * max(h0 * hv - 1.0, 0.0);
-  let single = alb * (mu0 / (mu0 + muV)) * (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV)));
-  let refl = (single + 1.5 * multi) * (0.52 + 0.62 * ph) * opp * 1.38;
+  let km = ringDoubling(tau, wSingle);
+  let geom = clamp(2.0 * mu0 / (mu0 + muV), 0.0, 2.0);
+  let refl = km.x * geom * (0.52 + 0.62 * ph) * opp * 1.4;
   // Albedo structure: radial ringlets at several scales, faded before they can
   // alias. The optically thick B ring shows its internal structure here rather
   // than in the optical depth.
@@ -1706,7 +1702,7 @@ fn ringPlanetShine(b: Body, pObj: vec3f, sunDir: vec3f) -> vec3f {
     // Backlit: the thin C ring and the Cassini division transmit and glow, the
     // thick B ring stays dark. The forward lobe is sharp, so the ring lights up
     // as the phase angle approaches 180 degrees.
-    trans = alb * exp(-tau / mu0) * (0.20 + 1.10 * pow(clamp01(cosT), 5.0)) * 0.62;
+    trans = km.y * geom * (0.20 + 1.10 * pow(clamp01(cosT), 5.0)) * 0.35;
   }
   // icy particles are translucent: the shadowed part still blocks starlight.
   // The radiance is the slab's own emergent intensity, so it is NOT
