@@ -4,10 +4,13 @@
 // ============================================================================
 
 let firstPickButton = null;
+let popoverReturnFocus = null;
 
 /** Toggle a popover ('pick' or 'evp'); opening one closes the other. */
 function openPopover(id) {
+  const wasOpen = activePopover;
   activePopover = activePopover === id ? null : id;
+  if (!wasOpen && activePopover) popoverReturnFocus = document.activeElement;
   if (activePopover) infoVisible = false;
 
   $('pick').className = activePopover === 'pick' ? 'pop on' : 'pop';
@@ -25,7 +28,7 @@ function openPopover(id) {
     setTimeout(() => { if (activePopover === 'pick') $('pks').focus(); }, 20);
   }
   if (activePopover === 'evp') buildEvents();
-  if (!activePopover) document.activeElement?.blur?.();
+  if (!activePopover) { popoverReturnFocus?.focus?.(); popoverReturnFocus = null; }
 
   const setExpanded = (elementId, expanded) => $(elementId)?.setAttribute('aria-expanded', String(!!expanded));
   setExpanded('fo', activePopover === 'pick');

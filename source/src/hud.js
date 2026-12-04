@@ -5,6 +5,7 @@
 
 let lastCardBodyIndex = -1;
 let lastCardLanguage = '';
+let lastA11yState = '';
 
 /** Set the pressed state + class of a toolbar toggle button. */
 function setToggleState(id, active) {
@@ -197,6 +198,13 @@ function updateHud() {
 
   const body = BODY[focus];
   canvas.setAttribute('aria-label', T('canvasLabel').replace('{name}', body.name));
+  const a11yState = `${focus}|${speedIndex}|${trueScale}|${lang}`;
+  if (a11yState !== lastA11yState) {
+    lastA11yState = a11yState;
+    const speedLabel = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
+    const scaleLabel = trueScale ? T('scaleTrue') : T('scaleCompressed');
+    $('sr').textContent = `${T('srWorld').replace('{name}', body.name)} ${T('srTime').replace('{speed}', speedLabel)} ${T('srScale').replace('{scale}', scaleLabel)}`;
+  }
   $('fo').textContent = body.name;
   $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;
   $('scalet').textContent = trueScale ? T('scaleTrue') : T('scaleCompressed');

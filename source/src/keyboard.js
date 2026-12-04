@@ -264,6 +264,12 @@ function bindGlobalKeyboard() {
   addEventListener('keydown', (event) => {
     if (loadProgress < 1) return;
 
+    if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
+      event.preventDefault();
+      openPopover('pick');
+      return;
+    }
+
     if (isTextInput(event.target)) {
       if (event.code === 'Escape') {
         openPopover(null);

@@ -499,6 +499,18 @@ test('parseDateQuery parses YYYY-MM-DD, ISO timestamps, rejects invalid, and cla
   assert.equal(m.parseDateQuery('1600-01-01'), m.SIM_MIN);
 });
 
+test('template exposes skip link, live status, shortcuts and coarse-pointer targets', () => {
+  const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
+  assert.match(html, /class="skip" href="#hud"/);
+  assert.match(html, /id="sr" class="sr" role="status" aria-live="polite"/);
+  assert.match(html, /aria-keyshortcuts="Tab Control\+K Meta\+K"/);
+  assert.match(html, /aria-keyshortcuts="P"/);
+  assert.match(html, /prefers-contrast:more/);
+  assert.match(html, /@media \(pointer:coarse\)/);
+  assert.match(html, /min-height:44px/);
+  assert.match(html, /id="hud" tabindex="-1"/);
+});
+
 test('EN and IT localization dictionaries have identical keys and speed tables', () => {
   const enKeys = Object.keys(m.I18N.en).sort();
   const itKeys = Object.keys(m.I18N.it).sort();

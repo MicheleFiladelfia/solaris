@@ -1382,10 +1382,10 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Dettaglio close-up:** budget ottave adattivo, micro-albedo e normal perturbation per corpi solidi, micro-turbolenza gas, niente superfici piatte a 2.000 km.
 - **Corpi:** Giove con contrasto/GRS più leggibile, Saturno con ring shadow floor, Urano con bande/polar hood, Nettuno con south belt + seconda dark oval, Encelado con albedo e tiger stripes più contrastati, Europa/Io/Titano con superfici migliorate.
 - **Cielo:** Via Lattea più luminosa/strutturata, stelle meno spente.
-- **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB, exposure compensation `+/-` con HUD EV, label canvas dinamica per screen reader, focus trap nel menu, tick audio UI.
+- **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB, exposure compensation `+/-` con HUD EV, label canvas dinamica, focus trap nel menu, tick audio UI, **skip link**, **live region** per mondo/velocità/scala, **aria-keyshortcuts**, focus restore dei popover, palette comandi `Ctrl/Cmd+K`, media query `prefers-contrast` e target touch ≥44 px.
 - **Venere:** clamp del continuum del cloud deck; il piccolo punto nero procedurale che compariva a distanza è stato rimosso, e il dettaglio close-up non usa più il layer di bump universale (che creava rughe poco credibili).
 - **Frame pacing:** AA 4× high / FXAA low, `?adaptive=1` opt-in con cooldown 5 s, budget fisso 1600×900 high; niente più pump di risoluzione e niente ricreazione dei target HDR nel percorso predefinito.
-- **Test:** 34 test verdi; copertura per assi, rotazioni IAU, VSOP87D, effemeridi lunari con reference JPL, distanza lunare 2027, predittore eclissi 2026/2027, epoca orbite, LUT anelli, doubling/adding energy conservation, radial-vertical adding, ring-on-ring, eclissi con asse Sole-Luna, Galileiane, Saturniane, Urano/Nettuno/Caronte e tutte le pose; build/check verdi; matrice di 52 pose headless senza errori.
+- **Test:** 35 test verdi; copertura per assi, rotazioni IAU, VSOP87D, effemeridi lunari con reference JPL, distanza lunare 2027, predittore eclissi 2026/2027, epoca orbite, LUT anelli, doubling/adding energy conservation, radial-vertical adding, ring-on-ring, eclissi con asse Sole-Luna, accessibilità template, Galileiane, Saturniane, Urano/Nettuno/Caronte e tutte le pose; build/check verdi; matrice di 52 pose headless senza errori.
 
 ### 14.2 Parziale / da rifinire
 
@@ -1405,7 +1405,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 1. Motion vector per la rotazione delle superfici e per orbite/belt; la traslazione dei corpi è già coperta.
 2. Effemeridi reali di lune irregolari e sonde; path table Besseliana completa (la predizione locale è già validata).
 3. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
-4. Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
+4. Tour screen reader dedicato e audio feedback per picker/eventi (i controlli base sono già accessibili).
 5. Full-3D ring radiative transfer con più ordini laterali e calibrazione radiometrica per l'equinozio.
 
 Il commit corrente è `f95f5a3`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
