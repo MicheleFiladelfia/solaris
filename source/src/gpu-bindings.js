@@ -20,6 +20,8 @@ let ringParticleBindGroupLayout;
 let ringParticlePipelineLayout;
 let ringCullBindGroupLayout;
 let ringCullPipelineLayout;
+let hiZCullBindGroupLayout;
+let hiZCullBindGroup;
 
 let orbitBindGroupLayout;
 let orbitPipelineLayout;
@@ -147,7 +149,10 @@ function initRingParticleBinding() {
       { binding: 5, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
     ],
   });
-  ringCullPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ringCullBindGroupLayout] });
+  hiZCullBindGroupLayout = device.createBindGroupLayout({
+    entries: [{ binding: 0, visibility: SHADER_STAGE.COMPUTE, texture: { sampleType: 'unfilterable-float' } }],
+  });
+  ringCullPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [ringCullBindGroupLayout, hiZCullBindGroupLayout] });
 }
 
 /** Heliocentric and local moon orbit polylines, with one palette per draw. */
@@ -237,7 +242,7 @@ function initBeltBindings() {
       { binding: 3, visibility: SHADER_STAGE.COMPUTE, buffer: { type: 'storage' } },
     ],
   });
-  beltCullPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [beltCullBindGroupLayout] });
+  beltCullPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [beltCullBindGroupLayout, hiZCullBindGroupLayout] });
   beltCullBindGroup = device.createBindGroup({
     layout: beltCullBindGroupLayout,
     entries: [

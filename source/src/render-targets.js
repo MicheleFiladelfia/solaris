@@ -21,6 +21,10 @@ let velocityTexture = null;
 let depthResolveTexture = null;
 let depthResolveBindGroup = null;
 let histogramBindGroup = null;
+let hiZTexture = null;
+let hiZLevels = 0;
+let hiZBindGroups = [];
+let hiZValid = false;
 
 let scenePass;
 let taaPass = null;
@@ -60,7 +64,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   canvas.height = renderHeight;
   gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
 
-  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, ...bloomTextures];
+  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ...bloomTextures];
 
   msaaTexture = AA > 1
     ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
@@ -74,6 +78,11 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   // post/bloom bind groups always sample a stable view.
   velocityTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
   depthResolveTexture = createRenderTexture(renderWidth, renderHeight, 'r32float', TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING);
+  const hiZWidth = max(1, Math.ceil(renderWidth / 2));
+  const hiZHeight = max(1, Math.ceil(renderHeight / 2));
+  hiZLevels = hiZLevelCount(hiZWidth, hiZHeight);
+  hiZTexture = createRenderTexture(hiZWidth, hiZHeight, 'r32float', TEXTURE_USAGE.STORAGE_BINDING | TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_SRC, { mips: hiZLevels });
+  hiZValid = false;
   if (taaMode) {
     const taaUsage = TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING
       | TEXTURE_USAGE.COPY_SRC | TEXTURE_USAGE.COPY_DST;
@@ -236,6 +245,30 @@ function buildHistogramDescriptor() {
     : null;
 }
 
+/** Depth-pyramid bind groups and the shared cull-pass sampler. */
+function buildHiZDescriptor() {
+  hiZBindGroups = [];
+  hiZCullBindGroup = null;
+  if (!hiZPipeline || !hiZTexture || !depthResolveTexture || !hiZCullBindGroupLayout) return;
+  hiZCullBindGroup = device.createBindGroup({
+    layout: hiZCullBindGroupLayout,
+    entries: [{ binding: 0, resource: hiZTexture.createView() }],
+  });
+  for (let level = 0; level < hiZLevels; level++) {
+    const source = level === 0
+      ? depthResolveTexture.createView()
+      : hiZTexture.createView({ baseMipLevel: level - 1, mipLevelCount: 1 });
+    const target = hiZTexture.createView({ baseMipLevel: level, mipLevelCount: 1 });
+    hiZBindGroups.push(device.createBindGroup({
+      layout: hiZPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: source },
+        { binding: 1, resource: target },
+      ],
+    }));
+  }
+}
+
 /** Final composite bind group. */
 function buildPostDescriptor() {
   postBindGroup = device.createBindGroup({
@@ -259,6 +292,7 @@ function buildPassDescriptors() {
   buildPrefilterDescriptor();
   buildBloomDescriptors();
   buildDepthResolveDescriptor();
+  buildHiZDescriptor();
   buildHistogramDescriptor();
   buildPostDescriptor();
 }

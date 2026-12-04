@@ -119,6 +119,7 @@ function createRenderTexture(width, height, format, usage, options = {}) {
     format,
     usage,
     sampleCount: options.samples || 1,
+    mipLevelCount: options.mips || 1,
   });
 }
 

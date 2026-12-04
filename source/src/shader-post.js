@@ -328,11 +328,13 @@ const W_DEPTH_RESOLVE = /*wgsl*/`
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let dims = textureDimensions(tOut);
   if (id.x >= dims.x || id.y >= dims.y) { return; }
-  var depth = 0.0;
+  // Larger depth = nearer. The minimum across samples is the farthest
+  // surface, which makes the Hi-Z occlusion test conservative.
+  var depth = 1.0;
   for (var i = 0u; i < ${AA}u; i++) {
-    depth += textureLoad(tDepth, vec2i(id.xy), i);
+    depth = min(depth, textureLoad(tDepth, vec2i(id.xy), i));
   }
-  textureStore(tOut, vec2i(id.xy), vec4f(depth / f32(${AA}), 0.0, 0.0, 0.0));
+  textureStore(tOut, vec2i(id.xy), vec4f(depth, 0.0, 0.0, 0.0));
 }
 `;
 
@@ -354,5 +356,30 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let t = clamp((log2(max(lum, 1e-5)) + 12.0) / 20.0, 0.0, 0.9999);
   let bin = u32(t * 255.0);
   atomicAdd(&HIST[bin], 1u);
+}
+`;
+
+
+// ---------------------------------------------------------------------------
+// Hi-Z depth pyramid: each level stores the minimum (farthest) depth of a 2x2
+// footprint. Level 0 is half resolution; belt and ring cull passes sample it
+// with the previous frame's camera to reject instances behind opaque bodies.
+// ---------------------------------------------------------------------------
+const W_HIZ_BUILD = /*wgsl*/`
+@group(0) @binding(0) var tSrc: texture_2d<f32>;
+@group(0) @binding(1) var tDst: texture_storage_2d<r32float, write>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tDst);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  let srcDims = vec2i(textureDimensions(tSrc));
+  let s = vec2i(id.xy * 2u);
+  let s1 = min(s + vec2i(1, 1), srcDims - vec2i(1, 1));
+  let a = textureLoad(tSrc, min(s, srcDims - vec2i(1, 1)), 0).r;
+  let b = textureLoad(tSrc, vec2i(min(s.x + 1, srcDims.x - 1), s.y), 0).r;
+  let c = textureLoad(tSrc, vec2i(s.x, min(s.y + 1, srcDims.y - 1)), 0).r;
+  let d = textureLoad(tSrc, s1, 0).r;
+  textureStore(tDst, vec2i(id.xy), vec4f(min(min(a, b), min(c, d)), 0.0, 0.0, 0.0));
 }
 `;

@@ -1895,6 +1895,7 @@ struct RP { v: vec4f };
 @group(0) @binding(3) var<uniform> RPU: RP;
 @group(0) @binding(4) var<storage, read_write> VIS: array<u32>;
 @group(0) @binding(5) var<storage, read_write> IND: array<atomic<u32>>;
+@group(1) @binding(0) var tHiZ: texture_2d<f32>;
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -1924,6 +1925,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (zf <= 0.01) { return; }
   let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
   if (abs(ndc.x) > 1.35 || abs(ndc.y) > 1.35) { return; }
+  if (U.tone.y > 0.5) {
+    let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998) {
+      let dims = vec2f(textureDimensions(tHiZ, 0));
+      let coord = vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * dims);
+      let occluder = textureLoad(tHiZ, coord, 0).r;
+      let zParticle = U.upv.w / zf;
+      if (occluder > 1e-6 && zParticle < occluder * 0.97) { return; }
+    }
+  }
   let slot = atomicAdd(&IND[1], 1u);
   if (slot < count) { VIS[slot] = ii; }
 }

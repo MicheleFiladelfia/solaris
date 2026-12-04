@@ -34,6 +34,7 @@ let upsamplePipeline;
 let postPipeline;
 let depthResolvePipeline;
 let histogramPipeline;
+let hiZPipeline;
 let taaPipeline;
 let velocityPipeline;
 let copyPipeline;
@@ -97,7 +98,7 @@ function initRingParticleGroups() {
     const visibleBuffer = device.createBuffer({ size: count * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
     const indirectBuffer = device.createBuffer({
       size: 16,
-      usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.INDIRECT | BUFFER_USAGE.COPY_DST,
+      usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.INDIRECT | BUFFER_USAGE.COPY_DST | BUFFER_USAGE.COPY_SRC,
     });
     const indirectValues = new Uint32Array([4, 0, 0, 0]);
     gpuQueue.writeBuffer(indirectBuffer, 0, indirectValues);
@@ -187,6 +188,10 @@ function initPostPipelines() {
   histogramPipeline = device.createComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_HISTOGRAM), entryPoint: 'main' },
+  });
+  hiZPipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_HIZ_BUILD), entryPoint: 'main' },
   });
   copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
 }

@@ -197,6 +197,7 @@ function encodeRingCull(encoder) {
   for (const group of ringGroups) {
     gpuQueue.writeBuffer(group.indirectBuffer, 4, group.indirectValues.subarray(1, 2));
     pass.setBindGroup(0, group.cullBindGroup);
+    pass.setBindGroup(1, hiZCullBindGroup);
     pass.dispatchWorkgroups(Math.ceil(group.count / 64));
   }
   pass.end();
@@ -210,8 +211,10 @@ function encodeBeltCull(encoder) {
   const pass = encoder.beginComputePass();
   pass.setPipeline(beltCullPipeline);
   pass.setBindGroup(0, beltCullBindGroup);
+  pass.setBindGroup(1, hiZCullBindGroup);
   pass.dispatchWorkgroups(Math.ceil((BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT) / 64));
   pass.setBindGroup(0, kuiperCullBindGroup);
+  pass.setBindGroup(1, hiZCullBindGroup);
   pass.dispatchWorkgroups(Math.ceil(KUIPER_INSTANCE_COUNT / 64));
   pass.end();
 }
@@ -240,12 +243,27 @@ function encodeVelocityPass(encoder) {
 
 /** Resolve MSAA depth to r32float for photo-mode depth of field. */
 function encodeDepthResolve(encoder) {
-  if ((!photoMode && !dofMode) || !depthResolveBindGroup) return;
+  if (!depthResolveBindGroup) return;
   const pass = encoder.beginComputePass();
   pass.setPipeline(depthResolvePipeline);
   pass.setBindGroup(0, depthResolveBindGroup);
   pass.dispatchWorkgroups(Math.ceil(renderWidth / 8), Math.ceil(renderHeight / 8));
   pass.end();
+}
+
+/** Build the half-resolution Hi-Z pyramid for the next frame's culling. */
+function encodeHiZ(encoder) {
+  if (!depthResolveBindGroup || !hiZBindGroups.length) return;
+  for (let level = 0; level < hiZBindGroups.length; level++) {
+    const width = Math.max(1, Math.ceil(renderWidth / (2 << level)));
+    const height = Math.max(1, Math.ceil(renderHeight / (2 << level)));
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(hiZPipeline);
+    pass.setBindGroup(0, hiZBindGroups[level]);
+    pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
+    pass.end();
+  }
+  hiZValid = true;
 }
 
 /** Main scene pass, in explicit back-to-front draw order. */
@@ -346,6 +364,7 @@ function renderFrame() {
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
   encodeDepthResolve(encoder);
+  encodeHiZ(encoder);
   encodeHistogram(encoder);
 
   if (taaMode) encodeTaaResolve(encoder);

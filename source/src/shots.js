@@ -298,6 +298,51 @@ window.__project = (id) => {
   return { id, point: project(body.pos[0], body.pos[1], body.pos[2]), distance: bodyDistances[BODY.indexOf(body)] };
 };
 
+window.__hizProbe = async () => {
+  const rowBytes = 256;
+  const read = device.createBuffer({ size: rowBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const encoder = device.createCommandEncoder();
+  const originX = Math.max(0, Math.floor(hiZTexture.width / 2) - 32);
+  const originY = Math.floor(hiZTexture.height / 2);
+  encoder.copyTextureToBuffer(
+    { texture: hiZTexture, mipLevel: 0, origin: [originX, originY, 0] },
+    { buffer: read, bytesPerRow: rowBytes, rowsPerImage: 1 },
+    [64, 1, 1],
+  );
+  gpuQueue.submit([encoder.finish()]);
+  await read.mapAsync(GPUMapMode.READ);
+  const values = Array.from(new Float32Array(read.getMappedRange(), 0, 64));
+  read.unmap();
+  read.destroy();
+  return JSON.stringify({ min: Math.min(...values), max: Math.max(...values), center: values[32], flag: uniformFloats[69] });
+};
+
+window.__hiz = async () => {
+  const slots = 2 + ringGroups.length;
+  const read = device.createBuffer({
+    size: slots * 16,
+    usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+  });
+  const encoder = device.createCommandEncoder();
+  encoder.copyBufferToBuffer(beltIndirectBuffer, 0, read, 0, 16);
+  encoder.copyBufferToBuffer(kuiperIndirectBuffer, 0, read, 16, 16);
+  for (let i = 0; i < ringGroups.length; i++) {
+    encoder.copyBufferToBuffer(ringGroups[i].indirectBuffer, 0, read, 32 + i * 16, 16);
+  }
+  gpuQueue.submit([encoder.finish()]);
+  await read.mapAsync(GPUMapMode.READ);
+  const values = Array.from(new Uint32Array(read.getMappedRange()));
+  read.unmap();
+  read.destroy();
+  return JSON.stringify({
+    valid: hiZValid,
+    levels: hiZLevels,
+    belt: values[1],
+    kuiper: values[5],
+    rings: ringGroups.map((group, i) => values[8 + i * 4 + 1]),
+  });
+};
+
 window.__probes = () => JSON.stringify(PROBES.map((probe) => {
   const body = BODY.find((item) => item.id === probe.id);
   const parent = BODY[body.parent];

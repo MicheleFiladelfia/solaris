@@ -168,7 +168,7 @@ function initGpuBuffers() {
   gpuQueue.writeBuffer(beltBuffer, 0, beltData);
   gpuQueue.writeBuffer(kuiperBuffer, 0, kuiperData);
   const beltTotal = BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT;
-  const indirectUsage = BUFFER_USAGE.STORAGE | BUFFER_USAGE.INDIRECT | BUFFER_USAGE.COPY_DST;
+  const indirectUsage = BUFFER_USAGE.STORAGE | BUFFER_USAGE.INDIRECT | BUFFER_USAGE.COPY_DST | BUFFER_USAGE.COPY_SRC;
   beltVisibleBuffer = device.createBuffer({ size: beltTotal * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
   beltIndirectBuffer = device.createBuffer({ size: 16, usage: indirectUsage });
   kuiperVisibleBuffer = device.createBuffer({ size: KUIPER_INSTANCE_COUNT * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });

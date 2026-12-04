@@ -296,7 +296,7 @@ function updateFrameUniforms() {
   uniforms[66] = ((photoMode || dofMode) && AA > 1) ? 1 : 0;
   uniforms[67] = photoFilter;
   uniforms[68] = toneMapper;
-  uniforms[69] = 0;
+  uniforms[69] = (hiZValid && !travel && !isDebugPassEnabled('nohiz')) ? 1 : 0;
   uniforms[70] = 0;
   uniforms[71] = 0;
 

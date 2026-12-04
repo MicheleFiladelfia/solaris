@@ -399,6 +399,7 @@ struct A { p0: vec4f, p1: vec4f };
 @group(0) @binding(1) var<storage, read> AST: array<A>;
 @group(0) @binding(2) var<storage, read_write> VIS: array<u32>;
 @group(0) @binding(3) var<storage, read_write> IND: array<atomic<u32>>;
+@group(1) @binding(0) var tHiZ: texture_2d<f32>;
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let ii = id.x;
@@ -428,6 +429,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (zf <= 0.01) { return; }
   let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
   if (abs(ndc.x) > 1.35 || abs(ndc.y) > 1.35) { return; }
+  // Hi-Z occlusion: the previous frame's half-resolution minimum-depth
+  // pyramid rejects grains behind opaque bodies. The small depth margin keeps
+  // the one-frame lag conservative during camera motion.
+  if (U.tone.y > 0.5) {
+    let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998) {
+      let dims = vec2f(textureDimensions(tHiZ, 0));
+      let coord = vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * dims);
+      let occluder = textureLoad(tHiZ, coord, 0).r;
+      let zParticle = U.upv.w / zf;
+      if (occluder > 1e-6 && zParticle < occluder * 0.97) { return; }
+    }
+  }
   let slot = atomicAdd(&IND[1], 1u);
   if (slot < arrayLength(&VIS)) { VIS[slot] = ii; }
 }

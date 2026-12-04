@@ -169,3 +169,9 @@ function mipChainLevels(base) {
 function mipChainSize(base, level) {
   return Math.max(1, base >> level);
 }
+
+
+/** Number of mip levels in the half-resolution Hi-Z depth pyramid. */
+function hiZLevelCount(width, height) {
+  return 1 + Math.floor(Math.log2(Math.max(1, Math.max(width, height))));
+}
