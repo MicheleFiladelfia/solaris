@@ -486,7 +486,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 ### P1 — prossimo
 
 - Motion vector per il moto dei corpi e adaptive ladder più raffinata (TAA camera già depth-aware).
-- Performance 1080p high: il close-up 1600×900 ha p50 ~16 ms ma p95 ~37 ms; il target 1080p 60 fps non è garantito.
+- Performance 1080p high: il close-up 1600×900 ha p50 ~14–16 ms ma p95 ~35–37 ms; il target 1080p 60 fps non è garantito.
 - Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
 - Ring doubling/adding completo e ring-on-ring a equinozio; Besselian eclipse predictor.
 
