@@ -50,6 +50,32 @@ let KUIPER_INSTANCE_COUNT;
 let markerFloats;
 let markerBuffer;
 
+/** Pack one body's centre, rotation and axes for the motion-vector pass. */
+function writeVelocityBody(data, index, body) {
+  const offset = index * 20;
+  data[offset] = body.pos[0];
+  data[offset + 1] = body.pos[1];
+  data[offset + 2] = body.pos[2];
+  data[offset + 3] = body.R;
+  data[offset + 4] = body.mat[0];
+  data[offset + 5] = body.mat[1];
+  data[offset + 6] = body.mat[2];
+  data[offset + 7] = body.seed;
+  data[offset + 8] = body.mat[3];
+  data[offset + 9] = body.mat[4];
+  data[offset + 10] = body.mat[5];
+  data[offset + 11] = body.parent;
+  data[offset + 12] = body.mat[6];
+  data[offset + 13] = body.mat[7];
+  data[offset + 14] = body.mat[8];
+  data[offset + 15] = body.phase;
+  const axes = body.axes || [body.R, body.R, body.pol || body.R];
+  data[offset + 16] = axes[0];
+  data[offset + 17] = axes[1];
+  data[offset + 18] = axes[2];
+  data[offset + 19] = body.kind;
+}
+
 /** Create the scene, orbit, belt, and marker buffers. Call after buildBodies(). */
 function initGpuBuffers() {
   uniformFloats = new Float32Array(64);
@@ -66,21 +92,19 @@ function initGpuBuffers() {
 
   // Motion-vector pass: one world-space centre + radius per catalogue body,
   // plus the previous frame's copy. Indexed by BODY index, not draw slot.
-  velocityFloats = new Float32Array(MAX_BODIES * 4);
+  // Five vec4 per body: centre+radius, body->world rows 0/1/2, axes+kind.
+  velocityFloats = new Float32Array(MAX_BODIES * 20);
   velocityBuffer = device.createBuffer({
     size: velocityFloats.byteLength,
     usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
   });
-  prevBodyFloats = new Float32Array(MAX_BODIES * 4);
+  prevBodyFloats = new Float32Array(MAX_BODIES * 20);
   prevBodyBuffer = device.createBuffer({
     size: prevBodyFloats.byteLength,
     usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
   });
   for (let i = 0; i < BODY.length; i++) {
-    prevBodyFloats[i * 4] = BODY[i].pos[0];
-    prevBodyFloats[i * 4 + 1] = BODY[i].pos[1];
-    prevBodyFloats[i * 4 + 2] = BODY[i].pos[2];
-    prevBodyFloats[i * 4 + 3] = BODY[i].R;
+    writeVelocityBody(prevBodyFloats, i, BODY[i]);
   }
 
   casterFloats = new Float32Array(MAX_SHADOW_CASTERS * 4);

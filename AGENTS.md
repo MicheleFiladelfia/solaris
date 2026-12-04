@@ -383,7 +383,7 @@ Checklist:
 
 - Preset: `qualityLevel 0=high, 1=medium, 2=low`; `AA=4` tranne low (1× + FXAA); `OCT`, `SKY`, `DPRMAX`, `PIXMIN`, `RING_PART_N`, `BLOOM_N`.
 - `pixelBudget` in `render-targets.js` è fisso per preset (1600×900 high). La risoluzione dinamica è **opt-in** con `?adaptive=1`: distruggere/ricreare i target HDR mentre la GPU lavora causava un lampo nero. Con `?adaptive=1` c'è un cooldown di 5 s e solo downshift.
-- TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection depth-aware di rotazione e traslazione, **velocity pass** per il moto traslatorio dei corpi, clamp del vicinato e riduzione del peso sui bordi di profondità. La storia viene invalidata su cambio FOV, resize, focus, teleport e salti di tempo >0,05 d; un normale passo di simulazione la conserva. TAA forza AA 4×. Rotazione delle superfici e orbite/belt non hanno ancora motion vector.
+- TAA è opt-in con `?taa=1`: jitter Halton a 16 campioni, reprojection depth-aware di rotazione e traslazione, **velocity pass** con traslazione e rotazione per-pixel dei corpi (intersezione ellissoide), clamp del vicinato e riduzione del peso sui bordi di profondità. La storia viene invalidata su cambio FOV, resize, focus, teleport e salti di tempo >0,05 d; un normale passo di simulazione la conserva. TAA forza AA 4×. Orbite e belt non hanno ancora motion vector.
 - Non aggiungere `createTexture`/`createBuffer` nel frame loop.
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
 - I belt/ring particle sono vertex-heavy; usa LOD/culling prima di aumentare i conteggi.
@@ -487,7 +487,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 ### P1 — prossimo
 
-- Motion vector per rotazione superfici e orbite/belt, adaptive ladder più raffinata (TAA traslazione corpi già coperta).
+- Motion vector per orbite/belt e adaptive ladder più raffinata (TAA traslazione+rotazione corpi già coperta).
 - Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~30–37 ms; il target 60 fps stabile (p95) non è garantito.
 - Tour screen reader dedicato e audio feedback per picker/eventi (restano da completare).
 - Varianza Monte Carlo/calibrazione ring e path table Besseliana completa.

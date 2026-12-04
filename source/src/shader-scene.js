@@ -191,6 +191,7 @@ struct VO {
   @builtin(position) p: vec4f,
   @location(0) @interpolate(flat) vel: vec2f,
   @location(1) @interpolate(flat) valid: f32,
+  @location(2) @interpolate(flat) id: u32,
 };
 fn projectQuadV(bPos: vec3f, r: f32, scale: f32, pad: f32, corner: vec2f) -> vec4f {
   let d = bPos - U.cam.xyz;
@@ -206,31 +207,67 @@ fn projectQuadV(bPos: vec3f, r: f32, scale: f32, pad: f32, corner: vec2f) -> vec
   let ey = k * sqrt(1.0 / (U.fwd.w * U.fwd.w) + cy * cy) + pad;
   return vec4f(vec2f(cx, cy) + corner * vec2f(ex, ey), 0.0, 1.0);
 }
+fn b2wv(m0: vec3f, m1: vec3f, m2: vec3f, v: vec3f) -> vec3f {
+  return vec3f(dot(m0, v), dot(m1, v), dot(m2, v));
+}
+fn w2bv(m0: vec3f, m1: vec3f, m2: vec3f, v: vec3f) -> vec3f {
+  return vec3f(m0.x * v.x + m1.x * v.y + m2.x * v.z,
+               m0.y * v.x + m1.y * v.y + m2.y * v.z,
+               m0.z * v.x + m1.z * v.y + m2.z * v.z);
+}
+fn velRay(uv: vec2f) -> vec3f {
+  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+  return normalize(U.fwd.xyz + U.rgt.xyz * (ndc.x * U.rgt.w) + U.upv.xyz * (ndc.y * U.fwd.w));
+}
+fn projectWorld(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, tanX: f32, tanY: f32) -> vec2f {
+  let d = w - cam;
+  let zf = dot(d, fwd);
+  if (zf <= 1e-5) { return vec2f(-9.0); }
+  let ndc = vec2f(dot(d, rgt) / (zf * tanX), dot(d, up) / (zf * tanY));
+  return vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+}
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
   var o: VO;
-  let current = C[ii].xyz;
-  let previous = P[ii].xyz;
-  let radius = C[ii].w;
-  let dc = current - U.cam.xyz;
-  let dp = previous - U.prevCam.xyz;
-  let zc = dot(dc, U.fwd.xyz);
-  let zp = dot(dp, U.prevFwd.xyz);
-  var velocity = vec2f(0.0);
-  var valid = 0.0;
-  if (zc > 1e-3 && zp > 1e-3 && U.prevUp.w > 0.5) {
-    let nc = vec2f(dot(dc, U.rgt.xyz) / (zc * U.rgt.w), dot(dc, U.upv.xyz) / (zc * U.fwd.w));
-    let np = vec2f(dot(dp, U.prevRgt.xyz) / (zp * U.prevRgt.w), dot(dp, U.prevUp.xyz) / (zp * U.prevFwd.w));
-    velocity = (nc - np) * vec2f(0.5, -0.5);
-    valid = select(0.0, 1.0, length(velocity) > 2e-6);
-  }
+  let base = ii * 5u;
+  let current = C[base].xyz;
+  let previous = P[base].xyz;
+  let radius = C[base].w;
   let moved = length(current - previous);
   let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
   o.p = projectQuadV(current, radius + moved * 0.55, 1.05, 0.003, corner);
-  o.vel = velocity;
-  o.valid = valid;
+  o.vel = vec2f(0.0);
+  o.valid = 0.0;
+  o.id = ii;
   return o;
 }
 @fragment fn fs(in: VO) -> @location(0) vec4f {
-  return vec4f(in.vel, in.valid, 1.0);
+  let base = in.id * 5u;
+  let axes = C[base + 4u].xyz;
+  let m0 = C[base + 1u].xyz;
+  let m1 = C[base + 2u].xyz;
+  let m2 = C[base + 3u].xyz;
+  let p0 = P[base + 1u].xyz;
+  let p1 = P[base + 2u].xyz;
+  let p2 = P[base + 3u].xyz;
+  let rd = velRay(in.p.xy * U.scr.zw);
+  let ro = w2bv(m0, m1, m2, C[base].xyz - U.cam.xyz) / axes;
+  let rdo = w2bv(m0, m1, m2, rd) / axes;
+  let a = dot(rdo, rdo);
+  let b = 2.0 * dot(ro, rdo);
+  let c = dot(ro, ro) - 1.0;
+  let disc = b * b - 4.0 * a * c;
+  if (disc <= 0.0 || a < 1e-8) { return vec4f(0.0); }
+  let t = (-b - sqrt(disc)) / (2.0 * a);
+  if (t <= 0.0) { return vec4f(0.0); }
+  let q = ro + rdo * t;
+  let local = q * axes;
+  let curWorld = C[base].xyz + b2wv(m0, m1, m2, local);
+  let prevWorld = P[base].xyz + b2wv(p0, p1, p2, local);
+  let uvPrev = projectWorld(prevWorld, U.prevCam.xyz, U.prevFwd.xyz, U.prevRgt.xyz, U.prevUp.xyz, U.prevRgt.w, U.prevFwd.w);
+  if (uvPrev.x < -1.0) { return vec4f(0.0); }
+  let velocity = in.p.xy * U.scr.zw - uvPrev;
+  let valid = select(0.0, 1.0, length(velocity) > 2e-6 && length(curWorld - prevWorld) > 1e-7);
+  return vec4f(velocity, valid, 1.0);
 }
 `;
+
