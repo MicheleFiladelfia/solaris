@@ -372,7 +372,7 @@ Checklist:
 - Buffer in `gpu-buffers.js`; upload in `scene-uniforms.js`/`scene-instances.js`; bind group in `gpu-bindings.js`; pipeline in `gpu-pipelines.js`.
 - `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=8`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
 - `ringGroups` creati una volta per pianeta con anelli; `initRingParticleGroups`.
-- `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler) e la **doubling/adding LUT** R/T (binding 9 texture, 10 sampler): sono generate da `buildSaturnRingLut()`/`buildRingDoublingLut()` e non sono file. Non sostituirle con texture esterne.
+- `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler), la **doubling/adding LUT** R/T (binding 9 texture, 10 sampler) e la **radial-vertical adding LUT** per il ring-on-ring (binding 11 texture, 12 sampler): sono generate da `buildSaturnRingLut()`, `buildRingDoublingLut()` e `buildRingShadowLut()` e non sono file. Non sostituirle con texture esterne.
 - `bakeSkyCubemap()` al boot; `skyTexture` cubemap 6 facce; mip manuali.
 - `gpuQueue.writeBuffer` per frame; evita allocazioni per frame.
 
@@ -488,7 +488,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Motion vector per il moto dei corpi e adaptive ladder più raffinata (TAA camera già depth-aware).
 - Performance 1080p high: il `pixelBudget` resta 1600×900 anche sul display 1080p, quindi il close-up ha p50 ~14–16 ms ma p95 ~30–37 ms; il target 60 fps stabile (p95) non è garantito.
 - Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.
-- Adding 3D radiale-verticale completo per ring-on-ring; Besselian eclipse predictor.
+- Full-3D ring radiative transfer con più ordini laterali; Besselian eclipse predictor.
 
 ### P2/P3
 

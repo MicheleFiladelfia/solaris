@@ -171,9 +171,77 @@ function buildRingDoublingLut(tauSamples = 32, omegaSamples = 64) {
   return { width, height, data };
 }
 
-/** Excess transmittance from ring material at neighbouring radii. */
-function ringRadialTransmission(tauLocal, tauPath, muSun) {
-  return exp(-max(tauPath - tauLocal, 0) / (2 * max(muSun, 0.0008)));
+
+/**
+ * Two-stream R/T of one homogeneous slab segment. Used by the radial adding
+ * LUT so a grazing path with large per-segment optical depth stays stable and
+ * energy-conserving (the first-order thin-layer form breaks down there).
+ */
+function ringLayerRT(depth, omega) {
+  const d = max(depth, 0);
+  const w = clamp(omega, 0, 1);
+  if (d < 1e-9) return [0, 1];
+  const beta = sqrt(max(1 - w * w, 0));
+  if (beta < 1e-6) return [d / (1 + d), 1 / (1 + d)];
+  const rInf = w / (1 + beta);
+  const e2 = exp(-2 * beta * d);
+  const den = max(1 - rInf * rInf * e2, 1e-9);
+  return [
+    clamp((rInf * (1 - e2)) / den, 0, 1),
+    clamp(((1 - rInf * rInf) * exp(-beta * d)) / den, 0, 1),
+  ];
+}
+
+/**
+ * Radial-vertical path LUT for ring-on-ring shadows. For each radius and solar
+ * elevation the Sun ray is split into 32 vertical/radial steps across the slab,
+ * the optical depth is integrated, and only the excess over the local column is
+ * stored. The vertical reflectance itself comes from the doubling/adding LUT;
+ * this table replaces the old seven-sample shader average with one lookup.
+ */
+function buildRingShadowLut(radiusSamples = 512, muSamples = 64, pathSamples = 32) {
+  const width = max(2, radiusSamples);
+  const height = max(2, muSamples);
+  const profile = buildSaturnRingLut(1024);
+  const inner = profile.inner;
+  const outer = profile.outer;
+  const profileValues = profile.values;
+  const profileAt = (r) => {
+    const normalized = clamp((r - inner) / (outer - inner), 0, 1);
+    const x = normalized * (profileValues.length - 1);
+    const i = floor(x);
+    const f = x - i;
+    const a = profileValues[i] || 0;
+    const b = profileValues[min(i + 1, profileValues.length - 1)] || a;
+    return a + (b - a) * f;
+  };
+  const halfThickness = 0.00004;
+  const data = new Float32Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const mu = max(y / (height - 1), 0.0005);
+    const horizontal = sqrt(max(1 - mu * mu, 0));
+    const radialSpan = halfThickness * horizontal / mu;
+    for (let x = 0; x < width; x++) {
+      const radius = inner + (outer - inner) * (x / (width - 1));
+      const tauLocalSample = profileAt(radius) / (2 * pathSamples * mu);
+      let stackR = 0;
+      let stackT = 1;
+      for (let k = 0; k < pathSamples; k++) {
+        const pathRadius = radius + ((k + 0.5) / pathSamples) * radialSpan;
+        const tauSample = profileAt(pathRadius) / (2 * pathSamples * mu);
+        const [layerR, layerT] = ringLayerRT(max(tauSample - tauLocalSample, 0), 0.8);
+        const denominator = max(1 - stackR * layerR, 1e-9);
+        stackR = clamp(stackR + (stackT * stackT * layerR) / denominator, 0, 1);
+        stackT = clamp((stackT * layerT) / denominator, 0, 1);
+      }
+      const offset = (y * width + x) * 4;
+      data[offset] = stackT;
+      data[offset + 1] = stackR;
+      data[offset + 2] = max(1 - stackT - stackR, 0);
+      data[offset + 3] = 1;
+    }
+  }
+  return { width, height, data };
 }
 
 function buildRingParticles(count, style, seed) {

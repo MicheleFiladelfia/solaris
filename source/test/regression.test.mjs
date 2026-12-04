@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, ringRadialTransmission, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
+  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -354,6 +354,36 @@ test('ring particles stay inside the ring regions and avoid Saturn gaps', () => 
   }
 });
 
+test('radial-vertical adding LUT is finite, energy-bounded and geometry-aware', () => {
+  const lut = m.buildRingShadowLut(64, 16, 8);
+  assert.equal(lut.width, 64);
+  assert.equal(lut.height, 16);
+  assert.equal(lut.data.length, 64 * 16 * 4);
+  const at = (radius, row) => {
+    const x = Math.round((radius - 1.11) / (2.33 - 1.11) * 63);
+    const offset = (row * lut.width + x) * 4;
+    return [lut.data[offset], lut.data[offset + 1], lut.data[offset + 2]];
+  };
+  for (let y = 0; y < lut.height; y++) {
+    for (let x = 0; x < lut.width; x++) {
+      const offset = (y * lut.width + x) * 4;
+      const T = lut.data[offset];
+      const R = lut.data[offset + 1];
+      const A = lut.data[offset + 2];
+      assert.ok(T >= 0 && T <= 1 && R >= 0 && R <= 1 && A >= 0 && A <= 1);
+      assert.ok(T + R <= 1.000001, `energy ${T + R}`);
+      assert.ok(Math.abs(T + R + A - 1) < 1e-6, `closure ${T + R + A}`);
+    }
+  }
+  // Grazing Sun: the Encke gap is filled by the shadow of the adjacent A ring,
+  // while at normal incidence it transmits almost everything.
+  const gapLow = at(2.2145, 0)[0];
+  const gapHigh = at(2.2145, lut.height - 1)[0];
+  assert.ok(gapLow < gapHigh, `grazing gap ${gapLow} should be darker than normal ${gapHigh}`);
+  assert.ok(gapLow < 0.5 && gapHigh > 0.9, `gap contrast ${gapLow} ${gapHigh}`);
+  assert.ok(at(2.2145, 0)[0] >= 0 && at(2.2145, 0)[0] < 1, 'Encke gap should be finite');
+});
+
 test('ring doubling LUT conserves energy and is physically monotonic', () => {
   const lut = m.buildRingDoublingLut(32, 64);
   assert.equal(lut.width, 32);
@@ -384,16 +414,6 @@ test('ring doubling LUT conserves energy and is physically monotonic', () => {
   const [darkR, darkT] = at(8, 0);
   assert.ok(darkR < 0.001, `dark R ${darkR}`);
   assert.ok(Math.abs(darkT - Math.exp(-4.5 * 8 / 31)) < 0.02, `dark T ${darkT}`);
-});
-
-test('ring-on-ring transmission only reacts to excess radial optical depth', () => {
-  assert.equal(m.ringRadialTransmission(0.8, 0.8, 0.01), 1);
-  assert.equal(m.ringRadialTransmission(0.1, 0.05, 0.01), 1);
-  const shadowed = m.ringRadialTransmission(0.05, 1.8, 0.001);
-  const milder = m.ringRadialTransmission(0.05, 1.8, 0.02);
-  assert.ok(shadowed >= 0 && shadowed < 0.1, `shadowed ${shadowed}`);
-  assert.ok(milder > shadowed && milder < 1, `milder ${milder}`);
-  assert.ok(Number.isFinite(m.ringRadialTransmission(0, 4.5, 0)));
 });
 
 test('Saturn ring shadow LUT is generated, finite, and preserves the main gaps', () => {

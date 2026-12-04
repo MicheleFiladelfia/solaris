@@ -364,6 +364,8 @@ struct Body {
 @group(0) @binding(8) var sRingLut: sampler;
 @group(0) @binding(9) var tRingMs: texture_2d<f32>;
 @group(0) @binding(10) var sRingMs: sampler;
+@group(0) @binding(11) var tRingShadow: texture_2d<f32>;
+@group(0) @binding(12) var sRingShadow: sampler;
 
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 fn w2b(b: Body, v: vec3f) -> vec3f {
@@ -442,27 +444,13 @@ fn ringDoubling(tau: f32, albedo: f32) -> vec2f {
 // travels far enough radially to cross the C/B/A boundaries. The local slab
 // extinction is already in the reflectance; this factor only adds the excess
 // optical depth from *other* radii, so a uniform ring is not darkened twice.
-fn ringSelfShadow(b: Body, pObj: vec3f, tauLocal: f32, sunDir: vec3f) -> f32 {
+fn ringSelfShadow(b: Body, pObj: vec3f, sunDir: vec3f) -> f32 {
   if (b.k.w >= 0.5) { return 1.0; }
   let mu = abs(sunDir.z);
   if (mu > 0.035) { return 1.0; }
   let r = length(pObj.xy) / b.e.x;
-  let radial = normalize(pObj.xy + vec2f(1e-6, 0.0));
-  let horizontal = length(sunDir.xy);
-  // Half-thickness ~ 1.2 km for Saturn (0.00004 R), capped so an exact
-  // equinox cannot produce an unbounded radial integral.
-  let span = min(0.00004 * horizontal / max(mu, 0.0005), 0.10);
-  var average = 0.0;
-  var weightSum = 0.0;
-  for (var i = 0; i < 7; i++) {
-    let x = (f32(i) - 3.0) / 3.0;
-    let w = 1.0 - 0.3 * abs(x);
-    average += w * ringLutTau(b, clamp(r + x * span, b.g.y, b.g.z));
-    weightSum += w;
-  }
-  average /= max(weightSum, 1e-4);
-  let excess = max(average - tauLocal, 0.0);
-  return exp(-excess / (2.0 * max(mu, 0.0008)));
+  let nr = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
+  return clamp(textureSampleLevel(tRingShadow, sRingShadow, vec2f(nr, clamp(mu, 0.0, 1.0)), 0.0).r, 0.0, 1.0);
 }
 fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
   if (b.g.w <= 0.0) { return 1.0; }

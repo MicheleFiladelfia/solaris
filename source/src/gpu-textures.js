@@ -11,6 +11,9 @@ let ringLutSampler;
 let ringMsTexture;
 let ringMsView;
 let ringMsSampler;
+let ringShadowTexture;
+let ringShadowView;
+let ringShadowSampler;
 let skyTexture;
 let skyTextureView;
 let skySampler;
@@ -83,6 +86,28 @@ function initGpuTextures() {
   );
   ringMsView = ringMsTexture.createView();
   ringMsSampler = ringLutSampler;
+
+  // Runtime radial-vertical adding LUT for ring-on-ring shadows. x = radius
+  // 1.11..2.33, y = |sin(solar elevation)| 0..1; rg = (transmittance,
+  // reflectance). Replaces the seven-sample shader loop with one lookup.
+  const ringShadow = buildRingShadowLut(512, 64, 32);
+  const ringShadowPixels = new Uint8Array(ringShadow.data.length);
+  for (let i = 0; i < ringShadow.data.length; i++) {
+    ringShadowPixels[i] = round(clamp(ringShadow.data[i], 0, 1) * 255);
+  }
+  ringShadowTexture = device.createTexture({
+    size: [ringShadow.width, ringShadow.height],
+    format: 'rgba8unorm',
+    usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_DST,
+  });
+  gpuQueue.writeTexture(
+    { texture: ringShadowTexture },
+    ringShadowPixels,
+    { bytesPerRow: ringShadow.width * 4 },
+    [ringShadow.width, ringShadow.height],
+  );
+  ringShadowView = ringShadowTexture.createView();
+  ringShadowSampler = ringLutSampler;
 
   // Galaxy cubemap: filled by bakeSkyCubemap() after the pipelines exist.
   skyMatrix = galacticMatrix();
