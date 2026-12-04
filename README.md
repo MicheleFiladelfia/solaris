@@ -9,6 +9,8 @@ An ultrarealistic, zero-asset procedural solar system rendered in WebGPU and shi
 
 Every world, ring system, atmosphere, asteroid belt, galactic Milky Way backdrop, and ambient soundtrack is synthesized directly from mathematics and JPL Keplerian orbital elements — no external textures, 3D meshes, audio files, or runtime dependencies.
 
+Full point-by-point conformance audit: [AUDIT.md](AUDIT.md).
+
 ![Saturn in Solaris — procedural Cassini ring optics, shadows, and ringshine](assets/preview.png)
 
 ## Gallery

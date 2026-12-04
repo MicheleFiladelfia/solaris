@@ -205,7 +205,7 @@ function saturnTauAt(values, inner, outer, r, angle) {
  * First-collision distances are stratified (variance reduction); the stored
  * transmittance is the escape fraction, so T + absorbed = 1 by construction.
  */
-function buildRingShadowLut(radiusSamples = 64, phiSamples = 24, muSamples = 12, samples = 96) {
+function buildRingShadowLut(radiusSamples = 64, phiSamples = 24, muSamples = 12, samples = 128) {
   const width = max(2, radiusSamples);
   const height = max(2, phiSamples);
   const depth = max(2, muSamples);

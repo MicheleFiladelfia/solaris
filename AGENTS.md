@@ -44,6 +44,7 @@ Regole d'oro:
 ```text
 index.html                  build single-file (NON editare)
 README.md                   documentazione utente
+AUDIT.md                    audit puntuale del PLAN
 assets/                     immagini di showcase (non runtime)
 .github/workflows/pages.yml CI + deploy GitHub Pages
 shots/                      screenshot locali (gitignored)

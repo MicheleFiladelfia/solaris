@@ -90,7 +90,7 @@ function initGpuTextures() {
   // Runtime radial-vertical adding LUT for ring-on-ring shadows. x = radius
   // 1.11..2.33, y = |sin(solar elevation)| 0..1; rg = (transmittance,
   // reflectance). Replaces the seven-sample shader loop with one lookup.
-  const ringShadow = buildRingShadowLut(64, 24, 12, 96);
+  const ringShadow = buildRingShadowLut(64, 24, 12, 128);
   const ringShadowPixels = new Uint8Array(ringShadow.data.length);
   for (let i = 0; i < ringShadow.data.length; i++) {
     ringShadowPixels[i] = round(clamp(ringShadow.data[i], 0, 1) * 255);
