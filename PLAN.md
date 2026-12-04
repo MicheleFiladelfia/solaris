@@ -1041,7 +1041,7 @@ Conseguenze:
 - niente `assets/` runtime, niente `fetch` di immagini, niente base64 di mappe;
 - la qualità si ottiene con **modelli procedurali multi-scala**, non con texture reali;
 - i limiti (coastline 1:110m, crateri procedurali, nubi sintetiche) restano dichiarati nel README;
-- un eventuale data pack futuro richiederebbe una decisione esplicita e non fa parte del lavoro corrente.
+- nessun data pack, nemmeno futuro: la modalità è **solo procedurale**, come richiesto.
 
 #### D2 — Earth procedurale
 
@@ -1179,7 +1179,7 @@ Conseguenze:
 4. PL1–PL10 in ordine: Earth, Mars, Moon, giants, rings, small bodies, Sun, stars.
 5. RG1–RG3.
 6. B1–B5 (belt).
-7. Data pack D1–D4.
+7. D2–D6: realismo procedurale, senza file di texture.
 
 **Exit:** true-scale usabile; angoli corretti; eclissi visibili; primi piani con dettaglio; belt realistico; stelle/Via Lattea.
 
@@ -1227,7 +1227,7 @@ Conseguenze:
 - Ring: optical depth, gap, LOD; particelle dentro regioni; spessore.
 - Stars: conteggio/magnitudini/distribuzione; determinismo.
 - UI: i18n keys; URL; clamp date; a11y snapshot.
-- Data pack: checksum, dimensioni, fallback.
+- Ring LUT: dimensioni, valori finiti, gap preservati.
 
 ### 8.2 Test GPU/visual
 
@@ -1265,7 +1265,7 @@ Conseguenze:
 
 | Rischio | Impatto | Mitigazione |
 |---|---|---|
-| Data pack vs single-file | identità del progetto | base procedurale + pack opzionale; budget; fallback |
+| File di texture / data pack | identità e richiesta esplicita | **vietati**: tutto procedurale, LUT generate a runtime |
 | Shader troppo complessi | compile time, fps | LUT, specializzazione, LOD, profilo |
 | Accuratezza vs spettacolo | aspettative | modalità/badge; "approx" chiaro |
 | Troppo scope | ritardo | fasi; P0 prima; tagli P3 |
@@ -1278,7 +1278,7 @@ Conseguenze:
 
 **Decisioni da prendere con il proprietario del progetto:**
 
-1. **Single-file a tutti i costi?** Sì → data pack incorporato con budget; No → asset opzionali.
+1. **Vincolo texture:** confermato **nessun file di texture**; tutte le mappe e le LUT devono essere generate da codice a runtime.
 2. **Default scala:** cinematic (attuale) o true scale? Raccomandazione: cinematic di default + true scale one-click; oppure true scale di default per la modalità "Science".
 3. **Data range:** 1800–2100 con VSOP/ELP; o 1800–2050 con JPL.
 4. **Contenuti extra:** quante lune/pianeti nani? 43 attuali vs 60+.
@@ -1404,4 +1404,4 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 4. Grand Tour/photo EV e accessibilità completa.
 5. Ring self-shadowing e multiple scattering fisico completo.
 
-Il commit corrente è `8f14c37`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.
+Il commit corrente è `eef1a2a`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.

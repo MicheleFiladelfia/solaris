@@ -362,6 +362,7 @@ Checklist:
 - Buffer in `gpu-buffers.js`; upload in `scene-uniforms.js`/`scene-instances.js`; bind group in `gpu-bindings.js`; pipeline in `gpu-pipelines.js`.
 - `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=8`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
 - `ringGroups` creati una volta per pianeta con anelli; `initRingParticleGroups`.
+- `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler): è generata da `buildSaturnRingLut()` e non è un file. Non sostituirla con una texture esterna.
 - `bakeSkyCubemap()` al boot; `skyTexture` cubemap 6 facce; mip manuali.
 - `gpuQueue.writeBuffer` per frame; evita allocazioni per frame.
 
