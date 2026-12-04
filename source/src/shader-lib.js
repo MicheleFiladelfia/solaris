@@ -297,6 +297,10 @@ fn saturnRingTau(r: f32, seed: f32, s: f32, detail: i32, ang: f32) -> f32 {
     // Keeler gap shepherd edges.
     tau += rring(r, 2.2640, 0.0007, 0.45, s) + rring(r, 2.2670, 0.0007, 0.40, s);
   }
+  // The A-ring outer edge is a sharp density drop at 2.269 R. Ease it over
+  // the sampling footprint so a grazing limb does not read as a detached
+  // white triangular shard.
+  tau *= 1.0 - smoothstep(2.267 - s * 1.5, 2.272 + s * 1.5, r);
   // F ring: a narrow braided ringlet just outside A. The core wanders with
   // azimuth (the braid) and its clumps brighten and dim along the orbit.
   let braid = 0.5 + 0.5 * sin(ang * 3.0 + r * 240.0);
