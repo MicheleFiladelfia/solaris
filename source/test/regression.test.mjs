@@ -212,6 +212,9 @@ test('Saturnian parent-relative ephemeris is finite and in the real radius band'
   }
 });
 
+// Reference vectors: JPL Horizons, J2000.0 (2451545.0 TDB), parent-centered,
+// ecliptic J2000, geometric vectors (VEC_CORR=NONE), km. These pin the
+// sky-plane -> ecliptic conversion and the J2000 mean elements.
 test('Galilean and Saturnian moons match JPL J2000 reference vectors', () => {
   const galilean = [
     ['io', [399714.2363, 129266.6509, 10663.2561]],
