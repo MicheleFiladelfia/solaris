@@ -48,7 +48,11 @@ const qualityLevel = resolveQualityLevel();
 const headlessMode = queryParams.has('shot');
 /** Opt-in temporal supersampling; off by default because it needs a reset on camera motion. */
 const taaMode = queryParams.has('taa');
-const adaptiveMode = queryParams.has('adaptive') || (qualityLevel === 0 && !headlessMode && !queryParams.has('noadaptive'));
+const native60Mode = queryParams.has('native60');
+const renderMatch = /^(\d+)x(\d+)$/.exec(queryParams.get('render') || '');
+const forcedRenderWidth = renderMatch ? Math.max(320, Math.min(7680, parseInt(renderMatch[1], 10))) : 0;
+const forcedRenderHeight = renderMatch ? Math.max(200, Math.min(4320, parseInt(renderMatch[2], 10))) : 0;
+const adaptiveMode = !native60Mode && (queryParams.has('adaptive') || (qualityLevel === 0 && !headlessMode && !queryParams.has('noadaptive')));
 // Detail ladder: quality drops before resolution, so the render targets never
 // have to be recreated. `?detail=0.7` pins it for benchmarks.
 const detailParam = parseFloat(queryParams.get('detail') || '');
@@ -60,7 +64,7 @@ let perfDetail = detailAdaptive ? 1 : Math.max(0.5, Math.min(1, detailParam));
 // Derived feature budgets. Every GPU allocation reads these instead of
 // hard-coding its own thresholds.
 // WebGPU only guarantees 1×/4× MSAA for these HDR targets on all adapters.
-const AA = taaMode ? 4 : qualityLevel > 1 ? 1 : 4;   // MSAA sample count (TAA needs a multisampled depth resolve)
+const AA = taaMode ? 4 : (qualityLevel > 1 || native60Mode) ? 1 : 4;   // MSAA sample count (TAA needs a multisampled depth resolve)
 const OCT = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 6; // octaves for procedural detail
 const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
 const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.2 : 1.35;

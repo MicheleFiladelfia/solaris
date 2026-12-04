@@ -139,9 +139,10 @@ function updateDynamicDetail(dt) {
   detailFrames++;
   if (detailSeconds <= 1.5) return;
   const averageFrameSeconds = detailSeconds / max(detailFrames, 1);
-  if (averageFrameSeconds > 0.022 && perfDetail > 0.6 && detailCooldown <= 0) {
-    perfDetail = max(0.6, perfDetail - 0.1);
-    detailCooldown = 3.0;
+  const detailFloor = native60Mode ? 0.3 : 0.6;
+  if (averageFrameSeconds > 0.022 && perfDetail > detailFloor && detailCooldown <= 0) {
+    perfDetail = max(detailFloor, perfDetail - 0.1);
+    detailCooldown = 2.0;
   } else if (averageFrameSeconds < 0.012 && perfDetail < 1 && detailCooldown <= 0) {
     perfDetail = min(1, perfDetail + 0.05);
     detailCooldown = 8.0;

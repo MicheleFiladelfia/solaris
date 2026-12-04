@@ -433,6 +433,8 @@ Debug:
 ?histogram=1
 ?dof=1
 ?snap8k
+?native60
+?render=1600x900
 ?tone=aces|agx|pbr
 ?perf=1
 ?adaptive=1
@@ -496,7 +498,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 ### P1 — prossimo
 
 - Detail ladder adattiva e raffinamento della stabilità p95 (TAA corpi, belt e orbite lunari coperto).
-- Performance high: native 1600×900 p50 16,9 ms, p95 ~30 ms; con adaptive default (floor 36e4) il p50 scende a ~2,4 ms a 834×470. In Chrome non-headless l'adaptive a 792×806 misura GPU p95 **16,52 ms** (rAF p95 19,3 ms contro un floor di scena vuota 19,5 ms); il target GPU è quindi raggiunto, mentre il p95 rAF resta limitato dal compositor.
+- Performance high: native 1600×900 MSAA4 p50 16,9 ms, p95 ~30 ms; `?native60` (FXAA 1×, dettaglio pieno) misura GPU p95 **9,1 ms** a 1600×900 in Chrome non-headless; adaptive a 792×806 misura GPU p95 16,52 ms. Il p95 rAF resta limitato dal compositor (19,3 ms contro un floor di scena vuota 19,5 ms).
 - Calibrazione MC/doubling corretta e testata; sky bake e mip chain sono compute (storage rgba16float, un dispatch per livello); Hi-Z occlusion culling half-res per belt/Kuiper/ring.
 - C4: ACES/AgX/PBR Neutral selezionabili (`?tone=`, tasto J). C5: displacement geometrico radiale small-body in close-up; niente texture array/data pack per vincolo.
 

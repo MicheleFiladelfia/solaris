@@ -261,6 +261,7 @@ function encodeDepthResolve(encoder) {
 /** Build the half-resolution Hi-Z pyramid for the next frame's culling. */
 function encodeHiZ(encoder) {
   if (!depthResolveBindGroup || !hiZBindGroups.length || !hiZThisFrame || isDebugPassEnabled('nohiz')) return;
+  if (native60Mode && perfDetail < 0.5) return;
   for (let level = 0; level < hiZBindGroups.length; level++) {
     const width = Math.max(1, Math.ceil(renderWidth / (2 << level)));
     const height = Math.max(1, Math.ceil(renderHeight / (2 << level)));
@@ -389,7 +390,7 @@ function renderFrame() {
     return;
   }
 
-  if (!isDebugPassEnabled('nobloom')) encodeBloomChain(encoder);
+  if (!isDebugPassEnabled('nobloom') && !(native60Mode && perfDetail < 0.45)) encodeBloomChain(encoder);
   encodeComposite(encoder);
   gpuQueue.submit([encoder.finish()]);
   readGpuTimestamp(timestampSlot);

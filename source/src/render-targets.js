@@ -49,6 +49,7 @@ function deferredDestroy(textures) {
 
 /** Allocate a target and (re)build the pass descriptors that reference it. */
 function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
+  if (!forcedWidth && forcedRenderWidth) { forcedWidth = forcedRenderWidth; forcedHeight = forcedRenderHeight; }
   displayWidth = forcedWidth || max(2, round((canvas.clientWidth || innerWidth) * min(devicePixelRatio || 1, DPRMAX)));
   displayHeight = forcedHeight || max(2, round((canvas.clientHeight || innerHeight) * min(devicePixelRatio || 1, DPRMAX)));
 
