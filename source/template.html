@@ -213,7 +213,7 @@ body.g #touch{opacity:1;pointer-events:auto}
     <b>1 – 9, 0</b><div>Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 43 worlds</div>
     <b>[ ] · R · G</b><div>Previous / next world · recenter view · <b>Space</b> orbit cam · <b>G</b> follow target</div>
     <b>, . · P T</b><div>Reverse / speed up / pause / real-time Now</div>
-    <b>Z X C</b><div>Telescope FOV zoom in / out / reset 50°</div>
+    <b>Z X C · + -</b><div>Telescope FOV zoom in / out / reset 50° · exposure EV</div>
     <b>O L N I</b><div>Orbits · labels · minimap · scientific info</div>
     <b>F K V</b><div>Photo mode · PNG snapshot · 1:1 true scale</div>
     <b>H M Esc</b><div>Telemetry · sound · menu</div>
@@ -223,7 +223,7 @@ body.g #touch{opacity:1;pointer-events:auto}
 
 <div id="hud">
   <div class="t"><span id="dt">—</span><input id="dp" type="date" min="1800-01-01" max="2100-01-01" aria-label="Jump to date"><button id="bn" class="hb" type="button" title="Jump to real-time UTC (T)">Now</button><button id="bev" class="hb" type="button" title="Astronomical events" aria-haspopup="dialog" aria-expanded="false">Events</button></div>
-  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (.)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (, / .)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button> · <span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></div>
+  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (.)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (, / .)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button> · <span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="evt" class="meta" title="Exposure compensation">0 EV</span> · <span id="distt" class="meta">—</span></div>
 </div>
 <div id="pick" class="pop" role="region" aria-label="World picker">
   <input id="pks" type="search" aria-label="Search worlds and spacecraft" placeholder="Search 43 worlds &amp; probes…">

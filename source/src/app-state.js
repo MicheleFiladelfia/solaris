@@ -95,3 +95,4 @@ function setSpeed(index) {
 // ---------------------------------------------------------------------------
 let exposure = 1;
 let exposureTarget = 1;
+let exposureBias = 0; // photographic EV offset, adjustable in 0.5 EV steps

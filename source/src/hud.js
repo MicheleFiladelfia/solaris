@@ -200,6 +200,7 @@ function updateHud() {
   $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;
   $('scalet').textContent = trueScale ? T('scaleTrue') : T('scaleCompressed');
   $('scalet').title = trueScale ? T('scaleTrueTip') : T('scaleCompressedTip');
+  $('evt').textContent = `${exposureBias > 0 ? '+' : ''}${exposureBias.toFixed(1)} EV`;
 
   const cameraDistance = max(
     hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,

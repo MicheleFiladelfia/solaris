@@ -1378,7 +1378,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Dettaglio close-up:** budget ottave adattivo, micro-albedo e normal perturbation per corpi solidi, micro-turbolenza gas, niente superfici piatte a 2.000 km.
 - **Corpi:** Giove con contrasto/GRS più leggibile, Saturno con ring shadow floor, Urano con bande/polar hood, Nettuno con south belt + seconda dark oval, Encelado con albedo e tiger stripes più contrastati, Europa/Io/Titano con superfici migliorate.
 - **Cielo:** Via Lattea più luminosa/strutturata, stelle meno spente.
-- **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB.
+- **UI/accessibilità:** label più leggibili e tab-focus, touch group senza `aria-hidden`, eventi cronologici, placeholder dinamico, scala visibile, hint RMB, exposure compensation `+/-` con HUD EV.
 - **Venere:** clamp del continuum del cloud deck; il piccolo punto nero procedurale che compariva a distanza è stato rimosso, e il dettaglio close-up non usa più il layer di bump universale (che creava rughe poco credibili).
 - **Frame pacing:** AA 4× high / FXAA low, `?adaptive=1` opt-in con cooldown 5 s, budget fisso 1600×900 high; niente più pump di risoluzione e niente ricreazione dei target HDR nel percorso predefinito.
 - **Test:** 22 test verdi; nuova copertura per assi, rotazioni IAU, epoca orbite, tutte le pose; build/check verdi; screenshot di tutte le 43 pose.
@@ -1393,7 +1393,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Eclissi solari:** il modello lunare è migliorato (~1° di elongazione), ma la penombra/umbra è visibile solo con camera e geometria favorevoli; non è ancora eclipse-grade.
 - **Performance:** 60 fps nei casi normali; close-up 20–50 fps a 1600×900 high su questa macchina, con misura headless variabile. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. GPU timestamp disponibile con `?perf=1` (query WebGPU, HUD/`__info`), TAA non ancora implementato.
 - **Vincolo texture:** nessun file di texture, nessun fetch di immagini, nessun data pack; Earth/Luna/Marte/giganti/stelle restano integralmente procedurali.
-- **Grand Tour/photo EV/audio feedback:** non implementati in questa passata.
+- **Grand Tour/audio feedback:** non implementati in questa passata; Photo EV è implementato con `+/-` e HUD EV.
 - **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale (coerente con il vincolo zero texture).
 
 ### 14.3 Prossimi tagli consigliati
@@ -1401,7 +1401,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 1. TAA software e adaptive ladder più raffinata.
 2. VSOP87 completo + lune principali reali.
 3. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
-4. Grand Tour/photo EV e accessibilità completa.
+4. Grand Tour e accessibilità completa.
 5. Ring self-shadowing e multiple scattering fisico completo.
 
 Il commit corrente è `eef1a2a`; le modifiche successive vanno mantenute piccole e verificate con `npm test`, `npm run build`, `npm run check` e la matrice di screenshot.

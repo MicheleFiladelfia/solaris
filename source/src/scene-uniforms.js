@@ -36,7 +36,8 @@ function computeExposureTarget() {
   const phase = bodyPhaseAngle();
   // Dark-side eye adaptation: gently boost exposure when viewing the night side.
   if (phase > 115) value *= mix(1.0, 1.42, smoothstep(115, 168, phase));
-  return clamp(value, 0.08, 900);
+  value *= pow(2, exposureBias);
+  return clamp(value, 0.03, 1200);
 }
 
 /**

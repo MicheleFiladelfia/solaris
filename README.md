@@ -2,7 +2,7 @@
 
 ![WebGPU](https://img.shields.io/badge/WebGPU-Procedural-ffb765?style=flat-square&labelColor=08090c)
 ![Zero Assets](https://img.shields.io/badge/Assets-Zero_External_Files-6ee7ff?style=flat-square&labelColor=08090c)
-![Single File](https://img.shields.io/badge/Build-Single_HTML_(241_kB)-eae6df?style=flat-square&labelColor=08090c)
+![Single File](https://img.shields.io/badge/Build-Single_HTML_(242_kB)-eae6df?style=flat-square&labelColor=08090c)
 ![License: MIT](https://img.shields.io/badge/License-MIT-9b948a?style=flat-square&labelColor=08090c)
 
 An ultrarealistic, zero-asset procedural solar system rendered in WebGPU and shipped as a single self-contained HTML file ([index.html](index.html)).
@@ -82,6 +82,7 @@ Solaris requires **WebGPU**:
 | `Space` | Toggle smooth cinematic orbit of focused world |
 | `,` / `.` / `P` / `T` | Reverse / speed up / pause / jump to real-time Now |
 | `Z` / `X` / `C` (`Alt+Scroll`) | Telescopic FOV zoom in / out / reset 50° |
+| `+` / `-` | Exposure compensation in 0.5 EV steps |
 | `O` / `L` / `N` / `I` | Toggle orbits / labels / orrery minimap / scientific info |
 | `F` / `K` / `V` | Photo Mode (hide HUD) / save PNG snapshot / toggle 1:1 true scale |
 | `Share` button | Copy shareable deep link with current world & UTC date |

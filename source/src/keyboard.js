@@ -110,6 +110,16 @@ function handleCommandKey(event) {
     case 'KeyX': setFov(fovDegrees / 0.82); break;
     case 'KeyC': setFov(50); break;
     case 'KeyT': clock.simDays = currentSimulationDay(); break;
+    case 'Equal':
+    case 'NumpadAdd':
+      exposureBias = clamp(exposureBias + 0.5, -4, 4);
+      showToast(`${T('exposure')} +${exposureBias.toFixed(1)} EV`);
+      break;
+    case 'Minus':
+    case 'NumpadSubtract':
+      exposureBias = clamp(exposureBias - 0.5, -4, 4);
+      showToast(`${T('exposure')} ${exposureBias.toFixed(1)} EV`);
+      break;
     case 'KeyM': toggleMute(); break;
     case 'KeyG':
       followFocus = !followFocus;
