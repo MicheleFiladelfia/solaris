@@ -561,6 +561,7 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
   assert.match(html, /@media \(pointer:coarse\)/);
   assert.match(html, /min-height:44px/);
   assert.match(html, /id="hud" tabindex="-1"/);
+  assert.match(html, /id="ttour"[^>]*aria-keyshortcuts="Y"/);
 });
 
 test('EN and IT localization dictionaries have identical keys and speed tables', () => {

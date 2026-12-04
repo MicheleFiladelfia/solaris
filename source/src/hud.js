@@ -6,6 +6,13 @@
 let lastCardBodyIndex = -1;
 let lastCardLanguage = '';
 let lastA11yState = '';
+let srOverride = '';
+
+function announceSr(message) {
+  srOverride = message;
+  const region = $('sr');
+  if (region) region.textContent = message;
+}
 
 /** Set the pressed state + class of a toolbar toggle button. */
 function setToggleState(id, active) {
@@ -204,6 +211,10 @@ function updateHud() {
     const speedLabel = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
     const scaleLabel = trueScale ? T('scaleTrue') : T('scaleCompressed');
     $('sr').textContent = `${T('srWorld').replace('{name}', body.name)} ${T('srTime').replace('{speed}', speedLabel)} ${T('srScale').replace('{scale}', scaleLabel)}`;
+  }
+  if (srOverride) {
+    $('sr').textContent = srOverride;
+    srOverride = '';
   }
   $('fo').textContent = body.name;
   $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;

@@ -183,6 +183,7 @@ function bindHudButtons() {
   bindButton('tm', () => { minimapVisible = !minimapVisible; });
   bindButton('ti', toggleInfoCard);
   bindButton('tc', toggleCinematicOrbit);
+  bindButton('ttour', startTour);
   bindButton('tv', toggleTrueScale);
   bindButton('tf', togglePhotoMode);
   bindButton('tk', saveSnapshot);

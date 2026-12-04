@@ -164,7 +164,7 @@ window.__shot = async (name) => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 };
 
-window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA}`
+window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA} detail=${perfDetail.toFixed(2)}`
   + (timestampQuerySet ? ` gpu=${gpuFrameMs.toFixed(2)}ms` : '');
 
 /** Eclipse geometry probe: sub-lunar point, angular radii, visibility. */

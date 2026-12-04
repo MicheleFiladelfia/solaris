@@ -263,13 +263,13 @@ function updateFrameUniforms() {
   uniforms[26] = 1 / renderWidth;
   uniforms[27] = 1 / renderHeight;
   uniforms[28] = clock.simDays;
-  uniforms[29] = OCT;
+  uniforms[29] = max(3, round(OCT * perfDetail));
   // True angular radius of the Sun at the focused body's heliocentric
   // distance, used for umbra/penumbra and ring shadows. Keep it independent
   // from the enlarged display disc so eclipses remain physically resolvable.
   const trueSunDistanceKm = max(BODY[focus].rAU || 1, 0.01) * AU_KM;
   uniforms[30] = atan(SUN_RADIUS_TRUE * EARTH_RADIUS_KM / trueSunDistanceKm);
-  uniforms[31] = qualityLevel > 1 ? 4 : 6;
+  uniforms[31] = qualityLevel > 1 ? 4 : max(4, round(6 * perfDetail));
 
   computeSunScreenVisibility(sunDistance, tanX);
 

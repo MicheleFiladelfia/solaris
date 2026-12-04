@@ -16,6 +16,9 @@ let fpsSeconds = 0;
 let adaptiveSeconds = 0;
 let adaptiveFrames = 0;
 let adaptiveCooldown = 0;
+let detailSeconds = 0;
+let detailFrames = 0;
+let detailCooldown = 0;
 let orbitEpochDays = 0;
 
 /** Re-sample heliocentric paths when the clock has moved far from their epoch. */
@@ -127,6 +130,25 @@ function updateTelemetry(dt) {
     + (perfMode ? `\nGPU ${gpuFrameMs.toFixed(2)} ms` : '');
 }
 
+/** Hold 60 fps by trimming shader octaves/particles before touching resolution. */
+function updateDynamicDetail(dt) {
+  if (headlessMode || !detailAdaptive || dt <= 0 || document.hidden) return;
+  detailCooldown = max(0, detailCooldown - dt);
+  detailSeconds += dt;
+  detailFrames++;
+  if (detailSeconds <= 1.5) return;
+  const averageFrameSeconds = detailSeconds / max(detailFrames, 1);
+  if (averageFrameSeconds > 0.022 && perfDetail > 0.6 && detailCooldown <= 0) {
+    perfDetail = max(0.6, perfDetail - 0.1);
+    detailCooldown = 3.0;
+  } else if (averageFrameSeconds < 0.012 && perfDetail < 1 && detailCooldown <= 0) {
+    perfDetail = min(1, perfDetail + 0.05);
+    detailCooldown = 8.0;
+  }
+  detailSeconds = 0;
+  detailFrames = 0;
+}
+
 /** Hold 60 fps by nudging the render scale, with hysteresis to avoid churn. */
 function updateAdaptiveResolution(dt) {
   // Dynamic resolution is opt-in: destroying/recreating every HDR target was
@@ -182,6 +204,7 @@ function frame(now) {
   updatePeripheralUI();
   updateTelemetry(dt);
   updateAdaptiveResolution(dt);
+  updateDynamicDetail(dt);
 }
 
 // ---------------------------------------------------------------------------

@@ -69,7 +69,7 @@ function encodeBodiesAndRings(pass) {
     pass.setPipeline(ringParticlePipeline);
     for (const group of ringGroups) {
       pass.setBindGroup(0, group.bindGroup);
-      pass.draw(4, group.count, 0, 0);
+      pass.draw(4, max(0, round(group.count * perfDetail)), 0, 0);
     }
     pass.setBindGroup(0, sceneBindGroup);
   }
@@ -104,9 +104,9 @@ function encodeBeltsAndMarkers(pass) {
   if (!isDebugPassEnabled('nobelt')) {
     pass.setPipeline(beltPipeline);
     pass.setBindGroup(0, beltBindGroup);
-    pass.draw(4, BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT, 0, 0);
+    pass.draw(4, max(0, round((BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT) * perfDetail)), 0, 0);
     pass.setBindGroup(0, kuiperBindGroup);
-    pass.draw(4, KUIPER_INSTANCE_COUNT, 0, 0);
+    pass.draw(4, max(0, round(KUIPER_INSTANCE_COUNT * perfDetail)), 0, 0);
   }
 
   if (drawCounts.marker && !isDebugPassEnabled('nomarker')) {
@@ -134,9 +134,9 @@ function encodeVelocityPass(encoder) {
   if (beltVelocityPipeline && !isDebugPassEnabled('nobelt')) {
     pass.setPipeline(beltVelocityPipeline);
     pass.setBindGroup(0, beltBindGroup);
-    pass.draw(4, BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT, 0, 0);
+    pass.draw(4, max(0, round((BELT_INSTANCE_COUNT + TROJAN_INSTANCE_COUNT) * perfDetail)), 0, 0);
     pass.setBindGroup(0, kuiperBindGroup);
-    pass.draw(4, KUIPER_INSTANCE_COUNT, 0, 0);
+    pass.draw(4, max(0, round(KUIPER_INSTANCE_COUNT * perfDetail)), 0, 0);
   }
   if (orbitVelocityPipeline && visibleMoonOrbitCount) {
     pass.setPipeline(orbitVelocityPipeline);

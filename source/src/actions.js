@@ -11,6 +11,8 @@ function startTour() {
   if (!queue.length) return;
   tour = { queue, index: 0, wait: 0 };
   startTravel(queue[0]);
+  playUiTone(523, 0.03);
+  announceSr(T('srTourStart'));
   showToast(T('tourStart'), 2600);
 }
 
@@ -23,10 +25,14 @@ function updateTour(dt) {
   tour.index++;
   if (tour.index >= tour.queue.length) {
     tour = null;
+    playUiTone(392, 0.03);
+    announceSr(T('srTourEnd'));
     showToast(T('tourEnd'), 2600);
     return;
   }
   startTravel(tour.queue[tour.index]);
+  playUiTone(659, 0.024);
+  announceSr(T('srTourStop').replace('{name}', BODY[tour.queue[tour.index]].name));
 }
 
 /** Toggle compressed vs 1:1 heliocentric distances. */

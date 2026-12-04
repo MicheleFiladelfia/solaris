@@ -48,6 +48,11 @@ const qualityLevel = resolveQualityLevel();
 const headlessMode = queryParams.has('shot');
 /** Opt-in temporal supersampling; off by default because it needs a reset on camera motion. */
 const taaMode = queryParams.has('taa');
+// Detail ladder: quality drops before resolution, so the render targets never
+// have to be recreated. `?detail=0.7` pins it for benchmarks.
+const detailParam = parseFloat(queryParams.get('detail') || '');
+const detailAdaptive = !Number.isFinite(detailParam);
+let perfDetail = detailAdaptive ? 1 : Math.max(0.5, Math.min(1, detailParam));
 
 // Derived feature budgets. Every GPU allocation reads these instead of
 // hard-coding its own thresholds.

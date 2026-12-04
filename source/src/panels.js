@@ -23,6 +23,7 @@ function openPopover(id) {
   // and avoids reopening the menu in response.
   if (activePopover && document.pointerLockElement === canvas) document.exitPointerLock?.();
 
+  if (activePopover) playUiTone(540, 0.014);
   if (activePopover === 'pick') {
     buildPicker($('pks').value);
     setTimeout(() => { if (activePopover === 'pick') $('pks').focus(); }, 20);
@@ -59,6 +60,7 @@ function createPickerButton(body, index) {
   const parentName = body.parent > 0 ? BODY[body.parent].name : '';
   button.innerHTML = `<span>${body.name}</span><small>${parentName}</small>`;
   button.onclick = () => {
+    playUiTone(660, 0.024);
     openPopover(null);
     startTravel(index);
   };
@@ -114,6 +116,7 @@ function buildEvents() {
     button.className = 'pi';
     button.innerHTML = `<span>${lang === 'it' ? italianTitle : englishTitle}</span><small>${isoDate.slice(0, 10)}</small>`;
     button.onclick = () => {
+      playUiTone(720, 0.024);
       clock.simDays = timestampToSimulationDay(Date.parse(isoDate));
       updateWorld(clock.simDays);
       lastSimulatedDay = clock.simDays;
