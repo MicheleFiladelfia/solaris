@@ -173,33 +173,15 @@ function buildRingDoublingLut(tauSamples = 32, omegaSamples = 64) {
 
 
 /**
- * Two-stream R/T of one homogeneous slab segment. Used by the radial adding
- * LUT so a grazing path with large per-segment optical depth stays stable and
- * energy-conserving (the first-order thin-layer form breaks down there).
+ * Axisymmetric 3D Monte Carlo ring-on-ring LUT. For every radius and solar
+ * elevation, backward photons are traced from the mid-plane toward the Sun
+ * through a finite-thickness slab whose density follows the measured optical
+ * depth. Collisions use the single-scattering albedo and isotropic scattering;
+ * paths can migrate radially across gaps, so all lateral scattering orders are
+ * included. The stored transmittance is the fraction of photons that escape
+ * without absorption. No texture file is used.
  */
-function ringLayerRT(depth, omega) {
-  const d = max(depth, 0);
-  const w = clamp(omega, 0, 1);
-  if (d < 1e-9) return [0, 1];
-  const beta = sqrt(max(1 - w * w, 0));
-  if (beta < 1e-6) return [d / (1 + d), 1 / (1 + d)];
-  const rInf = w / (1 + beta);
-  const e2 = exp(-2 * beta * d);
-  const den = max(1 - rInf * rInf * e2, 1e-9);
-  return [
-    clamp((rInf * (1 - e2)) / den, 0, 1),
-    clamp(((1 - rInf * rInf) * exp(-beta * d)) / den, 0, 1),
-  ];
-}
-
-/**
- * Radial-vertical path LUT for ring-on-ring shadows. For each radius and solar
- * elevation the Sun ray is split into 32 vertical/radial steps across the slab,
- * the optical depth is integrated, and only the excess over the local column is
- * stored. The vertical reflectance itself comes from the doubling/adding LUT;
- * this table replaces the old seven-sample shader average with one lookup.
- */
-function buildRingShadowLut(radiusSamples = 512, muSamples = 64, pathSamples = 32) {
+function buildRingShadowLut(radiusSamples = 128, muSamples = 32, samples = 512) {
   const width = max(2, radiusSamples);
   const height = max(2, muSamples);
   const profile = buildSaturnRingLut(1024);
@@ -216,28 +198,63 @@ function buildRingShadowLut(radiusSamples = 512, muSamples = 64, pathSamples = 3
     return a + (b - a) * f;
   };
   const halfThickness = 0.00004;
+  const totalThickness = halfThickness * 2;
+  const albedo = 0.8;
   const data = new Float32Array(width * height * 4);
   for (let y = 0; y < height; y++) {
     const mu = max(y / (height - 1), 0.0005);
     const horizontal = sqrt(max(1 - mu * mu, 0));
-    const radialSpan = halfThickness * horizontal / mu;
     for (let x = 0; x < width; x++) {
       const radius = inner + (outer - inner) * (x / (width - 1));
-      const tauLocalSample = profileAt(radius) / (2 * pathSamples * mu);
-      let stackR = 0;
-      let stackT = 1;
-      for (let k = 0; k < pathSamples; k++) {
-        const pathRadius = radius + ((k + 0.5) / pathSamples) * radialSpan;
-        const tauSample = profileAt(pathRadius) / (2 * pathSamples * mu);
-        const [layerR, layerT] = ringLayerRT(max(tauSample - tauLocalSample, 0), 0.8);
-        const denominator = max(1 - stackR * layerR, 1e-9);
-        stackR = clamp(stackR + (stackT * stackT * layerR) / denominator, 0, 1);
-        stackT = clamp((stackT * layerT) / denominator, 0, 1);
+      const random = createRandom((x * 73856093) ^ (y * 19349663) ^ 0x9e3779b9);
+      let transmitted = 0;
+      for (let sample = 0; sample < samples; sample++) {
+        let px = radius;
+        let pz = 0;
+        let dx = horizontal;
+        let dy = 0;
+        let dz = mu;
+        let escaped = false;
+        for (let bounce = 0; bounce < 20; bounce++) {
+          const tau = profileAt(px);
+          if (tau <= 0) { escaped = true; break; }
+          const density = tau / totalThickness;
+          const distance = -Math.log(max(1 - random(), 1e-9)) / density;
+          const nextX = px + dx * distance;
+          const nextZ = pz + dz * distance;
+          if (nextX < inner || nextX > outer || nextZ < -halfThickness || nextZ > halfThickness) {
+            escaped = true; break;
+          }
+          px = nextX;
+          pz = nextZ;
+          if (random() > albedo) break;
+          // Isotropic scattering around the current direction.
+          const cosT = 2 * random() - 1;
+          const sinT = sqrt(max(1 - cosT * cosT, 0));
+          const phi = 2 * PI * random();
+          let ux, uy, uz;
+          if (abs(dz) < 0.999) {
+            const norm = sqrt(dx * dx + dy * dy) || 1;
+            ux = -dy / norm; uy = dx / norm; uz = 0;
+          } else {
+            ux = 1; uy = 0; uz = 0;
+          }
+          const vx = dy * uz - dz * uy;
+          const vy = dz * ux - dx * uz;
+          const vz = dx * uy - dy * ux;
+          const nx = dx * cosT + (ux * cos(phi) + vx * sin(phi)) * sinT;
+          const ny = dy * cosT + (uy * cos(phi) + vy * sin(phi)) * sinT;
+          const nz = dz * cosT + (uz * cos(phi) + vz * sin(phi)) * sinT;
+          const norm = sqrt(nx * nx + ny * ny + nz * nz) || 1;
+          dx = nx / norm; dy = ny / norm; dz = nz / norm;
+        }
+        if (escaped) transmitted++;
       }
+      const tOut = clamp(transmitted / samples, 0, 1);
       const offset = (y * width + x) * 4;
-      data[offset] = stackT;
-      data[offset + 1] = stackR;
-      data[offset + 2] = max(1 - stackT - stackR, 0);
+      data[offset] = tOut;
+      data[offset + 1] = 0;
+      data[offset + 2] = 1 - tOut;
       data[offset + 3] = 1;
     }
   }
