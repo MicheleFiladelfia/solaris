@@ -195,6 +195,7 @@ function initTaaBinding() {
       { binding: 1, visibility: VERTEX_FRAGMENT, sampler: {} },
       { binding: 2, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 3, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 4, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'depth', multisampled: true } },
     ],
   });
   taaPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [taaBindGroupLayout] });

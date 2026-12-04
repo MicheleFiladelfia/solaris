@@ -52,7 +52,7 @@ const taaMode = queryParams.has('taa');
 // Derived feature budgets. Every GPU allocation reads these instead of
 // hard-coding its own thresholds.
 // WebGPU only guarantees 1×/4× MSAA for these HDR targets on all adapters.
-const AA = qualityLevel > 1 ? 1 : 4;                 // MSAA sample count
+const AA = taaMode ? 4 : qualityLevel > 1 ? 1 : 4;   // MSAA sample count (TAA needs a multisampled depth resolve)
 const OCT = qualityLevel > 1 ? 3 : qualityLevel ? 4 : 6; // octaves for procedural detail
 const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
 const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.2 : 1.35;

@@ -1374,7 +1374,7 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Ombre:** caster estesi a Luna/Galileani/asteroidi (`MAX_SHADOW_CASTERS=8`); raggio solare **vero** per penombra/umbra (`U.misc.z`), non il Sole display; floor di luce diffusa su ombre anelli/pianeta.
 - **Eclissi:** visibilità del disco solare calcolata con l'overlap esatto di due cerchi (`sunVisibility`), quindi umbra/antumbra/penombra reali; la posa `eclipse26` centra l'asse Sole-Luna e `window.__eclipse()` espone geometria e visibilità per la verifica.
 - **Anelli:** LUT 1D dell'optical depth di Saturno generata a runtime (4096 campioni, nessun file texture) e usata dai raggi d'ombra; ring particle più piccoli/sottili (±0,12 km, max ~8 km), fase notturna corretta, self-shadow particellare dalla LUT, occlusione del globo e bordi antialias. Il modello di riflettanza usa lo scattering multiplo di Hapke (H-function), ring-shine del pianeta e una penombra solare esatta.
-- **TAA:** `?taa=1` abilita un resolve temporale con jitter Halton 16 campioni, reprojection della rotazione camera e clamp del vicinato; la storia viene invalidata su traslazione, cambio FOV, resize e avanzamento del tempo di simulazione.
+- **TAA:** `?taa=1` abilita un resolve temporale con jitter Halton 16 campioni, reprojection depth-aware della camera (rotazione e traslazione) e clamp del vicinato; la storia viene invalidata su cambio FOV, resize, avanzamento del tempo di simulazione e teleport. La profondità MSAA viene letta direttamente; TAA forza AA 4×.
 - **Profilazione:** timestamp query WebGPU opzionali (`?perf=1`), letti da `__info` e HUD; close-up Saturno 1600×900 high: p50 ~16,2 ms (≈62 fps), p95 ~36,6 ms su questa macchina.
 - **Spettacolo:** Grand Tour guidato (`Y`, 11 tappe, annullabile con input) e exposure compensation `+/-` con HUD EV.
 - **Scala:** badge HUD `CINEMATIC`/`1:1`, `?scale=true`, toggle V, orbite rigenerate, minimappa lineare in true scale, orrery true-scale con raggio 92 AU.
@@ -1395,14 +1395,14 @@ Questa sezione è deliberatamente onesta: distingue ciò che è stato portato in
 - **Anelli:** LUT 1D runtime, Hapke multiple scattering, ring-shine, self-shadow particellare e occlusione del globo sono implementati; resta un modello di doubling/adding completo per il ring-on-ring a equinozio e una calibrazione radiometrica fine delle regioni.
 - **Effemeridi:** gli otto pianeti maggiori usano VSOP87D troncato (coefficienti in `vsop87-data.js`, nessun file texture) e le orbite dei pianeti sono campionate VSOP all'epoca corrente; Luna, Galileiane, sette Saturniane e le lune di Urano/Nettuno/Caronte hanno elementi/teorie dedicate e test di riferimento JPL J2000. Plutone/nani/asteroidi/Halley e le sonde restano JPL/illustrativi; le lune irregolari non sono tracciate.
 - **Eclissi solari:** la geometria del disco solare è esatta (umbra/antumbra/penombra) e la posa 2026 centra l'asse; la teoria lunare resta troncata a 40/30/30 termini (~1 arcmin), quindi non è un predittore Besseliano eclipse-grade per qualunque data.
-- **Performance:** close-up Saturno 1600×900 high: p50 ~16,2 ms (≈62 fps), p95 ~36,6 ms; a 1080p il p50 scende sotto i 60 fps. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. TAA disponibile con `?taa=1` (jitter Halton, reprojection della sola rotazione; traslazione e tempo invalidano la storia). GPU timestamp disponibile con `?perf=1` (query WebGPU, HUD/`__info`).
+- **Performance:** close-up Saturno 1600×900 high: p50 ~16,2 ms (≈62 fps), p95 ~36,6 ms; a 1080p il p50 scende sotto i 60 fps. MSAA 4× sul preset high, FXAA sul low, risoluzione dinamica **opt-in** con `?adaptive=1` (downshift con cooldown) per evitare il lampo nero dovuto alla ricreazione dei target HDR. TAA disponibile con `?taa=1` (jitter Halton, reprojection depth-aware di rotazione e traslazione; il moto dei corpi invalida la storia tramite `simDays`). GPU timestamp disponibile con `?perf=1` (query WebGPU, HUD/`__info`).
 - **Vincolo texture:** nessun file di texture, nessun fetch di immagini, nessun data pack; Earth/Luna/Marte/giganti/stelle restano integralmente procedurali.
 - **Audio feedback:** tick UI procedurali implementati; l'ambience resta sintetizzata via WebAudio.
 - **Gaia/M31/M42/M45 reali:** non implementati; deep sky ancora procedurale (coerente con il vincolo zero texture).
 
 ### 14.3 Prossimi tagli consigliati
 
-1. Adaptive ladder più raffinata e riproiezione TAA anche in traslazione, con motion vector da profondità.
+1. Motion vector per il moto dei corpi (la TAA camera è depth-aware; il tempo di simulazione invalida la storia).
 2. Effemeridi reali di lune irregolari e sonde; Besselian eclipse predictor per la Luna.
 3. Earth procedurale: nubi multistrato, luci notturne a cluster, topografia guidata da coordinate reali.
 4. Accessibilità completa (screen reader tour, contrasto, tastiera) e audio feedback per picker/eventi.

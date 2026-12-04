@@ -79,6 +79,7 @@ const W_TAA = W_LIB + W_QUAD + /*wgsl*/`
 @group(0) @binding(1) var sSrc: sampler;
 @group(0) @binding(2) var tScene: texture_2d<f32>;
 @group(0) @binding(3) var tHistory: texture_2d<f32>;
+@group(0) @binding(4) var tDepth: texture_depth_multisampled_2d;
 // Local copy of the shared ray constructor: W_TAA deliberately does not pull
 // in W_BIND, whose scene buffers are not bound to this fullscreen pass.
 fn taaRay(uv: vec2f) -> vec3f {
@@ -96,22 +97,43 @@ fn taaRay(uv: vec2f) -> vec3f {
   let n3 = textureSampleLevel(tScene, sSrc, in.uv - vec2f(0.0, texel.y), 0.0).rgb;
   let lo = min(min(min(current, n0), min(n1, n2)), n3) * 0.92;
   let hi = max(max(max(current, n0), max(n1, n2)), n3) * 1.08;
-  // Camera-rotation reprojection: transform the current view ray into the
-  // previous camera basis. Translation resets the history (weight 0), so the
-  // missing depth-based parallax cannot smear a near body.
+  // Depth-aware reprojection: reconstruct the world point, then project it
+  // through the previous camera. This handles both rotation and translation;
+  // the sky has no meaningful depth, so it falls back to direction-only.
   var uvHistory = in.uv;
+  var edgeWeight = 0.0;
   if (U.prevUp.w > 0.5) {
     let rd = taaRay(in.uv);
-    let zf = dot(rd, U.prevFwd.xyz);
-    if (zf > 1e-5) {
-      let sx = dot(rd, U.prevRgt.xyz) / (zf * max(U.prevRgt.w, 1e-4));
-      let sy = dot(rd, U.prevUp.xyz) / (zf * max(U.prevFwd.w, 1e-4));
-      uvHistory = vec2f(sx * 0.5 + 0.5, 0.5 - sy * 0.5);
+    var zf = dot(rd, U.prevFwd.xyz);
+    var sx = 0.0;
+    var sy = 0.0;
+    let ip = vec2i(in.p.xy);
+    let d0 = textureLoad(tDepth, ip, 0);
+    let dx1 = textureLoad(tDepth, ip + vec2i(1, 0), 0);
+    let dx0 = textureLoad(tDepth, ip - vec2i(1, 0), 0);
+    let dy1 = textureLoad(tDepth, ip + vec2i(0, 1), 0);
+    let dy0 = textureLoad(tDepth, ip - vec2i(0, 1), 0);
+    let depthEdge = max(max(abs(d0 - dx1), abs(d0 - dx0)), max(abs(d0 - dy1), abs(d0 - dy0)));
+    edgeWeight = 1.0 - smoothstep(0.00004, 0.0006, depthEdge);
+    let depth = d0;
+    if (depth > 0.00001 && depth < 0.9999) {
+      let denom = max(depth * dot(rd, U.fwd.xyz), 1e-6);
+      let world = U.cam.xyz + rd * (U.upv.w / denom);
+      let rel = world - U.prevCam.xyz;
+      zf = dot(rel, U.prevFwd.xyz);
+      if (zf > 1e-4) {
+        sx = dot(rel, U.prevRgt.xyz) / (zf * max(U.prevRgt.w, 1e-4));
+        sy = dot(rel, U.prevUp.xyz) / (zf * max(U.prevFwd.w, 1e-4));
+      }
+    } else if (zf > 1e-5) {
+      sx = dot(rd, U.prevRgt.xyz) / (zf * max(U.prevRgt.w, 1e-4));
+      sy = dot(rd, U.prevUp.xyz) / (zf * max(U.prevFwd.w, 1e-4));
     }
+    uvHistory = vec2f(sx * 0.5 + 0.5, 0.5 - sy * 0.5);
   }
   let inside = all(uvHistory >= vec2f(0.0)) && all(uvHistory <= vec2f(1.0));
   let history = clamp(textureSampleLevel(tHistory, sSrc, clamp(uvHistory, vec2f(0.0), vec2f(1.0)), 0.0).rgb, lo, hi);
-  let w = select(0.0, clamp(U.taa.z, 0.0, 0.9), inside);
+  let w = select(0.0, clamp(U.taa.z, 0.0, 0.9) * edgeWeight, inside);
   return vec4f(mix(current, history, w), 1.0);
 }
 `;

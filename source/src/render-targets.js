@@ -53,7 +53,7 @@ function resizeRenderer(force) {
   msaaTexture = AA > 1
     ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
     : null;
-  depthTexture = createRenderTexture(renderWidth, renderHeight, DEPTH_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA });
+  depthTexture = createRenderTexture(renderWidth, renderHeight, DEPTH_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING, { samples: AA });
   sceneTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
   prefilterTexture = createRenderTexture(renderWidth >> 1, renderHeight >> 1, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
 
@@ -124,6 +124,7 @@ function buildTaaDescriptor() {
       { binding: 1, resource: blitSampler },
       { binding: 2, resource: sceneTexture.createView() },
       { binding: 3, resource: taaReadTexture.createView() },
+      { binding: 4, resource: depthTexture.createView() },
     ],
   });
 }

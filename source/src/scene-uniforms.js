@@ -131,6 +131,7 @@ const TAA_JITTER = Array.from({ length: TAA_SAMPLES }, (_, index) => {
 });
 let taaIndex = 0;
 let taaPrevCamera = null;
+let taaPrevCam = null;
 let taaPrevBasis = null;
 
 /** Keep the Halton jitter, history weight and reprojection basis in sync. */
@@ -138,25 +139,31 @@ function updateTaaUniforms(uniforms) {
   if (!taaMode) {
     for (let i = 44; i < 64; i++) uniforms[i] = 0;
     taaPrevBasis = null;
+    taaPrevCam = null;
     return;
   }
-  // Camera translation and simulation time invalidate the history: the TAA
-  // pass reprojects rotation by transforming the view ray into the previous
-  // camera basis, but it has no depth buffer for translational parallax.
-  const snapshot = [camera.x, camera.y, camera.z, fovDegrees, clock.simDays, renderWidth, renderHeight];
-  const moved = !taaPrevCamera || taaPrevCamera.some((value, index) => Math.abs(value - snapshot[index]) > 1e-6);
+  // Position changes are reprojected through the scene depth buffer; only FOV,
+  // simulation time and target resizes invalidate the history. A teleport
+  // (focus change / interplanetary travel) is too large for the history to be
+  // meaningful, so it resets instead of reprojecting across the whole scene.
+  const snapshot = [fovDegrees, clock.simDays, renderWidth, renderHeight, focus];
+  const teleported = taaPrevCam
+    && hypot(camera.x - taaPrevCam[0], camera.y - taaPrevCam[1], camera.z - taaPrevCam[2])
+      > max(BODY[focus].R * 50, 100);
+  const invalid = !taaPrevCamera || teleported
+    || taaPrevCamera.some((value, index) => Math.abs(value - snapshot[index]) > 1e-6);
   taaPrevCamera = snapshot;
-  if (moved) taaIndex = 0;
+  if (invalid) taaIndex = 0;
   const jitter = TAA_JITTER[taaIndex % TAA_SAMPLES];
   taaIndex++;
   uniforms[44] = jitter[0] * 2 / max(renderWidth, 1);
   uniforms[45] = jitter[1] * 2 / max(renderHeight, 1);
-  uniforms[46] = moved ? 0 : 0.82;
-  uniforms[47] = moved ? 1 : 0;
+  uniforms[46] = invalid ? 0 : 0.82;
+  uniforms[47] = invalid ? 1 : 0;
 
   const aspect = renderWidth / max(renderHeight, 1);
   const currentTanX = tanHalfFov * aspect;
-  if (taaPrevBasis) {
+  if (taaPrevBasis && taaPrevCam) {
     uniforms[48] = taaPrevBasis[0];
     uniforms[49] = taaPrevBasis[1];
     uniforms[50] = taaPrevBasis[2];
@@ -168,17 +175,21 @@ function updateTaaUniforms(uniforms) {
     uniforms[56] = taaPrevBasis[8];
     uniforms[57] = taaPrevBasis[9];
     uniforms[58] = taaPrevBasis[10];
-    uniforms[59] = moved ? 0 : 1;
+    uniforms[59] = invalid ? 0 : 1;
+    uniforms[60] = taaPrevCam[0];
+    uniforms[61] = taaPrevCam[1];
+    uniforms[62] = taaPrevCam[2];
+    uniforms[63] = 0;
   } else {
-    for (let i = 48; i < 60; i++) uniforms[i] = 0;
+    for (let i = 48; i < 64; i++) uniforms[i] = 0;
     uniforms[59] = 0;
   }
-  for (let i = 60; i < 64; i++) uniforms[i] = 0;
   taaPrevBasis = [
     camera.forwardX, camera.forwardY, camera.forwardZ, tanHalfFov,
     camera.rightX, camera.rightY, camera.rightZ, currentTanX,
     camera.upX, camera.upY, camera.upZ,
   ];
+  taaPrevCam = [camera.x, camera.y, camera.z];
 }
 
 /** Prepare the scene, write the uniform block, and upload every instance array. */
