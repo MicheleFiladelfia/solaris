@@ -295,7 +295,8 @@ function updateTaaUniforms(uniforms) {
  * camera looks down on the system from outside, never from inside the plane.
  */
 function mapInkStrength() {
-  if (!orbits || photoMode) return 0;
+  // The belts are worlds, not navigation lines: they stay when orbits are off.
+  if (photoMode) return 0;
   const distance = hypot(camera.x, camera.y, camera.z) || 1;
   const reference = compressHeliocentricRadius(2.7);
   // from very far the same grains crowd into a few pixels: thin the ink then
@@ -347,7 +348,9 @@ function updateFrameUniforms() {
   uniforms[26] = 1 / renderWidth;
   uniforms[27] = 1 / renderHeight;
   uniforms[28] = clock.simDays;
-  uniforms[29] = max(3, round(OCT * perfDetail));
+  // The octave budget stays fixed: the detail ladder widens the pixel
+  // footprint instead (U.tone.z), which fades octaves out continuously.
+  uniforms[29] = OCT;
   // True angular radius of the Sun at the focused body's heliocentric
   // distance, used for umbra/penumbra and ring shadows. Keep it independent
   // from the enlarged display disc so eclipses remain physically resolvable.

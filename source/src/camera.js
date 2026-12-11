@@ -140,6 +140,7 @@ function diveIntoRings() {
   stopTour();
   cinematicOrbitTime = 0;
   followFocus = true;
+  freeView = false;
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
   lookAt(...at(1.75, 0, 0.0005), ...at(1.751, 0.006, -0.0002));
   // roll the view so that the rings are the floor, whichever face is sunlit
@@ -300,6 +301,52 @@ function nearestSurface() {
   return { distance: max(nearest, 0), radius };
 }
 
+/** Set yaw/pitch/roll from a forward and an up vector (any orientation). */
+function setCameraFromBasis(f, u) {
+  camera.yaw = atan2(f[1], f[0]);
+  camera.pitch = Math.asin(clamp(f[2], -0.9999999, 0.9999999));
+  const cp = cos(camera.pitch), sp = sin(camera.pitch), cy = cos(camera.yaw), sy = sin(camera.yaw);
+  camera.roll = atan2(-(u[0] * sy - u[1] * cy), u[0] * -sp * cy + u[1] * -sp * sy + u[2] * cp);
+  camera.upside = 1;
+  updateCameraBasis();
+}
+
+/** Rotate the camera about its own up (yaw), right (pitch) and forward (roll) axes. */
+function rotateCameraFree(yaw, pitch, roll) {
+  updateCameraBasis();
+  let f = [camera.forwardX, camera.forwardY, camera.forwardZ];
+  let u = [camera.upX, camera.upY, camera.upZ];
+  const r = [camera.rightX, camera.rightY, camera.rightZ];
+  const turn = (v, axis, angle) => {
+    const c = cos(angle), s = sin(angle), k = (axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2]) * (1 - c);
+    return [
+      v[0] * c + (axis[1] * v[2] - axis[2] * v[1]) * s + axis[0] * k,
+      v[1] * c + (axis[2] * v[0] - axis[0] * v[2]) * s + axis[1] * k,
+      v[2] * c + (axis[0] * v[1] - axis[1] * v[0]) * s + axis[2] * k,
+    ];
+  };
+  f = turn(f, u, yaw);
+  f = turn(f, r, pitch); u = turn(u, r, pitch);
+  u = turn(u, f, roll);
+  // keep the basis orthonormal
+  const fl = hypot(f[0], f[1], f[2]);
+  f = [f[0] / fl, f[1] / fl, f[2] / fl];
+  const d = u[0] * f[0] + u[1] * f[1] + u[2] * f[2];
+  u = [u[0] - f[0] * d, u[1] - f[1] * d, u[2] - f[2] * d];
+  const ul = hypot(u[0], u[1], u[2]);
+  setCameraFromBasis(f, [u[0] / ul, u[1] / ul, u[2] / ul]);
+}
+
+/** G: toggle six-degree-of-freedom free view (no world as reference). */
+function toggleFreeView(on = !freeView) {
+  freeView = on;
+  followFocus = !on;
+  cinematicOrbitTime = 0;
+  if (on) travel = null;
+  showToast(on ? T('freeOn') : T('freeOff'), 3200);
+  updateHud();
+}
+
 /** Free flight: integrate look smoothing, then thrust with surface-aware speed. */
 function updateFreeFlightCamera(dt) {
   // Telescope FOV zooms make the same mouse motion more precise.
@@ -322,28 +369,42 @@ function updateFreeFlightCamera(dt) {
   look.smoothedX -= yawDelta;
   look.smoothedY -= pitchDelta;
 
-  camera.yaw -= yawDelta * (camera.upside || 1);
-  camera.pitch = clamp(camera.pitch - pitchDelta * (camera.upside || 1), -1.53, 1.53);
+  if (freeView) {
+    // Six degrees of freedom: the mouse turns about the camera's own axes and
+    // Q/E roll it, so there is no "up" and no world to stay level with.
+    const roll = (movement.down - movement.up) * 1.6 * dt;
+    rotateCameraFree(-yawDelta, -pitchDelta, roll);
+  } else {
+    camera.yaw -= yawDelta * (camera.upside || 1);
+    camera.pitch = clamp(camera.pitch - pitchDelta * (camera.upside || 1), -1.53, 1.53);
+    // leaving free view: level the horizon again, gently
+    if (camera.roll && !tour) {
+      camera.roll *= exp(-dt * 3);
+      if (abs(camera.roll) < 1e-4) camera.roll = 0;
+    }
+  }
 
   // Holding a thrust key ramps the speed up by up to 3x over ~2.5 s, so long
   // cruises do not need the boost key while short taps stay precise.
   const thrusting = movement.forward || movement.backward || movement.left
-    || movement.right || movement.up || movement.down;
+    || movement.right || movement.rise || movement.sink || (!freeView && (movement.up || movement.down));
   camera.thrustHold = thrusting ? min((camera.thrustHold || 0) + dt, 4) : 0;
   const holdRamp = 1 + 2 * smoothstep(0.6, 3.0, camera.thrustHold);
-  const speedBase = flightSpeed(nearestSurface(), movement.warp, flightSpeedCap(trueScale)) * holdRamp;
-  const cp = cos(camera.pitch);
-  const sp = sin(camera.pitch);
-  const sy = sin(camera.yaw);
-  const cy = cos(camera.yaw);
+  const speedBase = min(
+    flightSpeed(nearestSurface(), movement.warp, flightSpeedCap(trueScale)) * holdRamp,
+    flightSpeedLimit(trueScale),
+  );
+  updateCameraBasis();
 
   const forward = movement.forward - movement.backward;
   const strafe = movement.right - movement.left;
-  const vertical = (movement.up - movement.down) * (camera.upside || 1);
+  // in free view Q/E roll; Space/Shift still move along the camera's up
+  const vertical = freeView ? movement.rise - movement.sink
+    : clamp(movement.rise + movement.up - movement.sink - movement.down, -1, 1);
 
-  const thrustX = (cp * cy * forward + sy * strafe - sp * cy * vertical) * speedBase;
-  const thrustY = (cp * sy * forward - cy * strafe - sp * sy * vertical) * speedBase;
-  const thrustZ = (sp * forward + cp * vertical) * speedBase;
+  const thrustX = (camera.forwardX * forward + camera.rightX * strafe + camera.upX * vertical) * speedBase;
+  const thrustY = (camera.forwardY * forward + camera.rightY * strafe + camera.upY * vertical) * speedBase;
+  const thrustZ = (camera.forwardZ * forward + camera.rightZ * strafe + camera.upZ * vertical) * speedBase;
 
   const thrustSmoothing = 1 - exp(-dt * 5);
   camera.velocityX += (thrustX - camera.velocityX) * thrustSmoothing;

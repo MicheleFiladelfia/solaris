@@ -6,7 +6,7 @@
 /** Clear all digital movement keys. */
 function releaseMovementKeys() {
   movement.forward = movement.backward = movement.left = movement.right = 0;
-  movement.up = movement.down = movement.warp = 0;
+  movement.up = movement.down = movement.rise = movement.sink = movement.warp = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -82,10 +82,12 @@ function applyMovementKey(code, value) {
     case 'KeyS': movement.backward = value; break;
     case 'KeyA': movement.left = value; break;
     case 'KeyD': movement.right = value; break;
-    case 'Space':
+    // Space/Shift always move up/down; E/Q do too, except in free view
+    // where they roll the camera.
+    case 'Space': movement.rise = value; break;
     case 'KeyE': movement.up = value; break;
     case 'ShiftLeft':
-    case 'ShiftRight':
+    case 'ShiftRight': movement.sink = value; break;
     case 'KeyQ': movement.down = value; break;
     case 'ControlLeft':
     case 'ControlRight':
@@ -139,8 +141,7 @@ function handleCommandKey(event) {
       break;
     case 'KeyM': toggleMute(); break;
     case 'KeyG':
-      followFocus = !followFocus;
-      showToast(followFocus ? T('followOn') : T('followOff'));
+      toggleFreeView();
       break;
     case 'KeyB':
       diveIntoRings();
@@ -207,6 +208,7 @@ function bindHudButtons() {
   bindButton('tm', () => { minimapVisible = !minimapVisible; });
   bindButton('ti', toggleInfoCard);
   bindButton('tc', toggleCinematicOrbit);
+  bindButton('tg', () => toggleFreeView());
   bindButton('tv', toggleTrueScale);
   bindButton('tf', togglePhotoMode);
   bindButton('tk', saveSnapshot);

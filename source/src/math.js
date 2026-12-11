@@ -81,7 +81,13 @@ function flightSpeed(surface, warp, maxSpeed = 1200) {
  * than in the cinematic layout (Neptune is 700 000 Earth radii out, not
  * 10 000), so a fixed cap turned a trip to the outer system into an hour.
  */
-const flightSpeedCap = (isTrueScale) => (isTrueScale ? 4e6 : 2500);
+const flightSpeedCap = (isTrueScale) => (isTrueScale ? 6e4 : 400);
+/**
+ * Hard ceiling on the camera speed, boost and hold ramp included (world units
+ * per second): Earth to Neptune takes about six seconds in the cinematic
+ * layout, three at 1:1 — fast, but always a journey one can follow.
+ */
+const flightSpeedLimit = (isTrueScale) => (isTrueScale ? 2.4e5 : 1600);
 
 /**
  * Height of a point above the ring plane of a body, or Infinity when it is not

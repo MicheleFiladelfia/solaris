@@ -41,6 +41,20 @@ function orbitPoint(context, trueAnomaly) {
   ];
 }
 
+const orbitRawScratch = new Float64Array(ORBIT_N * 3);
+
+/**
+ * Make a sampled loop close: points[last] - points[0] is the gap; each sample
+ * s is shifted by -gap * (s/last - 0.5), so the middle sample stays exact and
+ * the two ends land on the same point.
+ */
+function closeSampledLoop(points, last, stride) {
+  for (let k = 0; k < 3; k++) {
+    const gap = points[last * stride + k] - points[k];
+    for (let i = 0; i <= last; i++) points[i * stride + k] -= gap * (i / last - 0.5);
+  }
+}
+
 /**
  * Sample every heliocentric orbit into a packed Float32Array of vec4f
  * (x, y, z, 1). ORBIT_N points per body; the last point closes the loop.
@@ -58,32 +72,31 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
     const usesVsop = !fast && !!VSOP87_DATA[planet.id];
     const periodDays = 365.25 * pow(planet.el[0], 1.5);
     const samplePoint = new Float64Array(3);
+    const raw = orbitRawScratch;
 
     for (let sample = 0; sample < ORBIT_N; sample++) {
-      const offset = base + sample * 4;
-
-      // The final sample repeats the first one: an explicit closing segment.
-      if (sample === ORBIT_SEG) {
-        packed[offset] = packed[base];
-        packed[offset + 1] = packed[base + 1];
-        packed[offset + 2] = packed[base + 2];
-        packed[offset + 3] = 1;
-        continue;
-      }
-
-      let x, y, z;
       if (usesVsop) {
-        // The VSOP path is sampled over one orbital period around the current
-        // epoch, so the line follows the real secular motion rather than a
-        // fixed J2000 ellipse.
-        vsop87Position(planet.id, epochDays + (sample / ORBIT_SEG) * periodDays, samplePoint);
-        x = samplePoint[0]; y = samplePoint[1]; z = samplePoint[2];
+        // The VSOP path is sampled over one orbital period centred on the
+        // current epoch, so the line follows the real secular motion and the
+        // planet sits exactly on it (in the middle of the window).
+        vsop87Position(planet.id, epochDays + (sample / ORBIT_SEG - 0.5) * periodDays, samplePoint);
+        raw[sample * 3] = samplePoint[0]; raw[sample * 3 + 1] = samplePoint[1]; raw[sample * 3 + 2] = samplePoint[2];
       } else {
-        [x, y, z] = orbitPoint(context, sample / ORBIT_SEG * TAU);
+        const [x, y, z] = orbitPoint(context, (sample === ORBIT_SEG ? 0 : sample / ORBIT_SEG) * TAU);
+        raw[sample * 3] = x; raw[sample * 3 + 1] = y; raw[sample * 3 + 2] = z;
       }
+    }
+    // A real orbit never closes exactly (perturbations, and the Kepler period
+    // is not the true one): spread the mismatch along the path, zero at the
+    // planet and half at each end, so the ends meet on the far side instead
+    // of drawing a doubled line next to the planet.
+    closeSampledLoop(raw, ORBIT_SEG, 3);
+
+    for (let sample = 0; sample < ORBIT_N; sample++) {
+      const x = raw[sample * 3], y = raw[sample * 3 + 1], z = raw[sample * 3 + 2];
       const length = hypot(x, y, z) || 1;
       const displayScale = compressHeliocentricRadius(length) / length;
-
+      const offset = base + sample * 4;
       packed[offset] = x * displayScale;
       packed[offset + 1] = y * displayScale;
       packed[offset + 2] = z * displayScale;
@@ -140,7 +153,7 @@ function buildMoonOrbitPaths(parentIndex, out) {
       // The Moon's path follows the ELP2000 model over one sidereal month;
       // the other moons keep their osculating ellipse.
       if (body.id === 'moon') {
-        const lunar = lunarGeocentricPosition(simDaysNow + (sample / MOON_SEG) * 27.321661);
+        const lunar = lunarGeocentricPosition(simDaysNow + (sample / MOON_SEG - 0.5) * 27.321661);
         const offset = (moonCount * MOON_N + sample) * 4;
         out[offset] = parent.pos[0] + lunar.x * KM_TO_EARTH_RADII;
         out[offset + 1] = parent.pos[1] + lunar.y * KM_TO_EARTH_RADII;
@@ -161,6 +174,11 @@ function buildMoonOrbitPaths(parentIndex, out) {
       out[offset + 3] = 1;
     }
 
+    if (body.id === 'moon') {
+      // like the planets: centred on today and closed on the far side
+      const start = moonCount * MOON_N * 4;
+      closeSampledLoop(out.subarray(start, start + MOON_N * 4), MOON_SEG, 4);
+    }
     moonCount++;
   }
 

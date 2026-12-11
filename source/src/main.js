@@ -146,19 +146,22 @@ function updateTelemetry(dt) {
 /** Hold 60 fps by trimming shader octaves/particles before touching resolution. */
 function updateDynamicDetail(dt) {
   if (headlessMode || !detailAdaptive || dt <= 0 || document.hidden) return;
+  perfDetail += clamp(perfDetailTarget - perfDetail, -0.12 * dt, 0.12 * dt);
   detailCooldown = max(0, detailCooldown - dt);
   detailSeconds += dt;
   detailFrames++;
   if (detailSeconds <= 1.5) return;
   // During the tour quality only changes in the dark middle of a flight.
   if (!tourAdaptWindow()) return;
-  const averageFrameSeconds = detailSeconds / max(detailFrames, 1);
+  // Prefer the GPU's own frame time: requestAnimationFrame also measures the
+  // compositor, background throttling and CPU hitches the ladder cannot fix.
+  const averageFrameSeconds = gpuFrameMs > 0 ? gpuFrameMs / 1000 : detailSeconds / max(detailFrames, 1);
   const detailFloor = native60Mode ? 0.3 : 0.6;
-  if (averageFrameSeconds > 0.022 && perfDetail > detailFloor && detailCooldown <= 0) {
-    perfDetail = max(detailFloor, perfDetail - 0.1);
+  if (averageFrameSeconds > 0.022 && perfDetailTarget > detailFloor && detailCooldown <= 0) {
+    perfDetailTarget = max(detailFloor, perfDetailTarget - 0.1);
     detailCooldown = 2.0;
-  } else if (averageFrameSeconds < 0.012 && perfDetail < 1 && detailCooldown <= 0) {
-    perfDetail = min(1, perfDetail + 0.05);
+  } else if (averageFrameSeconds < 0.012 && perfDetailTarget < 1 && detailCooldown <= 0) {
+    perfDetailTarget = min(1, perfDetailTarget + 0.05);
     detailCooldown = 8.0;
   }
   detailSeconds = 0;
@@ -191,11 +194,17 @@ function updateAdaptiveResolution(dt) {
 
   // The controller watches p95, not just the mean: a 60 Hz target needs the
   // slow tail under 16.6 ms, not only a fast median.
-  if ((p95 > 0.017 || averageFrameSeconds > 0.020) && pixelBudget > PIXMIN && adaptiveCooldown <= 0) {
-    pixelBudget = max(PIXMIN, pixelBudget * 0.85);
+  // A change of resolution is a visible step in sharpness: make it while the
+  // view is moving (a fly-to, free flight, a tour flight), where it cannot be
+  // seen, unless the frame rate is really suffering.
+  const moving = !!travel || !!tour || !!cinematicOrbitTime || (camera.thrustHold || 0) > 0
+    || abs(look.smoothedX) + abs(look.smoothedY) + abs(look.accumulatorX) + abs(look.accumulatorY) > 1e-4;
+  const severe = p95 > 0.026;
+  if ((p95 > 0.017 || averageFrameSeconds > 0.020) && (moving || severe) && pixelBudget > PIXMIN && adaptiveCooldown <= 0) {
+    pixelBudget = max(PIXMIN, pixelBudget * (severe ? 0.85 : 0.92));
     adaptiveCooldown = 2.0;
     resizeRenderer(true);
-  } else if (p95 > 0 && p95 < 0.012 && averageFrameSeconds < 0.012 && pixelBudget < maximumPixels && adaptiveCooldown <= 0) {
+  } else if (moving && p95 > 0 && p95 < 0.012 && averageFrameSeconds < 0.012 && pixelBudget < maximumPixels && adaptiveCooldown <= 0) {
     pixelBudget = min(maximumPixels, pixelBudget * 1.04);
     adaptiveCooldown = 12.0;
     resizeRenderer(true);

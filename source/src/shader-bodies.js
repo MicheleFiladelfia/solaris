@@ -1600,7 +1600,9 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
   let texP = select(nObj, shapeDir, irregular);
   var n = b2w(b, nObj);
   let hitW = b.c.xyz + b2w(b, pobj);
-  let fp = max(t * 2.0 * U.fwd.w / U.scr.y / b.e.x, 1e-7);
+  // a lower detail budget reads as a wider pixel footprint: octaves fade out
+  // smoothly instead of being dropped from the count
+  let fp = max(t * 2.0 * U.fwd.w / U.scr.y / b.e.x, 1e-7) * exp2(2.5 * (1.0 - clamp(U.tone.z, 0.3, 1.0)));
   // Close-up detail budget: when one pixel covers only a tiny fraction of the
   // body, spend the extra octaves that are invisible from orbit. This is what
   // prevents a 25,000 km Jupiter view from collapsing into a smooth gradient.

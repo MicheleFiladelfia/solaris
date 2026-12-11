@@ -168,6 +168,7 @@ function applyLanguage() {
   $('tm').textContent = T('map');
   $('ti').textContent = T('info');
   $('tc').textContent = T('orbit');
+  $('tg').textContent = T('freeView');
   $('tv').textContent = T('scale1');
   $('tf').textContent = T('photo');
   $('tk').textContent = T('snap');
@@ -237,6 +238,7 @@ function updateHud() {
   setToggleState('tm', minimapVisible);
   setToggleState('ti', infoVisible);
   setToggleState('tc', !!cinematicOrbitTime);
+  setToggleState('tg', freeView);
   setToggleState('tv', trueScale);
   setToggleState('tf', photoMode);
   setToggleState('ts', !muted);

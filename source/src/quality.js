@@ -61,6 +61,9 @@ const dofMode = queryParams.has('dof');
 const histogramMode = queryParams.has('histogram');
 const ssaoMode = queryParams.has('ssao');
 let perfDetail = detailAdaptive ? 1 : Math.max(0.5, Math.min(1, detailParam));
+// The controller sets the target; perfDetail eases toward it so a change of
+// budget fades in over a couple of seconds instead of popping.
+let perfDetailTarget = perfDetail;
 
 // Derived feature budgets. Every GPU allocation reads these instead of
 // hard-coding its own thresholds.

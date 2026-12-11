@@ -18,7 +18,7 @@ const camera = {
 const clock = { simDays: 0, animSeconds: 0, hudSeconds: 0 };
 
 /** Digital movement inputs, shared by keyboard and touch pad. */
-const movement = { forward: 0, backward: 0, left: 0, right: 0, up: 0, down: 0, warp: 0 };
+const movement = { forward: 0, backward: 0, left: 0, right: 0, up: 0, down: 0, rise: 0, sink: 0, warp: 0 };
 
 /** Raw and smoothed look deltas (pointer movement is integrated across frames). */
 const look = { pendingX: 0, pendingY: 0, accumulatorX: 0, accumulatorY: 0, smoothedX: 0, smoothedY: 0 };
@@ -30,6 +30,7 @@ let focus = 6;              // index into BODY
 let travel = null;          // active camera fly-to, or null
 let cinematicOrbitTime = 0; // 0 = off; otherwise phase of the orbit camera
 let followFocus = true;     // translate the camera with the focused body
+let freeView = false;       // G: six-degree-of-freedom flight, no world as reference
 let orbitDrag = null;       // active right-drag orbit gesture
 let tour = null;            // active guided Grand Tour, or null
 let menuOpen = true;
