@@ -268,3 +268,11 @@ Pose di riferimento: `neptunenight`, `belt`, `beltfield`, `orrery`, `venus`, `ea
 - Superfici cotte (`surface-bake.js`): il mondo statico a fuoco viene valutato una volta in una cubemap con mip (1024/512/256 per preset), la stessa `surf()` in compute; il pass dei corpi la usa quando un pixel copre più di un texel. Luna a media distanza: 10,2 → 4,2 ms GPU (headless). Non tutte le superfici all'avvio: ~30 mondi costerebbero centinaia di MB.
 - Uniform `Uni` ora 76 float (`bake`); binding di scena 13-15.
 - Test: 53/53; 23 pose headless senza errori WGSL; tour, link condivisi e velocità 1 anno/s verificati nel browser.
+
+## Revisione del 2026-12-11 (tour come viaggio continuo)
+
+- Il tour è un unico viaggio di 207 s dal Sole a Plutone e ritorno sull'intero sistema: per ogni pianeta arrivo sul lato migliore, due o tre movimenti ravvicinati e uno zoom-out con le lune etichettate; Terra con giorno, notte e Luna in orbita; Earthrise dal suolo lunare (FOV 11°, come Apollo 8); Saturno sopra gli anelli, radente l'anello A ed eclisse.
+- Data fissa (14/04/2031) e orologio precalcolato: le attese per mostrare Africa, Valles Marineris, la Grande Macchia Rossa, il cuore di Plutone e la fase lunare sono nascoste dentro i voli.
+- Movimento: voli su Bezier cubiche con partenza/arrivo esponenziali, svolte con quaternioni (yaw/pitch/roll in angoli, direzione fissata all'inizio della svolta), anticipo di 1,2 s, filtro della posa a 7 campioni; nessuno scatto nella traccia completa a 120 Hz.
+- Lag: niente precalcolo durante la riproduzione, budget del bake ridotto a 256k texel/frame, dettaglio e risoluzione adattivi solo a metà volo, esposizione interpolata. Nel browser 60 fps stabili (max 17,8 ms su 75 s).
+- FOV compensato per finestre strette o verticali.

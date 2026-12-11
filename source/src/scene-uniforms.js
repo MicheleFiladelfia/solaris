@@ -134,7 +134,8 @@ function updateOrbitInk() {
   if (!orbits) return;
   const focused = BODY[focus];
   const angular = atan2(focused.R, max(bodyDistances[focus], focused.R));
-  const fade = 1 - smoothstep(0.06, 0.20, angular);
+  // the tour keeps the map ink quieter: it frames the journey, not the picture
+  const fade = (1 - smoothstep(0.06, 0.20, angular)) * (tour ? 0.6 : 1);
   orbitDimValues[0] = 0.20 * fade;
   orbitDimValues[1] = 0.65;
   // The highlighted path runs through the focused world itself, so it bows out

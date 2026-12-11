@@ -14,7 +14,7 @@ const BAKE_LEVELS = Math.log2(BAKE_SIZE) + 1;
 const BAKE_TEXEL_FOOTPRINT = 2 / BAKE_SIZE;
 // Texels evaluated per frame: the bake is spread over a few frames so that a
 // change of focus never stalls the view.
-const BAKE_TEXELS_PER_FRAME = 1 << 20;
+const BAKE_TEXELS_PER_FRAME = 1 << 18;
 const BAKE_PARAM_STRIDE = 256;
 // Mercury, Moon, Pluto, the icy and rocky moons, dwarfs and asteroids. Titan's
 // surface is static too (its haze is drawn by the atmosphere pass).

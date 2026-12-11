@@ -64,7 +64,7 @@ Solaris requires **WebGPU**:
 - **Body & moon scale**: Planet radii use triaxial `[equatorial, equatorial, polar]` axes (equatorial for the gas giants), and moon orbital radii are to true relative scale. The Sun is drawn at `0.5×` its true relative radius in cinematic mode so inner orbits remain separable.
 - **Cinematic scale**: Heliocentric distances follow `1300 × r_AU^0.6`, compressing outer-system distances to keep the solar system navigable while preserving heliocentric directions, orbital inclinations, axial tilts and planetary phases. This is a navigation mode, not a 1:1 physical view; the HUD says `CINEMATIC`.
 - **True scale**: `V` (or `?scale=true`) switches to real heliocentric distances with a `1:1` HUD badge and a true-size Sun. Use the target picker, `Z/X` telescope FOV and right-drag orbit to navigate the real geometry; free flight is much faster in 1:1, ramps up while a movement key is held, and `Ctrl` (or `Alt`) adds a fast boost.
-- **Cinematic tour**: chosen from the start screen (or `Y`), 16 scripted shots — the Sun, the night side of the Earth, Earthrise over a levelled lunar horizon, Io before Jupiter, Saturn with sunlit rings, a dive into the rings, an eclipse seen from behind Saturn, Pluto's heart and a finale over the whole system — with spline camera moves, per-shot dates and time rates, letterbox, fades and captions. `←`/`→` skip, `Esc` or any input ends it.
+- **Cinematic tour**: chosen from the start screen (or `Y`), one continuous 3½-minute journey outward from the Sun — Mercury, Venus, Earth by day and by night, a pull-back to watch the Moon circle it, Earthrise rising over the lunar horizon, Mars and Valles Marineris, Jupiter's Great Red Spot and the Galilean moons, Saturn's sunlit rings, a skim over the A ring and an eclipse behind the planet, Uranus, a crescent Neptune, Pluto's heart and a finale over the whole system. Every world is approached on its most interesting side and then left with a zoom-out that reveals its moons. The camera flies curved paths with exponential approach and departure, orientation is blended with quaternions and the pose is low-pass filtered, so there are no cuts; the clock is fixed to April 2031 and precomputed (features face the camera on arrival, the Moon is at the right phase for Earthrise). Captions, letterbox, fades and labels follow the journey; framing adapts to narrow and portrait windows. `←`/`→` jump between worlds, `Esc` or any input ends it.
 - **Baked surfaces**: the surface of the focused static world (Mercury, the Moon, Pluto, the icy and rocky moons, dwarfs and asteroids) is evaluated once into a mip-mapped cubemap by a compute pass that runs the very same `surf()`; the body pass samples it while a pixel spans more than a texel (Moon at mid range: 10.2 → 4.2 ms GPU) and hands back to the procedural surface close up. Weather, seasons, volcanism and the giants stay procedural. `?nobake` disables it, `?dbg=bakeview` tints the baked texels.
 
 ## Controls
@@ -83,7 +83,7 @@ Solaris requires **WebGPU**:
 | `[` / `]` | Travel to previous / next world |
 | `R` | Recenter camera on focused world |
 | `G` | Toggle follow-target / free camera |
-| `Y` | Start / stop the cinematic tour (16 shots; `←`/`→` skip, `Esc` or input ends it) |
+| `Y` | Start / stop the cinematic tour (one continuous journey; `←`/`→` jump between worlds, `Esc` or input ends it) |
 | Click label / minimap | Travel to clicked world |
 | `Space` | Toggle smooth cinematic orbit of focused world |
 | `,` / `.` / `P` / `T` | Reverse / speed up (up to 10 yr/s) / pause / jump to real-time Now |
@@ -169,7 +169,7 @@ source/
     hud.js             Telemetry, info card, localization application
     panels.js          World picker and events popover
     actions.js         Multi-subsystem user commands (scale, snapshot, share URL, photo)
-    tour.js            Cinematic tour: scripted shots, camera splines, captions
+    tour.js            Cinematic tour: key timeline, flight paths, quaternion turns, captions
     keyboard.js        Key commands + HUD button wiring
     pointer.js         Mouse look, drag/pinch, touch pad
     menu.js            Menu shell + pointer-lock lifecycle

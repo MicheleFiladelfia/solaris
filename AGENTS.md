@@ -127,8 +127,8 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `pointer.js` / `keyboard.js` / `menu.js` | input |
 | `labels.js` / `minimap.js` / `hud.js` / `panels.js` | UI |
 | `actions.js` | comandi multi-sistema (scale, photo, share, snap) |
-| `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt/__tour` |
-| `tour.js` | tour cinematico: `TOUR_SHOTS`, spline di camera, didascalie, `updateTourCamera()` |
+| `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt/__tour/__tourPlan`; `__shot('tour:<t>')` rende il tour all'istante t |
+| `tour.js` | tour cinematico continuo: `TOUR_KEYS` (run per corpo + voli), `buildTourPlan()` (orologio precalcolato, attese nascoste nei voli), Bezier di volo, svolte in quaternioni (`tourTurn`), filtro della posa, `updateTourCamera()` |
 | `surface-bake.js` | cubemap cotta della superficie del mondo statico a fuoco (`BAKEABLE_KINDS`) |
 | `shader-lib.js` | W_LIB, W_RINGS, W_BIND, W_QUAD |
 | `shader-bodies.js` | W_BODY, W_GLOW, W_RING, W_RINGPART |
@@ -561,3 +561,4 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Forme irregolari: `bodyShape(dir, seed, amp)` in `shader-bodies.js` resta ≤ 1 (dentro l'ellissoide); ampiezza `shape` in `data.js`. Le texture coordinate di un corpo irregolare sono la direzione radiale (`shapeDir`), non la normale.
 - Superfici cotte: se aggiungi un `kind` statico, aggiungilo a `BAKEABLE_KINDS`; un `kind` che dipende da tempo, stagione, sole o vista (`U.cam.w`, `U.misc.x`, `sunObj`, `vObj`) non va cotto. Il bake usa la stessa `surf()`: non mettere derivate o `textureSample` dentro `surf()`.
 - `camera.roll` esiste solo per il tour (`level`); `stopTour()` lo azzera.
+- Tour: `window.__tourPlan(1/60)` restituisce la traccia [t, svolta °/s, zoom log/s, rotazione °/s] e le attese; dopo ogni modifica a `TOUR_KEYS` verifica che non ci siano scatti (rotazione < ~110 °/s, nessun salto tra campioni). Le coordinate di `TOUR_FEATURES` (lon/lat in radianti, est positive) devono coincidere con quelle di `surf()`. L'adattività di dettaglio/risoluzione cambia solo a metà dei voli (`tourAdaptWindow`), così non si vedono salti di qualità.

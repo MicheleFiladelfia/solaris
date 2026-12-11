@@ -202,6 +202,11 @@ function featureAimFor(name) {
 // it, every other pose returns here, so the order of --poses never matters.
 let shotBaseDay = -1;
 window.__shot = async (name) => {
+  if (name.startsWith('tour:')) {
+    window.__tour(parseFloat(name.slice(5)));
+    await gpuQueue.onSubmittedWorkDone();
+    return;
+  }
   if (shotBaseDay < 0) shotBaseDay = clock.simDays;
   // Each shot starts from a known state: special poses below toggle orbits
   // off, and a previous pose must not leak that into the next one. A pose with
@@ -400,35 +405,57 @@ window.__pose = (id, azimuth = 0.9, elevation = 0.2, distanceMultiplier = 1) => 
   };
 };
 
-/** Headless verification: freeze the cinematic tour at shot `index`, time `t` seconds. */
-window.__tour = (index, t = 6) => {
+/** Headless verification: freeze the cinematic tour at `t` seconds. */
+window.__tour = (t = 0) => {
   if (!tour) startTour();
-  enterTourShot(index);
   if (!tour) return null;
-  tour.t = t;
-  const shot = TOUR_SHOTS[tour.index];
-  clock.simDays = clampSimulationDays(tour.startDays + t * shot.speed);
-  updateWorld(clock.simDays);
-  lastSimulatedDay = clock.simDays;
-  worldNeedsUpdate = false;
+  tourSeek(t);
   updateTourCamera();
-  exposure = exposureTarget = computeExposureTarget();
+  exposure = exposureTarget = tourExposureAt(tour.t);
   renderFrame();
   renderFrame();
-  // Angles (degrees) from the view axis to the bodies the shot is about.
-  const angleFromView = (body) => {
-    const dx = body.pos[0] - camera.x, dy = body.pos[1] - camera.y, dz = body.pos[2] - camera.z;
-    const cosine = (dx * camera.forwardX + dy * camera.forwardY + dz * camera.forwardZ) / (hypot(dx, dy, dz) || 1);
-    return Math.acos(clamp(cosine, -1, 1)) / DEG;
-  };
   const body = BODY[focus];
   return {
-    shot: shot.title, focus: body.id, fov: fovDegrees, day: clock.simDays,
+    t: tour.t, total: tourPlan.total, focus: body.id, fov: fovDegrees, day: clock.simDays,
     altitude: hypot(camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]) / body.R,
-    bodyFromView: angleFromView(body),
-    lookFromView: shot.look ? angleFromView(BODY[tourBodyIndex(shot.look)]) : null,
-    sunFromView: angleFromView(BODY[0]),
+    caption: tour.caption >= 0 ? tourPlan.keys[tour.caption].cap.t : null,
   };
+};
+
+/** Tour timeline summary: chapter times, solved waits, and a pose trace for smoothness checks. */
+window.__tourPlan = (step = 1 / 30, raw = false, from = 0, to = Infinity) => {
+  if (!tour) startTour();
+  tour.raw = raw;
+  const chapters = tourPlan.keys.filter((k) => k.cap).map((k) => [k.cap.t, +k.t.toFixed(2)]);
+  const waits = tourPlan.extras.map((e) => +e.days.toFixed(3));
+  // Camera trace: per-frame angular speed of the view axis and of the focused
+  // body's direction, and the log-rate of the distance to it.
+  const trace = [];
+  let previous = null;
+  for (let t = from; t <= min(to, tourPlan.total); t += step) {
+    tourSeek(t);
+    updateTourCamera();
+    updateCameraBasis();
+    const body = BODY[focus];
+    const d = [body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z];
+    const dist = hypot(d[0], d[1], d[2]);
+    const sample = {
+      t, dist, focus,
+      f: [camera.forwardX, camera.forwardY, camera.forwardZ],
+      u: [camera.upX, camera.upY, camera.upZ],
+      r: [camera.rightX, camera.rightY, camera.rightZ],
+    };
+    if (previous) {
+      // view-axis turn rate, and the total rotation rate of the camera frame
+      const turn = Math.acos(clamp(dot3(sample.f, previous.f), -1, 1)) / step / DEG;
+      const trace3 = dot3(sample.f, previous.f) + dot3(sample.u, previous.u) + dot3(sample.r, previous.r);
+      const spin = Math.acos(clamp((trace3 - 1) / 2, -1, 1)) / step / DEG;
+      const zoom = previous.focus === focus ? Math.log(dist / previous.dist) / step : 0;
+      trace.push([+t.toFixed(3), +turn.toFixed(2), +zoom.toFixed(3), +spin.toFixed(2)]);
+    }
+    previous = sample;
+  }
+  return { total: tourPlan.total, chapters, waits, trace };
 };
 
 /** Statistics for the generated asteroid belts. */

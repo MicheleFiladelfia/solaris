@@ -87,7 +87,7 @@ function followFocusedBody() {
 }
 
 function updateExposure(dt) {
-  exposureTarget = computeExposureTarget();
+  exposureTarget = tour ? tourExposureAt(tour.t) : computeExposureTarget();
   if (headlessMode) {
     exposure = exposureTarget;
     return;
@@ -111,7 +111,7 @@ function updateSceneAudio() {
 
 /** Labels and the minimap do not need to run at 60 Hz. */
 function updatePeripheralUI() {
-  if (menuOpen || photoMode || tour) return;
+  if (menuOpen || photoMode || (tour && !tour.labels)) return;
   const now = performance.now();
   if (lastLabelRefresh < 0 || now - lastLabelRefresh > 33) {
     updateLabels();
@@ -150,6 +150,8 @@ function updateDynamicDetail(dt) {
   detailSeconds += dt;
   detailFrames++;
   if (detailSeconds <= 1.5) return;
+  // During the tour quality only changes in the dark middle of a flight.
+  if (!tourAdaptWindow()) return;
   const averageFrameSeconds = detailSeconds / max(detailFrames, 1);
   const detailFloor = native60Mode ? 0.3 : 0.6;
   if (averageFrameSeconds > 0.022 && perfDetail > detailFloor && detailCooldown <= 0) {
@@ -177,6 +179,7 @@ function updateAdaptiveResolution(dt) {
     if (adaptiveSamples.length > 120) adaptiveSamples.shift();
   }
   if (adaptiveSeconds <= 1.5) return;
+  if (!tourAdaptWindow()) return;
 
   const averageFrameSeconds = adaptiveSeconds / max(adaptiveFrames, 1);
   let p95 = 0;
@@ -213,7 +216,7 @@ function frame(now) {
   if (dt < 0) dt = 0;
 
   clock.animSeconds += dt;
-  simulationSpeed = tour ? TOUR_SHOTS[tour.index].speed : SPEEDS[speedIndex];
+  simulationSpeed = tour ? tourRate() : SPEEDS[speedIndex];
   if (tour) advanceTourClock(dt);
   else if (!headlessMode && simulationSpeed) {
     const unclamped = clock.simDays + dt * simulationSpeed;

@@ -41,6 +41,8 @@ function hideLabelElement(element) {
  */
 function shouldShowLabel(body, index, closeUp) {
   if (!labels) return false;
+  // The tour names only the system on screen: the world and its larger moons.
+  if (tour) return (index === focus || BODY[index].parent === focus) && BODY[index].R * 6371 > 150;
   // The Sun is labelled whenever it is not the world filling the frame: from
   // the outer system it is the one landmark everything else clusters around.
   if (body.kind === 0) return !closeUp;
