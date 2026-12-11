@@ -312,6 +312,7 @@ function updateFrameUniforms() {
   const tanX = tanHalfFov * aspect;
 
   fillSceneBuffers();
+  updateSurfaceBake();
 
   const sunDistance = hypot(camX, camY, camZ);
   const uniforms = uniformFloats;
@@ -381,6 +382,7 @@ function updateFrameUniforms() {
   uniforms[70] = perfDetail;
   uniforms[71] = ssaoMode ? 1 : 0;
 
+  writeSurfaceBakeUniforms(uniforms);
   updateTaaUniforms(uniforms);
   uniforms[63] = mapInkStrength();
 

@@ -44,7 +44,8 @@ function stepSpeed(delta) {
 }
 
 function handleEscape() {
-  if (photoMode) togglePhotoMode();
+  if (tour) stopTour();
+  else if (photoMode) togglePhotoMode();
   else if (activePopover) openPopover(null);
   else if (infoVisible && !menuOpen) infoVisible = false;
   else if (menuOpen) {
@@ -86,12 +87,14 @@ function applyMovementKey(code, value) {
     case 'ShiftLeft':
     case 'ShiftRight':
     case 'KeyQ': movement.down = value; break;
+    case 'ControlLeft':
+    case 'ControlRight':
     case 'AltLeft':
-    case 'AltRight': movement.warp = value; break;
+    case 'AltRight': movement.warp = value; return true; // boost alone does not cancel a tour
     default: matched = false;
   }
   if (matched && value) {
-    tour = null;
+    stopTour();
     travel = null;
     cinematicOrbitTime = 0;
   }
@@ -144,7 +147,7 @@ function handleCommandKey(event) {
       showToast(T('toastRings'));
       break;
     case 'KeyY':
-      startTour();
+      toggleTour();
       break;
     case 'Escape': handleEscape(); break;
     case 'Backslash': travel = null; toggleCinematicOrbit(); break;
@@ -166,6 +169,10 @@ function handleCommandKey(event) {
 
 /** Key-down dispatcher: flight keys are held, command keys fire once. */
 function handleKeyState(event) {
+  if (tour && (event.code === 'ArrowRight' || event.code === 'ArrowLeft')) {
+    skipTourShot(event.code === 'ArrowRight' ? 1 : -1);
+    return;
+  }
   if (applyMovementKey(event.code, 1)) return;
   if (event.repeat) return;
   handleCommandKey(event);
@@ -200,14 +207,11 @@ function bindHudButtons() {
   bindButton('tm', () => { minimapVisible = !minimapVisible; });
   bindButton('ti', toggleInfoCard);
   bindButton('tc', toggleCinematicOrbit);
-  bindButton('ttour', startTour);
   bindButton('tv', toggleTrueScale);
   bindButton('tf', togglePhotoMode);
   bindButton('tk', saveSnapshot);
   bindButton('tshare', copyShareLink);
   bindButton('ts', () => { toggleMute(); });
-  bindButton('tlang', toggleLanguage);
-  $('ulng').addEventListener('click', toggleLanguage);
   $('tu').addEventListener('click', () => setMenuOpen(true));
 }
 
@@ -274,6 +278,11 @@ function bindHashChange() {
 // Global keyboard
 // ---------------------------------------------------------------------------
 
+const FLIGHT_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'Space', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
+]);
+const isBoostOrFlightKey = (code) => FLIGHT_KEYS.has(code);
+
 function isTextInput(target) {
   return !!target && target.tagName === 'INPUT';
 }
@@ -312,10 +321,19 @@ function bindGlobalKeyboard() {
     const interactive = event.target?.closest?.('button,a,input,textarea,select,[contenteditable="true"]');
     if (interactive && (event.code === 'Space' || event.code === 'Enter' || event.code === 'NumpadEnter')) return;
 
-    // Browser and OS shortcuts (Cmd+R, Ctrl+F, Cmd+W ...) are not ours.
-    // Option/Alt is the fast-flight modifier, so it is ours.
-    if (event.ctrlKey || event.metaKey) {
+    // Browser and OS shortcuts (Cmd+R, Cmd+F, Cmd+W ...) are not ours.
+    if (event.metaKey) {
       releaseMovementKeys();
+      return;
+    }
+    // Ctrl is the fast-flight modifier: Ctrl alone, or Ctrl held with a flight
+    // key, belongs to us. Any other Ctrl combination stays with the browser.
+    if (event.ctrlKey) {
+      if (isBoostOrFlightKey(event.code)) {
+        event.preventDefault();
+        ensureAudioStarted();
+        applyMovementKey(event.code, 1);
+      }
       return;
     }
     if (event.altKey || event.code === 'Space') event.preventDefault();
@@ -328,6 +346,7 @@ function bindGlobalKeyboard() {
     // macOS swallows the keyup of letters released while Cmd is held: without
     // this the camera keeps flying on its own.
     if (event.key === 'Meta') releaseMovementKeys();
+    if (event.key === 'Control') movement.warp = 0;
     if (isTextInput(event.target)) return;
     applyMovementKey(event.code, 0);
   });

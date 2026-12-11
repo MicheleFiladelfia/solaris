@@ -9,10 +9,11 @@ function setMenuOpen(open) {
   menuOpen = open;
   if (open) {
     photoMode = false;
+    stopTour();
     openPopover(null);
   }
 
-  bodyElement.className = (open ? 'm' : 'g') + (photoMode && !open ? ' photo' : '');
+  applyBodyClass();
   $('u').inert = !open;
   $('lab').inert = open;
   $('hud').inert = open;
@@ -36,6 +37,22 @@ function setMenuOpen(open) {
   else document.activeElement?.blur?.();
 }
 
+/** Page-level mode classes: menu or game, photo mode, cinematic tour. */
+function applyBodyClass() {
+  bodyElement.className = (menuOpen ? 'm' : 'g')
+    + (photoMode && !menuOpen ? ' photo' : '')
+    + (tour && !menuOpen ? ' tour' : '');
+}
+
+/** Start the cinematic tour straight from the start menu. */
+function beginTour() {
+  experienceBegun = true;
+  ensureAudioStarted();
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  startTour();
+  setMenuOpen(false);
+}
+
 /** Dismiss the menu and, on desktop, capture the mouse for flight. */
 function beginExperience() {
   experienceBegun = true;
@@ -48,13 +65,14 @@ function beginExperience() {
 function bindMenu() {
   for (const id of ['u', 'lab', 'pick', 'evp', 'card']) $(id).inert = true;
   $('d').onclick = beginExperience;
+  $('dtour').onclick = beginTour;
   $('u').addEventListener('click', (event) => {
     if (event.target === $('u') && experienceBegun) setMenuOpen(false);
   });
 
   bindWheel();
 
-  $('q').querySelectorAll('button:not(#ulng)').forEach((button, index) => {
+  $('q').querySelectorAll('button').forEach((button, index) => {
     const selected = index === qualityLevel;
     button.setAttribute('aria-pressed', String(selected));
     if (selected) {

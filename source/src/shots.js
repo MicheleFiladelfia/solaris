@@ -400,6 +400,37 @@ window.__pose = (id, azimuth = 0.9, elevation = 0.2, distanceMultiplier = 1) => 
   };
 };
 
+/** Headless verification: freeze the cinematic tour at shot `index`, time `t` seconds. */
+window.__tour = (index, t = 6) => {
+  if (!tour) startTour();
+  enterTourShot(index);
+  if (!tour) return null;
+  tour.t = t;
+  const shot = TOUR_SHOTS[tour.index];
+  clock.simDays = clampSimulationDays(tour.startDays + t * shot.speed);
+  updateWorld(clock.simDays);
+  lastSimulatedDay = clock.simDays;
+  worldNeedsUpdate = false;
+  updateTourCamera();
+  exposure = exposureTarget = computeExposureTarget();
+  renderFrame();
+  renderFrame();
+  // Angles (degrees) from the view axis to the bodies the shot is about.
+  const angleFromView = (body) => {
+    const dx = body.pos[0] - camera.x, dy = body.pos[1] - camera.y, dz = body.pos[2] - camera.z;
+    const cosine = (dx * camera.forwardX + dy * camera.forwardY + dz * camera.forwardZ) / (hypot(dx, dy, dz) || 1);
+    return Math.acos(clamp(cosine, -1, 1)) / DEG;
+  };
+  const body = BODY[focus];
+  return {
+    shot: shot.title, focus: body.id, fov: fovDegrees, day: clock.simDays,
+    altitude: hypot(camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]) / body.R,
+    bodyFromView: angleFromView(body),
+    lookFromView: shot.look ? angleFromView(BODY[tourBodyIndex(shot.look)]) : null,
+    sunFromView: angleFromView(BODY[0]),
+  };
+};
+
 /** Statistics for the generated asteroid belts. */
 window.__belt = () => {
   let minAU = 1e9;
@@ -513,6 +544,7 @@ window.__probes = () => JSON.stringify(PROBES.map((probe) => {
 window.__hist = () => (histogramStats ? JSON.stringify(histogramStats) : 'null');
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],
+  bake: surfaceBake.ready ? BODY[surfaceBake.body].id : (bakePipeline ? 'pending' : 'no-pipeline'),
   yaw: camera.yaw,
   pit: camera.pitch,
   near: NEAR,

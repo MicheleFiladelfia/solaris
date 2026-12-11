@@ -168,7 +168,13 @@ struct O {
   let pick = VIS[ii] % select(7u, 8u, cls > 1.0);
   if (ink > 0.001 && pick == 0u) {
     let tone = select(vec3f(0.55, 0.46, 0.34), vec3f(0.30, 0.44, 0.62), cls > 1.0);
-    let inkCol = tone * (0.45 + 0.85 * fract(cls * 53.1 + a.p1.y)) * ink / clamp(U.misc2.z, 0.08, 1000.0);
+    // The ink only makes sense while the swarm is resolved into separate
+    // dots: seen from far outside (say 100+ AU) the whole belt is a few dozen
+    // pixels wide and thousands of dots would merge into a glowing ellipse
+    // that looks like a galaxy. Fade it out with the belt's on-screen radius.
+    let beltPx = length(wp) / zf * (U.scr.y * 0.5) / U.fwd.w;
+    let resolved = smoothstep(35.0, 150.0, beltPx);
+    let inkCol = tone * (0.45 + 0.85 * fract(cls * 53.1 + a.p1.y)) * ink * resolved / clamp(U.misc2.z, 0.08, 1000.0);
     let size = max(px, 0.95 * U.scr.y / 900.0 + 0.15);
     o.p = vec4f((ndc + corner * vec2f(size * 3.8 * U.scr.z, size * 3.8 * U.scr.w)) * zf, U.upv.w, zf);
     o.col = max(o.col, inkCol * select(0.42, 0.28, cls > 1.0));

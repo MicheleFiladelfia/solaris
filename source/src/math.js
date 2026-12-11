@@ -71,10 +71,17 @@ const identityMatrix3 = () => new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
  * the nearest world, and never drops below a fraction of that world's radius
  * per second, so skimming a planet still crosses it in a few seconds.
  */
-function flightSpeed(surface, warp) {
-  const speed = clamp(max(surface.distance * 0.55, surface.radius * 0.22), 0.004, 1200);
+function flightSpeed(surface, warp, maxSpeed = 1200) {
+  const speed = clamp(max(surface.distance * 0.55, surface.radius * 0.22), 0.004, maxSpeed);
   return speed * (warp ? 6 : 1);
 }
+
+/**
+ * Speed cap for free flight. In 1:1 scale the planets are ~70x further apart
+ * than in the cinematic layout (Neptune is 700 000 Earth radii out, not
+ * 10 000), so a fixed cap turned a trip to the outer system into an hour.
+ */
+const flightSpeedCap = (isTrueScale) => (isTrueScale ? 4e6 : 2500);
 
 /**
  * Height of a point above the ring plane of a body, or Infinity when it is not

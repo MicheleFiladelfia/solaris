@@ -477,7 +477,7 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
   for (const id of ['nereid', 'proteus', 'caliban', 'sycorax', 'prospero', 'setebos', 'stephano', 'trinculo', 'francisco', 'margaret', 'ferdinand', 'halimede', 'sao', 'laomedeia', 'psamathe', 'neso']) {
     assert.equal(m.MOONS.find((item) => item.id === id).kind, 32, `${id} dark irregular kind`);
   }
-  assert.equal(m.MOONS.find((item) => item.id === 'hyperion').kind, 28, 'Hyperion bright irregular kind');
+  assert.equal(m.MOONS.find((item) => item.id === 'hyperion').kind, 33, 'Hyperion has its own sponge-surface kind');
 });
 
 test('heliocentric orbit paths are closed, epoch-aware, and sample every catalogue body', () => {
@@ -761,15 +761,39 @@ test('only an optically thick ring system occludes what is drawn behind it', () 
   assert.deepEqual([...thick.map((planet) => planet.id)], ['saturn']);
 });
 
-test('small bodies use a geometric radial displacement in the surface shader', () => {
+test('surface bake covers only worlds whose surface depends on position alone', () => {
+  const bake = readFileSync(path.join(src, 'surface-bake.js'), 'utf8');
   const shader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
-  assert.match(shader, /fn asteroidDisplacement\(/);
-  assert.match(shader, /lineDist > localR/);
-  assert.match(shader, /kind == 31u/);
-  assert.match(shader, /kind == 32u/);
-  // The displacement is close-up only, so a distant orrery frame keeps the
-  // analytic ellipsoid intersection and its cheap silhouette.
-  assert.match(shader, /fp0 < 0.020/);
+  const kinds = new Set(JSON.parse(bake.match(/BAKEABLE_KINDS = new Set\((\[[^\]]*\])\)/)[1]));
+  // Sun, Venus, Earth, Mars (seasonal caps), the giants, Io (volcanism) and probes stay procedural
+  for (const kind of [0, 2, 3, 5, 6, 7, 8, 9, 11, 30]) assert.ok(!kinds.has(kind), `kind ${kind} must not be baked`);
+  for (const kind of [1, 4, 12, 13, 14, 31, 33]) assert.ok(kinds.has(kind), `kind ${kind} should be baked`);
+  // the bake runs the very same surf() the body pass uses, one mip per footprint
+  assert.match(shader, /const W_BAKE = W_BODY \+/);
+  assert.match(shader, /@compute @workgroup_size\(8, 8, 1\)\s*fn bake\(/);
+  assert.match(bake, /BAKE_TEXEL_FOOTPRINT \* \(1 << level\)/);
+  // and the body pass only skips surf() once a pixel spans a full texel
+  assert.match(shader, /if \(bakeW < 1\.0\) \{\s*s = surf\(/);
+});
+
+test('irregular small bodies are ray-marched shapes with a bounded relief amplitude', () => {
+  const shader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(shader, /fn bodyShape\(/);
+  assert.match(shader, /fn spongePits\(/);
+  assert.match(shader, /kind == 33u/);
+  // the shape never leaves the bounding ellipsoid, so the march can start at its entry
+  assert.match(shader, /min\(1\.0 - amp \* /);
+  const irregular = [...m.MOONS, ...m.ASTEROIDS, ...m.DWARFS].filter((body) => body.shape);
+  assert.ok(irregular.length >= 20);
+  for (const body of irregular) {
+    assert.ok(body.shape > 0 && body.shape <= 0.3, `${body.id} relief ${body.shape}`);
+    assert.ok(body.axes, `${body.id} irregular body needs triaxial axes`);
+  }
+  // hydrostatic worlds stay smooth
+  for (const id of ['ceres', 'eris', 'makemake', 'haumea', 'mimas']) {
+    const body = [...m.MOONS, ...m.DWARFS].find((item) => item.id === id);
+    assert.ok(!body.shape, `${id} should be a smooth ellipsoid`);
+  }
 });
 
 test('ring particles are position-updated in compute and solids get crater AO', () => {
@@ -819,17 +843,15 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
   assert.match(html, /@media \(pointer:coarse\)/);
   assert.match(html, /min-height:44px/);
   assert.match(html, /id="hud" tabindex="-1"/);
-  assert.match(html, /id="ttour"[^>]*aria-keyshortcuts="Y"/);
+  assert.match(html, /id="dtour"/);
 });
 
-test('EN and IT localization dictionaries have identical keys and speed tables', () => {
-  const enKeys = Object.keys(m.I18N.en).sort();
-  const itKeys = Object.keys(m.I18N.it).sort();
-  assert.deepEqual(itKeys, enKeys);
-  assert.deepEqual(Object.keys(m.I18N.it.types).sort(), Object.keys(m.I18N.en.types).sort());
-  assert.deepEqual(Object.keys(m.I18N.it.tips).sort(), Object.keys(m.I18N.en.tips).sort());
-  assert.equal(m.I18N.en.speeds.length, 20);
-  assert.equal(m.I18N.it.speeds.length, 20);
+test('English dictionary covers every speed and tooltip', () => {
+  assert.equal(m.I18N.it, undefined);
+  assert.equal(m.I18N.en.speeds.length, 28);
+  assert.equal(m.I18N.en.speeds[13], 'paused');
+  assert.equal(m.I18N.en.speeds[27], '10 yr / s');
+  for (const key of ['to', 'tl', 'tc', 'tv']) assert.ok(m.I18N.en.tips[key]);
 });
 
 test('astronomical event bookmarks reference real catalogue bodies inside the supported epoch', () => {
@@ -841,8 +863,8 @@ test('astronomical event bookmarks reference real catalogue bodies inside the su
     ...m.MOONS.map((b) => b.id),
     ...m.PROBES.map((b) => b.id),
   ]);
-  for (const [id, enTitle, itTitle, isoDate, targetId] of m.EVENTS) {
-    assert.ok(id && enTitle && itTitle, `event ${id} missing metadata`);
+  for (const [id, title, isoDate, targetId] of m.EVENTS) {
+    assert.ok(id && title, `event ${id} missing metadata`);
     assert.ok(validIds.has(targetId), `event ${id} unknown target ${targetId}`);
     const ts = Date.parse(isoDate);
     assert.ok(Number.isFinite(ts), `event ${id} invalid date ${isoDate}`);

@@ -23,7 +23,7 @@ function setToggleState(id, active) {
 
 function formatDistance(earthRadii) {
   const kilometers = earthRadii * EARTH_RADIUS_KM;
-  const numLocale = lang === 'it' ? 'it-IT' : 'en-US';
+  const numLocale = 'en-US';
   if (kilometers > 1.5e7) return (kilometers / AU_KM).toFixed(2) + ' AU';
   if (kilometers > 1e4) return round(kilometers).toLocaleString(numLocale) + ' km';
   return kilometers.toFixed(0) + ' km';
@@ -95,7 +95,7 @@ function renderMoonLinks(body) {
 
 function informationRows(body, phase, cameraDistance, cameraSpeed) {
   const metadata = body.meta || ['World', '—', '—', '—', '—', '—'];
-  const numLocale = lang === 'it' ? 'it-IT' : 'en-US';
+  const numLocale = 'en-US';
   return [
     [T('radius'), body.probe ? '—' : `${round(body.R * EARTH_RADIUS_KM).toLocaleString(numLocale)} km`],
     [T('relEarth'), relativeRadiusLabel(body)],
@@ -150,7 +150,7 @@ function applyLanguage() {
   $('usub').textContent = T('sub');
   $('ql').textContent = T('detail');
 
-  const qualityButtons = $('q').querySelectorAll('button:not(#ulng)');
+  const qualityButtons = $('q').querySelectorAll('button');
   if (qualityButtons.length >= 3) {
     qualityButtons[0].textContent = T('high');
     qualityButtons[1].textContent = T('med');
@@ -158,6 +158,9 @@ function applyLanguage() {
   }
 
   $('d').innerHTML = `<span></span>${experienceBegun ? T('resume') : T('begin')}`;
+  $('dtour').innerHTML = `<span></span>${T('beginTour')}`;
+  $('dh').textContent = T('exploreHint');
+  $('dth').textContent = T('tourHint');
   $('bn').textContent = T('now');
   $('bev').textContent = T('events');
   $('to').textContent = T('orbits');
@@ -172,7 +175,7 @@ function applyLanguage() {
   $('ts').textContent = T('sound');
   $('tu').textContent = T('menu');
   $('pks').placeholder = T('search').replace('43', String(BODY.length));
-  $('sp').textContent = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
+  $('sp').textContent = SPEED_LABELS[speedIndex];
   $('pks').setAttribute('aria-label', T('searchLabel'));
   $('map').setAttribute('aria-label', T('mapLabel'));
   $('keys').innerHTML = (T('keys') || []).map(([key, value]) => `<b>${key}</b><div>${value}</div>`).join('');
@@ -186,10 +189,6 @@ function applyLanguage() {
     if (id === 'dp') element.setAttribute('aria-label', text);
   }
 
-  const nextLanguage = lang === 'en' ? 'IT' : 'EN';
-  $('tlang').textContent = nextLanguage;
-  $('ulng').textContent = nextLanguage;
-
   if (activePopover === 'pick') buildPicker($('pks').value);
   if (activePopover === 'evp') buildEvents();
   updateInfoCard();
@@ -200,7 +199,7 @@ function updateHud() {
   const date = formatDate(clock.simDays);
   $('dt').textContent = date + '  ' + formatTime(clock.simDays);
   if (document.activeElement !== $('dp') && $('dp').value !== date) $('dp').value = date;
-  $('sp').textContent = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
+  $('sp').textContent = SPEED_LABELS[speedIndex];
   $('bpause').textContent = speedIndex === PAUSE_INDEX ? '▶' : '❚❚';
 
   const body = BODY[focus];
@@ -208,7 +207,7 @@ function updateHud() {
   const a11yState = `${focus}|${speedIndex}|${trueScale}|${lang}`;
   if (a11yState !== lastA11yState) {
     lastA11yState = a11yState;
-    const speedLabel = (T('speeds') || SPEED_LABELS)[speedIndex] || SPEED_LABELS[speedIndex];
+    const speedLabel = SPEED_LABELS[speedIndex];
     const scaleLabel = trueScale ? T('scaleTrue') : T('scaleCompressed');
     $('sr').textContent = `${T('srWorld').replace('{name}', body.name)} ${T('srTime').replace('{speed}', speedLabel)} ${T('srScale').replace('{scale}', scaleLabel)}`;
   }

@@ -31,7 +31,7 @@ Regole d'oro:
 1. **Mai modificare `index.html` a mano.** È un artefatto generato da `source/build.mjs`.
 2. **Mai modificare `source/src/landmap.js` a mano.** È generato da `tools/land.mjs`.
 3. Dopo ogni modifica: `npm test && npm run build && npm run check`.
-4. Se aggiungi stringhe UI, aggiorna **entrambe** le lingue in `source/src/i18n.js`.
+4. L'interfaccia è solo in inglese: le stringhe UI vanno nel dizionario `en` di `source/src/i18n.js`.
 5. Se aggiungi un corpo, aggiorna catalogo, shader, pose, picker, README e test.
 6. Se cambi la scala o i dati fisici, aggiorna `PLAN.md`, `README.md` e i test di accuratezza.
 7. Non introdurre dipendenze runtime. Solo `esbuild` è una devDependency.
@@ -71,10 +71,10 @@ events.js → i18n.js → app-state.js → dom.js → gpu.js →
 landmap.js → shader-lib.js → shader-sky.js → shader-bodies.js →
 shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js →
 body-pose.js → orbits.js → belts.js → stars.js → rings.js → audio.js →
-gpu-buffers.js → gpu-textures.js → gpu-bindings.js → gpu-pipelines.js →
+gpu-buffers.js → gpu-textures.js → surface-bake.js → gpu-bindings.js → gpu-pipelines.js →
 sky.js → camera.js → scene-instances.js → scene-uniforms.js →
 render-targets.js → renderer.js → labels.js → minimap.js → hud.js →
-panels.js → actions.js → keyboard.js → pointer.js → menu.js → input.js →
+panels.js → actions.js → tour.js → keyboard.js → pointer.js → menu.js → input.js →
 shots.js → main.js
 ```
 
@@ -127,7 +127,9 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `pointer.js` / `keyboard.js` / `menu.js` | input |
 | `labels.js` / `minimap.js` / `hud.js` / `panels.js` | UI |
 | `actions.js` | comandi multi-sistema (scale, photo, share, snap) |
-| `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt` |
+| `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt/__tour` |
+| `tour.js` | tour cinematico: `TOUR_SHOTS`, spline di camera, didascalie, `updateTourCamera()` |
+| `surface-bake.js` | cubemap cotta della superficie del mondo statico a fuoco (`BAKEABLE_KINDS`) |
 | `shader-lib.js` | W_LIB, W_RINGS, W_BIND, W_QUAD |
 | `shader-bodies.js` | W_BODY, W_GLOW, W_RING, W_RINGPART |
 | `shader-scene.js` | W_ORBIT, W_BELT, W_MARK |
@@ -163,7 +165,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 - I nomi degli entry point sono quasi sempre `vs`/`fs`.
 - Il quad fullscreen è un triangolo con UV fuori schermo (`W_QUAD`).
 
-### 5.2 Uniform `Uni` (72 float)
+### 5.2 Uniform `Uni` (76 float)
 
 | Slot | Contenuto |
 |---|---|
@@ -201,7 +203,8 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `prevUp` | up camera del frame precedente + valid flag |
 | `prevCam` | camera assoluta del frame precedente |
 | `fx` | focus distance, apertura, DOF enable, photo filter id |
-| `tone` | display transform: 0 ACES, 1 AgX, 2 PBR Neutral; yzw riservati |
+| `tone` | x display transform (0 ACES, 1 AgX, 2 PBR Neutral), y Hi-Z valido, z detail, w SSAO |
+| `bake` | x slot del record cotto + 1 (0 nessuno), y footprint del texel (raggi), z ultimo mip, w debug `bakeview` |
 
 Se aggiungi un uniform, aggiorna `uniformFloats` in `gpu-buffers.js`, `updateFrameUniforms()` e il commento in `Uni`.
 
@@ -215,7 +218,7 @@ Vedi `writeBodyRecord()` in `scene-instances.js`:
 8-19  matrice body→world 3×3 + seed + parentSlot + phase
 20-23 atmosfera thickness, ring inner/outer/opacity
 24-27 tint rgb + ring style
-28-31 flux, atmo density, plume, seed
+28-31 flux, atmo density, plume, ring seed (corpi con anelli) oppure ampiezza della forma irregolare
 ```
 
 Non cambiare l'ordine senza aggiornare **sia** `writeBodyRecord` **sia** lo struct `Body` in `shader-lib.js` e tutti gli shader che lo leggono.
@@ -255,6 +258,7 @@ Non cambiare l'ordine senza aggiornare **sia** `writeBodyRecord` **sia** lo stru
 | 30 | Probe |
 | 31 | Vesta/Pallas/Hygiea |
 | 32 | Phoebe/Nereid/Proteus (dark irregular moons) |
+| 33 | Hyperion (spugna, `spongePits`) |
 
 La mappatura è in `data.js`/`shader-bodies.js`. Se aggiungi un corpo, assegna un kind e gestiscilo in `surf()`, `W_GLOW` e, se ha anelli, in `W_RING`.
 
@@ -342,7 +346,7 @@ Checklist:
 5. Se aggiungi una texture: `gpu-textures.js`, sampler, bind group, `render-targets` se è un target.
 6. Se cambi un uniform: `gpu-buffers.js`, `scene-uniforms.js`, `Uni`.
 7. Verifica con `?dbg=`:
-   - `nosky`, `nostars`, `nobody`, `noglow`, `noring`, `noringpart`, `noorbit`, `nobelt`, `nopost`, `face`.
+   - `nosky`, `nostars`, `nobody`, `noglow`, `noring`, `noringpart`, `noorbit`, `nobelt`, `nopost`, `face`, `nobake`, `bakeview`.
 8. Controlla il console: `createShaderModule` logga errori/warning. Non ignorare.
 
 ### 8.1 LOD e `fp`
@@ -359,10 +363,10 @@ Checklist:
 
 - Stato camera in `app-state.js` (`camera` yaw/pitch, velocity, look, `followFocus`, `orbitDrag`).
 - `camera.js`: `lookAt`, `updateCameraBasis`, `snapPose`, `startTravel`, `pushCameraOutOfBodies`, `updateTravelCamera`, `updateFreeFlightCamera`, `orbitCameraBy`, `project`, `zoomTowardFocus`.
-- `pointer.js`: pointer lock, left-drag look, right-drag orbit, two-finger pinch, wheel; `keyboard.js`: comandi, `G` follow/free camera, `Y` Grand Tour, `+/-` exposure EV.
+- `pointer.js`: pointer lock, left-drag look, right-drag orbit, two-finger pinch, wheel; `keyboard.js`: comandi, `G` follow/free camera, `Y` tour cinematico (`←/→` salta, `Esc` esce), `Ctrl`/`Alt` volo veloce, `+/-` exposure EV.
 - `followFocusedBody()` in `main.js` trasla la camera con il corpo focalizzato solo se `followFocus`; `G` la disaccoppia per il volo libero.
 - `travel` è un oggetto transitorio; la durata dipende dalla distanza e il target può essere annullato con input. Non lasciarlo attivo dopo `startTravel`.
-- `pushCameraOutOfBodies` usa sfere e include `body.atmo[0]` come clearance, così non si entra nell'atmosfera; gli anelli non hanno ancora una collisione dedicata.
+- `pushCameraOutOfBodies` usa l'ellissoide (`body.axes`) lungo la radiale e include `body.atmo[0]` come clearance, così non si entra nell'atmosfera; gli anelli non hanno ancora una collisione dedicata.
 - `zoomTowardFocus` fa dolly verso il centro del corpo, non lungo il forward.
 - `project()` usa CSS pixels; label/minimap usano `clientWidth/Height`.
 - `fovDegrees` 1–65; `tanHalfFov` va aggiornato con `setFov`.
@@ -428,7 +432,9 @@ node ../tools/shoot.mjs --url "file://.../index.html?shot=1" --out ../shots \
 Debug:
 
 ```text
-?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,nobloom,face,noshadow,nocloud,noringox,nohiz
+?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,nobloom,face,noshadow,nocloud,noringox,nohiz,nobake,bakeview
+?nobake
+?cam=x,y,z&look=yaw,pitch&speed=1yr/s&names=0   (vista condivisa)
 ?q=high|medium|low
 ?taa=1
 ?histogram=1
@@ -494,7 +500,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati, lune irregolari Phoebe/Hyperion/Nereid/Proteus e le 12 Uraniane/Nettuniane con elementi osculanti JPL 2026 e test di drift 2050, sonde con state vector JPL 2026 (LEO/L2/interstellari).
 - TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con Hi-Z occlusion culling, compute sky bake/mip, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 48 verdi; matrice 70 pose headless senza errori.
+- Test: 53 verdi; matrice 70 pose headless senza errori.
 
 ### P1 — prossimo
 
@@ -552,3 +558,6 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Longitudini superficiali: est positive, 0 = meridiano IAU (per le lune sincrone: verso il pianeta). Usa `geoDir`/`geoDist` in `shader-bodies.js`.
 - Non reintrodurre il pass di polvere della fascia: oscurava il cielo. Orbite e puntini della fascia sono inchiostro di navigazione (divisi per l'esposizione).
+- Forme irregolari: `bodyShape(dir, seed, amp)` in `shader-bodies.js` resta ≤ 1 (dentro l'ellissoide); ampiezza `shape` in `data.js`. Le texture coordinate di un corpo irregolare sono la direzione radiale (`shapeDir`), non la normale.
+- Superfici cotte: se aggiungi un `kind` statico, aggiungilo a `BAKEABLE_KINDS`; un `kind` che dipende da tempo, stagione, sole o vista (`U.cam.w`, `U.misc.x`, `sunObj`, `vObj`) non va cotto. Il bake usa la stessa `surf()`: non mettere derivate o `textureSample` dentro `surf()`.
+- `camera.roll` esiste solo per il tour (`level`); `stopTour()` lo azzera.

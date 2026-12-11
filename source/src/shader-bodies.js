@@ -776,6 +776,40 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
   }
   return c;
 }
+/**
+ * Hyperion's sponge: pits packed edge to edge. Each Voronoi cell holds a
+ * round bowl, t = F1 / mean(F1, F2) running from 0 at its centre to 1 where
+ * it meets its neighbours, so the floors are round and the sharp rims form
+ * where bowls intersect. Returns the height gradient (xyz, radial units) and
+ * the normalised distance t (w).
+ */
+fn spongePits(p: vec3f, cell: f32, seed: f32, depth: f32) -> vec4f {
+  let q = p * cell;
+  let base = floor(q);
+  var f1 = 9.0; var f2 = 9.0;
+  var c1 = vec3f(0.0); var c2 = vec3f(0.0);
+  for (var z = -1; z <= 1; z++) {
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let id = base + vec3f(f32(x), f32(y), f32(z));
+        let c = id + 0.1 + 0.8 * hash33(id + seed);
+        let d = length(q - c);
+        if (d < f1) { f2 = f1; c2 = c1; f1 = d; c1 = c; }
+        else if (d < f2) { f2 = d; c2 = c; }
+      }
+    }
+  }
+  let m = max(0.5 * (f1 + f2), 1e-4);
+  let t = clamp(f1 / m, 0.0, 1.0);
+  let g1 = (q - c1) / max(f1, 1e-4);
+  let g2 = (q - c2) / max(f2, 1e-4);
+  let gt = (g1 * m - f1 * 0.5 * (g1 + g2)) / (m * m);
+  // Flat floor, steep walls, sharp rim: h = smoothstep(0.25, 1, t).
+  let u = clamp((t - 0.25) / 0.75, 0.0, 1.0);
+  let dh = 6.0 * u * (1.0 - u) / 0.75;
+  return vec4f(dh * gt * depth, t);
+}
+
 fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct: i32) -> Surf {
   var s: Surf;
   s.alb = vec3f(0.5); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.5; s.ao = 1.0;
@@ -1341,6 +1375,36 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     s.alb = mix(s.alb, vec3f(0.92, 0.94, 0.96), salt * 0.75);
     return s;
   }
+  if (kind == 33u) {
+    // Hyperion (Cassini 2005): a porous rubble pile of water ice whose deep,
+    // sharp-rimmed craters are packed edge to edge, with a dark reddish-brown
+    // lag pooled in the bottom of each bowl. Two pit scales plus small craters.
+    let pw = warpP(p, 3.5, 0.10);
+    let w1 = clamp(1.3 - fp * 7.0 * 3.0, 0.0, 1.0);
+    let w2 = clamp(1.3 - fp * 16.0 * 3.0, 0.0, 1.0);
+    let pitA = spongePits(pw, 6.5, seed, 0.16);
+    var pitB = vec4f(0.0, 0.0, 0.0, 1.0);
+    if (w2 > 0.0) { pitB = spongePits(pw + vec3f(0.31, 0.17, 0.07), 16.0, seed + 5.0, 0.12); }
+    var c = zeroCrater();
+    if (fp < 0.05) { c = craters(p, 40.0, seed + 11.0, fp); }
+    // Small pits are carved into the walls of the big ones, not their floors.
+    let wallB = smoothstep(0.30, 0.75, pitA.w);
+    let h = (smoothstep(0.25, 1.0, pitA.w) - 1.0) * w1 + (smoothstep(0.25, 1.0, pitB.w) - 1.0) * w2 * 0.55 * wallB;
+    s.bump = pitA.xyz * w1 * 1.7 + pitB.xyz * w2 * 1.2 * wallB + c.g * 0.7;
+    let n = fbmL(p * 5.0 + seed, oct, fp * 5.0);
+    var alb = mix(vec3f(0.34, 0.32, 0.29), vec3f(0.52, 0.50, 0.46), n);
+    let lagA = smoothstep(0.62, 0.30, pitA.w + (n - 0.5) * 0.30) * w1;
+    let lagB = smoothstep(0.55, 0.25, pitB.w) * w2 * 0.6 * wallB;
+    alb = mix(alb, vec3f(0.105, 0.078, 0.058), clamp(lagA + lagB, 0.0, 1.0) * 0.88);
+    // fresh ice exposed on the sharp crests
+    alb *= 1.0 + 0.18 * smoothstep(0.86, 0.99, pitA.w) * w1;
+    alb *= 0.90 + 0.16 * c.h;
+    s.alb = alb;
+    s.ao = mix(0.42, 1.0, clamp(1.0 + h * 0.6, 0.0, 1.0));
+    s.spec = 0.10;
+    s.rough = 0.55;
+    return s;
+  }
   if (kind == 29u) {
     let n = fbmL(p * 6.0 + seed, oct, fp * 6.0);
     let c = craters(warpP(p, 5.0, 0.12), 7.5, seed, fp);
@@ -1427,17 +1491,28 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
 }
 
 /**
- * Negative radial displacement for small-body silhouettes. Craters and
- * valleys pull the surface inward from the base ellipsoid; ridges stay on the
- * ellipsoid. Always negative means the analytic intersection cannot miss a
- * raised feature, so no expanded-sphere bound or hole repair is needed.
+ * Irregular small-body shape (Phobos, Hyperion, Halley, Vesta, ...): the
+ * radius along unit direction d, in the frame where the body's triaxial
+ * ellipsoid is the unit sphere. Low-order lobes plus a few large impact
+ * basins, always <= 1, so the ellipsoid stays a strict bound and the ray
+ * march below can start at its entry point. amp is the deepest relief as a
+ * fraction of the radius (per body, from data.js).
  */
-fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
-  let a = fbm(dir * 2.7 + seed * 1.31, 3) - 0.5;
-  let b = fbm(dir * 7.3 + seed * 2.17, 3) - 0.5;
-  let c = fbm(dir * 16.0 + seed * 0.73, 2) - 0.5;
-  let h = clamp(0.5 + a + 0.55 * b + 0.25 * c, 0.0, 1.0);
-  return -(0.022 + 0.062 * h);
+fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
+  let o = vec3f(seed * 1.71, seed * 2.33, seed * 0.93);
+  let lobes = vnoise(d * 1.55 + o) * 0.55 + vnoise(d * 3.2 + o.yzx + 5.0) * 0.30 + vnoise(d * 6.6 + o.zxy + 11.0) * 0.15;
+  var basin = 0.0;
+  var rim = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let h = hash33(vec3f(seed * 7.13, f32(i) * 3.71 + 0.5, 1.37));
+    let c = normalize(h * 2.0 - 1.0 + vec3f(0.001, 0.002, 0.003));
+    let radius = 0.42 + 0.48 * h.x;
+    let x = length(d - c) / radius;
+    let bowl = max(1.0 - x * x, 0.0);
+    basin = max(basin, bowl * bowl * (0.55 + 0.45 * h.y));
+    rim = max(rim, exp(-pow((x - 1.0) / 0.16, 2.0)) * (0.55 + 0.45 * h.y));
+  }
+  return min(1.0 - amp * (0.12 + 0.62 * lobes + 0.70 * basin - 0.10 * rim), 0.9995);
 }
 
 @fragment fn fs(in: VS) -> FO {
@@ -1465,23 +1540,64 @@ fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
   if (t < 0.0) { t = (-Bq + sq) / (2.0 * A); }
   if (t <= 0.0) { discard; }
   let fp0 = max(t * 2.0 * U.fwd.w / U.scr.y / b.e.x, 1e-7);
-  let displaceable = kind == 27u || kind == 28u || kind == 29u || kind == 31u || kind == 32u;
+  // Irregular bodies carry their relief amplitude in s.w (ringed worlds use
+  // that slot for the ring seed, so it is only read when there is no ring).
+  let amp = select(b.s.w, 0.0, b.g.z > 0.0);
+  let irregular = amp > 0.0 && pixel < 0.25;
   var q = ro + rdo * t;
   if (disc < 0.0) { q = normalize(q); }
-  if (displaceable && fp0 < 0.020) {
+  var shapeDir = normalize(q);
+  if (irregular) {
+    // March the radial height field inside the bounding ellipsoid: the
+    // silhouette, the shading normal and the terminator all come from the
+    // same shape, instead of a smooth ellipsoid with bump-only relief.
+    if (disc < 0.0) { discard; }
+    let tExit = (-Bq + sq) / (2.0 * A);
+    let rl = length(rdo);
+    var tt = max(t, 0.0);
+    var tPrev = tt;
+    var hPrev = 1.0;
+    var hit = false;
+    for (var i = 0; i < 64; i++) {
+      let qq = ro + rdo * tt;
+      let l = max(length(qq), 1e-5);
+      let h = l - bodyShape(qq / l, b.m0.w, amp);
+      if (h < 0.0004) {
+        hit = true;
+        if (i > 0 && hPrev > h) { tt = mix(tPrev, tt, hPrev / (hPrev - h)); }
+        break;
+      }
+      tPrev = tt;
+      hPrev = h;
+      tt += max(h * 0.62, 0.0025) / rl;
+      if (tt > tExit) { break; }
+    }
+    if (!hit) { discard; }
+    t = tt;
+    q = ro + rdo * t;
+    shapeDir = normalize(q);
     cover = 1.0;
-    // The base ellipsoid gives the ray parameter; the visible surface is the
-    // displaced radial shell. Rays whose impact parameter exceeds the local
-    // shell are carved away, producing a real irregular silhouette instead of
-    // a smooth rim with bump-only relief.
-    let dirq = normalize(q);
-    let localR = 1.0 + asteroidDisplacement(dirq, b.m0.w);
-    let lineDist = length(cross(ro, rdo)) / max(length(rdo), 1e-6);
-    if (lineDist > localR + 0.004) { discard; }
-    q = dirq * localR;
   }
   let pobj = q * b.e.xyz;
   var nObj = normalize(q / b.e.xyz);
+  var nShape = shapeDir;
+  if (irregular) {
+    // Normal of the radial surface from two tangent samples.
+    let helper = select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(shapeDir.z) > 0.9);
+    let e1 = normalize(cross(shapeDir, helper));
+    let e2 = cross(shapeDir, e1);
+    let d1 = normalize(shapeDir + e1 * 0.006);
+    let d2 = normalize(shapeDir + e2 * 0.006);
+    let p0 = shapeDir * bodyShape(shapeDir, b.m0.w, amp);
+    let p1 = d1 * bodyShape(d1, b.m0.w, amp);
+    let p2 = d2 * bodyShape(d2, b.m0.w, amp);
+    nShape = normalize(cross(p1 - p0, p2 - p0));
+    if (dot(nShape, shapeDir) < 0.0) { nShape = -nShape; }
+    nObj = normalize(nShape / b.e.xyz);
+  }
+  // Texture coordinates: the shading normal for smooth worlds, the radial
+  // direction for irregular ones (their normal swings across every lobe).
+  let texP = select(nObj, shapeDir, irregular);
   var n = b2w(b, nObj);
   let hitW = b.c.xyz + b2w(b, pobj);
   let fp = max(t * 2.0 * U.fwd.w / U.scr.y / b.e.x, 1e-7);
@@ -1576,15 +1692,46 @@ fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
     o.col = vec4f(plasma * radiance * cover, cover);
     return o;
   }
-  var s = surf(nObj, normalize(w2b(b, -rd)), sunObj, kind, b.m0.w, fp, max(oct - select(0, 2, fp > 0.02), 2));
+  // Static worlds read their surface from the cubemap baked once for the
+  // focused body while a pixel spans more than a texel; closer, the procedural
+  // surface takes over across one octave.
+  let bakeLod = log2(max(fp / max(U.bake.y, 1e-9), 1e-6));
+  let baked = U.bake.x > 0.5 && i32(U.bake.x + 0.5) - 1 == i32(in.id);
+  let bakeW = select(0.0, smoothstep(0.0, 1.0, bakeLod), baked);
+  var s: Surf;
+  if (bakeW < 1.0) {
+    s = surf(texP, normalize(w2b(b, -rd)), sunObj, kind, b.m0.w, fp, max(oct - select(0, 2, fp > 0.02), 2));
+  }
+  if (bakeW > 0.0) {
+    // dbg=bakeview: tint the baked texels so the hand-over can be inspected
+    let lod = clamp(bakeLod, 0.0, U.bake.z);
+    let ta = textureSampleLevel(tBakeA, sBake, texP, lod);
+    let tb = textureSampleLevel(tBakeB, sBake, texP, lod);
+    var k: Surf;
+    k.alb = ta.rgb * ta.rgb * select(vec3f(1.0), vec3f(1.6, 0.6, 0.6), U.bake.w > 0.5);
+    k.ao = ta.a;
+    k.bump = tb.xyz;
+    let specCode = floor(tb.w);
+    k.spec = specCode * 0.01;
+    k.rough = (tb.w - specCode) / 0.98;
+    if (bakeW >= 1.0) {
+      s = k;
+    } else {
+      s.alb = mix(s.alb, k.alb, bakeW);
+      s.ao = mix(s.ao, k.ao, bakeW);
+      s.bump = mix(s.bump, k.bump, bakeW);
+      s.spec = mix(s.spec, k.spec, bakeW);
+      s.rough = mix(s.rough, k.rough, bakeW);
+    }
+  }
   // Universal close-range albedo detail. Each class already has its own
   // meteorological/geological layers, but this screen-space octave is what
   // keeps a 2,000 km flyby from turning into a flat gouache patch.
   let detailMask = smoothstep(0.035, 0.0010, fp);
   let solidDetail = kind != 0u && kind != 2u && kind != 6u && kind != 7u && kind != 8u && kind != 9u;
   if (detailMask > 0.0 && solidDetail) {
-    let detail = fbmC(nObj * 260.0 + b.m0.w * 3.7, 4, fp * 260.0);
-    let detailFine = fbmC(nObj * 720.0 + b.m0.w * 7.1, 3, fp * 720.0);
+    let detail = fbmC(texP * 260.0 + b.m0.w * 3.7, 4, fp * 260.0);
+    let detailFine = fbmC(texP * 720.0 + b.m0.w * 7.1, 3, fp * 720.0);
     s.alb *= 1.0 + (detail * 0.30 + detailFine * 0.18) * detailMask;
     // The albedo layers are cheap enough to keep at every close-up; the
     // three-gradient normal field was the dominant fill-rate cost and is left
@@ -1595,7 +1742,7 @@ fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
     let bl = length(bt);
     let bClamped = select(bt, bt * (0.65 / bl), bl > 0.65);
     let bumpStrength = select(0.38, 0.46, kind == 1u || kind == 4u || kind == 5u || kind == 10u
-      || (kind >= 12u && kind <= 32u));
+      || (kind >= 12u && kind <= 33u));
     nObj = normalize(nObj - bClamped * bumpStrength);
     n = b2w(b, nObj);
   }
@@ -1603,7 +1750,25 @@ fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
   let mu0 = clamp(ndl, 0.0, 1.0);
   let mu = clamp(dot(n, -rd), 0.0, 1.0);
   let debugFlags = i32(U.origin.w + 0.5);
-  let castShadow = select(shadowCast(hitW + n * 0.0002, L, kind), vec3f(1.0), (debugFlags & 1) != 0);
+  var castShadow = select(shadowCast(hitW + n * 0.0002, L, kind), vec3f(1.0), (debugFlags & 1) != 0);
+  if (irregular && dot(nShape, normalize(sunObj / b.e.xyz)) > -0.2) {
+    // Self-shadowing: lobes and basin walls shade the rest of the body, so
+    // the terminator of an irregular moon is ragged, as Cassini saw it.
+    let sq3 = normalize(sunObj / b.e.xyz);
+    var ts = 0.012;
+    var lit = 1.0;
+    let start = q * bodyShape(shapeDir, b.m0.w, amp) / max(length(q), 1e-5) + nShape * 0.003;
+    for (var i = 0; i < 24; i++) {
+      let pp = start + sq3 * ts;
+      let l = length(pp);
+      if (l >= 1.0) { break; }
+      let h = l - bodyShape(pp / l, b.m0.w, amp);
+      lit = min(lit, clamp(h * 28.0 / ts + 0.5, 0.0, 1.0));
+      if (lit <= 0.0) { break; }
+      ts += max(h * 0.7, 0.012);
+    }
+    castShadow *= lit;
+  }
   let giant = kind == 6u || kind == 7u || kind == 8u || kind == 9u;
   let termWidth = select(sunA, max(sunA, 0.065), giant || kind == 2u);
   let shade0 = smoothstep(-termWidth, termWidth, ndl) * castShadow;
@@ -1620,7 +1785,7 @@ fn asteroidDisplacement(dir: vec3f, seed: f32) -> f32 {
   let cosPhase = clamp(dot(L, -rd), -1.0, 1.0);
   let airless = kind == 1u || kind == 4u || kind == 10u || kind == 12u || kind == 13u
     || kind == 14u || kind == 16u || kind == 17u || kind == 18u || kind == 21u || kind == 22u
-    || kind == 23u || kind == 24u || kind == 25u || kind == 26u || kind == 28u || kind == 29u || kind == 31u || kind == 32u;
+    || kind == 23u || kind == 24u || kind == 25u || kind == 26u || kind == 28u || kind == 29u || kind == 31u || kind == 32u || kind == 33u;
   var brdf = mu0;
   var limbMul = vec3f(1.0);
   if (airless) {
@@ -2671,5 +2836,42 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   let slot = atomicAdd(&IND[1], 1u);
   if (slot < count) { VIS[slot] = ii; }
+}
+`;
+
+// ---------------------------------------------------------------------------
+// surface bake: the same surf() evaluated once per cubemap texel
+// ---------------------------------------------------------------------------
+const W_BAKE = W_BODY + /*wgsl*/`
+struct BakeP { a: vec4f, b: vec4f }; // size, texel footprint, face, kind; seed
+@group(1) @binding(0) var<uniform> BK: BakeP;
+@group(1) @binding(1) var oAlb: texture_storage_2d_array<rgba8unorm, write>;
+@group(1) @binding(2) var oMat: texture_storage_2d_array<rgba16float, write>;
+
+fn bakeFaceDir(uv: vec2f, face: u32) -> vec3f {
+  if (face == 0u) { return normalize(vec3f(1.0, -uv.y, -uv.x)); }
+  if (face == 1u) { return normalize(vec3f(-1.0, -uv.y, uv.x)); }
+  if (face == 2u) { return normalize(vec3f(uv.x, 1.0, uv.y)); }
+  if (face == 3u) { return normalize(vec3f(uv.x, -1.0, -uv.y)); }
+  if (face == 4u) { return normalize(vec3f(uv.x, -uv.y, 1.0)); }
+  return normalize(vec3f(-uv.x, -uv.y, -1.0));
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn bake(@builtin(global_invocation_id) id: vec3u) {
+  let size = u32(BK.a.x + 0.5);
+  if (id.x >= size || id.y >= size) { return; }
+  let face = u32(BK.a.z + 0.5);
+  let uv = (vec2f(id.xy) + 0.5) / f32(size) * 2.0 - 1.0;
+  let d = bakeFaceDir(uv, face);
+  let fp = BK.a.y;
+  // the same octave budget the body pass would spend at this footprint
+  let closeDetail = smoothstep(0.040, 0.0025, fp);
+  let oct0 = i32(clamp(f32(max(i32(U.misc.y), 2)) + 3.0 * closeDetail, 2.0, 8.0));
+  let s = surf(d, d, vec3f(0.0, 0.0, 1.0), u32(BK.a.w + 0.5), BK.b.x, fp, max(oct0 - select(0, 2, fp > 0.02), 2));
+  let alb = sqrt(clamp(s.alb, vec3f(0.0), vec3f(1.0)));
+  textureStore(oAlb, id.xy, face, vec4f(alb, clamp(s.ao, 0.0, 1.0)));
+  let packed = floor(s.spec * 100.0 + 0.5) + clamp(s.rough, 0.0, 1.0) * 0.98;
+  textureStore(oMat, id.xy, face, vec4f(s.bump, packed));
 }
 `;

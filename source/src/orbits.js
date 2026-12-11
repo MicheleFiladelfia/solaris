@@ -45,7 +45,7 @@ function orbitPoint(context, trueAnomaly) {
  * Sample every heliocentric orbit into a packed Float32Array of vec4f
  * (x, y, z, 1). ORBIT_N points per body; the last point closes the loop.
  */
-function buildHeliocentricOrbitPaths(epochDays = 0) {
+function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
   const bodies = [...PLANETS, ...DWARFS, ...ASTEROIDS];
   const packed = new Float32Array(bodies.length * ORBIT_N * 4);
   const centuries = epochDays / JULIAN_CENTURY_DAYS;
@@ -53,7 +53,9 @@ function buildHeliocentricOrbitPaths(epochDays = 0) {
   bodies.forEach((planet, orbitIndex) => {
     const context = orbitSampleContext(planet.el, centuries);
     const base = orbitIndex * ORBIT_N * 4;
-    const usesVsop = !!VSOP87_DATA[planet.id];
+    // `fast` (very high time rates) skips the VSOP sampling: the osculating
+    // ellipse is visually identical and ~50x cheaper to rebuild every second.
+    const usesVsop = !fast && !!VSOP87_DATA[planet.id];
     const periodDays = 365.25 * pow(planet.el[0], 1.5);
     const samplePoint = new Float64Array(3);
 

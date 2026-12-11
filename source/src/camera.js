@@ -32,13 +32,19 @@ function updateCameraBasis() {
   camera.forwardY = cp * sy;
   camera.forwardZ = sp;
   // upside = -1 rolls the view by 180 degrees (see diveIntoRings)
-  const roll = camera.upside || 1;
-  camera.rightX = sy * roll;
-  camera.rightY = -cy * roll;
-  camera.rightZ = 0;
-  camera.upX = -sp * cy * roll;
-  camera.upY = -sp * sy * roll;
-  camera.upZ = cp * roll;
+  const flip = camera.upside || 1;
+  const rx = sy * flip, ry = -cy * flip, rz = 0;
+  const ux = -sp * cy * flip, uy = -sp * sy * flip, uz = cp * flip;
+  // An optional roll about the view axis (cinematic tour only: free flight
+  // keeps the ecliptic north up so the controls never feel tilted).
+  const roll = camera.roll || 0;
+  const cr = cos(roll), sr = sin(roll);
+  camera.rightX = rx * cr + ux * sr;
+  camera.rightY = ry * cr + uy * sr;
+  camera.rightZ = rz * cr + uz * sr;
+  camera.upX = ux * cr - rx * sr;
+  camera.upY = uy * cr - ry * sr;
+  camera.upZ = uz * cr - rz * sr;
 }
 
 /** Read the world body id from the URL hash; -1 when absent/unknown. */
@@ -131,7 +137,7 @@ function diveIntoRings() {
     + body.R * (radial[i] * r + along[i] * a + pole[i] * side * h));
   focus = index;
   travel = null;
-  tour = null;
+  stopTour();
   cinematicOrbitTime = 0;
   followFocus = true;
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
@@ -142,6 +148,11 @@ function diveIntoRings() {
 }
 
 /** Keep the camera outside every body sphere, optionally killing inward velocity. */
+/** Smallest semi-axis: the closest any point of the surface comes to the centre. */
+function innerRadius(body) {
+  return body.axes ? min(body.axes[0], body.axes[1], body.axes[2]) : body.R;
+}
+
 function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
   for (const body of BODY) {
     const dx = camera.x - body.pos[0];
@@ -151,7 +162,19 @@ function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
     // Atmospheres are part of the collision volume: a 1.035 R sphere let the
     // camera glide inside Earth's blue limb and through Venus' haze.
     const atmosphereClearance = body.atmo ? 1 + body.atmo[0] + 0.02 : 1;
-    const minimumDistance = body.R * max(clearanceScale, atmosphereClearance) + 0.02;
+    let surfaceRadius = body.R;
+    if (distance < body.R * max(clearanceScale, atmosphereClearance) + 0.02 && body.axes) {
+      // Elongated bodies: measure the clearance from the ellipsoid along the
+      // radial line, not from the bounding sphere (Hyperion's short axis is
+      // 0.68 of its long one, so the sphere kept the camera far off its side).
+      const m = body.mat;
+      const lx = (m[0] * dx + m[3] * dy + m[6] * dz) / body.axes[0];
+      const ly = (m[1] * dx + m[4] * dy + m[7] * dz) / body.axes[1];
+      const lz = (m[2] * dx + m[5] * dy + m[8] * dz) / body.axes[2];
+      const scaled = hypot(lx, ly, lz);
+      if (scaled > 1e-12) surfaceRadius = distance / scaled;
+    }
+    const minimumDistance = surfaceRadius * max(clearanceScale, atmosphereClearance) + 0.02;
     if (distance >= minimumDistance || distance <= 1e-9) continue;
 
     const nx = dx / distance;
@@ -234,7 +257,7 @@ function orbitCameraBy(dx, dy) {
   const ox = camera.x - body.pos[0];
   const oy = camera.y - body.pos[1];
   const oz = camera.z - body.pos[2];
-  const distance = max(hypot(ox, oy, oz), body.R * 1.08);
+  const distance = max(hypot(ox, oy, oz), innerRadius(body) * 1.08);
   const wx = ox * ax + oy * ay + oz * az;
   const wy = ox * bx + oy * by + oz * bz;
   const wz = ox * pole[0] + oy * pole[1] + oz * pole[2];
@@ -302,7 +325,13 @@ function updateFreeFlightCamera(dt) {
   camera.yaw -= yawDelta * (camera.upside || 1);
   camera.pitch = clamp(camera.pitch - pitchDelta * (camera.upside || 1), -1.53, 1.53);
 
-  const speedBase = flightSpeed(nearestSurface(), movement.warp);
+  // Holding a thrust key ramps the speed up by up to 3x over ~2.5 s, so long
+  // cruises do not need the boost key while short taps stay precise.
+  const thrusting = movement.forward || movement.backward || movement.left
+    || movement.right || movement.up || movement.down;
+  camera.thrustHold = thrusting ? min((camera.thrustHold || 0) + dt, 4) : 0;
+  const holdRamp = 1 + 2 * smoothstep(0.6, 3.0, camera.thrustHold);
+  const speedBase = flightSpeed(nearestSurface(), movement.warp, flightSpeedCap(trueScale)) * holdRamp;
   const cp = cos(camera.pitch);
   const sp = sin(camera.pitch);
   const sy = sin(camera.yaw);
@@ -329,6 +358,7 @@ function updateFreeFlightCamera(dt) {
 
 /** Update the camera for this frame. */
 function updateCamera(dt) {
+  if (updateTourCamera()) return;
   if (updateTravelCamera(dt)) return;
   if (cinematicOrbitTime || (menuOpen && !headlessMode && !experienceBegun)) {
     updateCinematicCamera(dt, BODY[focus]);
@@ -364,8 +394,9 @@ function zoomTowardFocus(fraction) {
   const dx = body.pos[0] - camera.x;
   const dy = body.pos[1] - camera.y;
   const dz = body.pos[2] - camera.z;
-  const distance = max(hypot(dx, dy, dz), body.R * 1.05);
-  const step = clamp(fraction, -0.35, 0.35) * max(distance - body.R, body.R * 0.15);
+  const inner = innerRadius(body);
+  const distance = max(hypot(dx, dy, dz), inner * 1.05);
+  const step = clamp(fraction, -0.35, 0.35) * max(distance - inner, inner * 0.15);
   camera.x += dx / distance * step;
   camera.y += dy / distance * step;
   camera.z += dz / distance * step;

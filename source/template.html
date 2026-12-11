@@ -48,17 +48,20 @@ body:not(.m) #u{opacity:0;pointer-events:none}
 h1{font:200 44px/1.02 ui-sans-serif,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.02em;margin:0 0 10px}
 h1 b{font-weight:500}
 .sub{color:#b6afa6;margin:0 0 24px;max-width:44ch;font-size:14px}
-#d{display:inline-flex;align-items:center;gap:12px;padding:14px 24px;border:1px solid #ffffff2e;background:#ffffff0a;color:#fff;
+.go-row{display:flex;flex-wrap:wrap;gap:12px}
+.go-row small{display:block;margin-top:8px;color:#8f887e;font:400 11px/1.3 ui-sans-serif,-apple-system,sans-serif;letter-spacing:.01em;text-transform:none}
+#d,#dtour{display:inline-flex;align-items:center;gap:12px;padding:14px 24px;border:1px solid #ffffff2e;background:#ffffff0a;color:#fff;
   font:500 12px/1 ui-monospace,monospace;letter-spacing:.22em;text-transform:uppercase;cursor:pointer;transition:background .25s,color .25s,border-color .25s,transform 150ms ease-out}
-#d:hover{background:#fff;color:#08090c;border-color:#fff}
-#d span{width:16px;height:1px;background:currentColor;display:inline-block;transition:width .25s}
-#d:hover span{width:26px}
+#d:hover,#dtour:hover{background:#fff;color:#08090c;border-color:#fff}
+#dtour{border-color:#ffb76599;background:#ffb7651c;color:#ffd9a8}
+#d span,#dtour span{width:16px;height:1px;background:currentColor;display:inline-block;transition:width .25s}
+#d:hover span,#dtour:hover span{width:26px}
 .q{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px;font:500 10px/1 ui-monospace,monospace;letter-spacing:.2em;color:#9b948a;text-transform:uppercase}
 .q button{all:unset;box-sizing:border-box;min-height:28px;min-width:28px;padding:8px 12px;border:1px solid #ffffff1c;color:#b5aea4;cursor:pointer;letter-spacing:.14em;transition:color .2s,border-color .2s,background .2s,transform 150ms ease-out}
 .q button:hover{color:#fff;border-color:#ffffff4d}
 .q button.on{color:#08090c;background:#eae6df;border-color:#eae6df}
-:is(#d,.q button):focus-visible{outline:2px solid #ffb765;outline-offset:2px}
-:is(#d,.q button):active{transform:scale(.97)}
+:is(#d,#dtour,.q button):focus-visible{outline:2px solid #ffb765;outline-offset:2px}
+:is(#d,#dtour,.q button):active{transform:scale(.97)}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:24px 0 0;padding-top:18px;border-top:1px solid #ffffff12;
   font:400 11px/1.5 ui-monospace,monospace;color:#9e978e}
 .keys b{color:#e6e0d7;font-weight:500}
@@ -159,6 +162,21 @@ body.g #lab{opacity:1}
   opacity:0;transition:opacity .22s,transform .22s;white-space:nowrap;box-shadow:0 12px 36px #000a}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 body.photo #hud,body.photo #tip,body.photo #map,body.photo #lab,body.photo .pop,body.photo #i,body.photo #touch{opacity:0!important;pointer-events:none!important}
+/* ---------- cinematic tour ---------- */
+body.tour #hud,body.tour #tip,body.tour #map,body.tour #lab,body.tour .pop,body.tour #i,body.tour #touch,body.tour #toast{opacity:0!important;pointer-events:none!important}
+.lbx{position:fixed;left:0;right:0;height:0;background:#000;z-index:3;pointer-events:none;transition:height 1.4s cubic-bezier(.6,0,.2,1)}
+#lbt{top:0}#lbb{bottom:0}
+body.tour .lbx{height:9.5vh}
+#fade{position:fixed;inset:0;background:#000;opacity:0;z-index:3;pointer-events:none}
+#cap{position:fixed;left:max(7vw,env(safe-area-inset-left));bottom:calc(9.5vh + 4.2vh);z-index:4;pointer-events:none;max-width:min(620px,84vw);opacity:0;transform:translateY(10px);transition:opacity 1.2s ease,transform 1.6s cubic-bezier(.2,.7,.2,1)}
+#cap.on{opacity:1;transform:translateY(0)}
+#cap .k{font:500 10px/1 ui-monospace,monospace;letter-spacing:.42em;color:#ffb765;text-transform:uppercase;margin-bottom:14px}
+#cap h2{font:200 clamp(30px,4.6vw,58px)/1 ui-sans-serif,-apple-system,"Segoe UI",sans-serif;letter-spacing:.06em;text-transform:uppercase;margin:0 0 14px;color:#f4efe7}
+#cap p{margin:0;color:#c9c1b5;font-size:clamp(13px,1.15vw,16px);line-height:1.55;max-width:52ch;text-shadow:0 1px 12px #000}
+#tourx{position:fixed;right:max(4vw,env(safe-area-inset-right));top:calc(9.5vh - 34px);z-index:4;font:500 10px/1 ui-monospace,monospace;letter-spacing:.24em;color:#8f887e;text-transform:uppercase;opacity:0;transition:opacity 1s;pointer-events:none}
+body.tour #tourx{opacity:1}
+#tourbar{position:fixed;left:0;bottom:9.5vh;height:1px;background:#ffb76577;z-index:4;width:0;opacity:0;transition:opacity 1s}
+body.tour #tourbar{opacity:1}
 /* ---------- touch fly pad (coarse pointers only) ---------- */
 #touch{display:none;position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(84px,calc(env(safe-area-inset-bottom) + 70px));z-index:3;
   grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,44px);gap:6px;touch-action:none;opacity:0;pointer-events:none;transition:opacity .3s}
@@ -217,8 +235,11 @@ body.g #touch{opacity:1;pointer-events:auto}
   <div class="br" id="brand">WebGPU · no assets · one file</div>
   <h1 id="ut">Solar<b>is</b></h1>
   <p class="sub" id="usub">An ultrarealistic solar system, computed from Keplerian elements and procedural matter. Every world is drawn from mathematics — no textures, no models, no engine.</p>
-  <button id="d" type="button"><span></span>Begin</button>
-  <div class="q" id="q"><span id="ql">Detail</span><button type="button" aria-pressed="false">High</button><button type="button" aria-pressed="false">Medium</button><button type="button" aria-pressed="false">Low</button><button id="ulng" type="button">IT</button></div>
+  <div class="go-row">
+    <div><button id="d" type="button"><span></span>Free explore</button><small id="dh">Fly anywhere yourself</small></div>
+    <div><button id="dtour" type="button"><span></span>Cinematic tour</button><small id="dth">A guided, narrated flight through the most beautiful sights</small></div>
+  </div>
+  <div class="q" id="q"><span id="ql">Detail</span><button type="button" aria-pressed="false">High</button><button type="button" aria-pressed="false">Medium</button><button type="button" aria-pressed="false">Low</button></div>
   <div class="keys" id="keys">
     <b>W A S D</b><div>Fly · <b>Space</b> up · <b>Shift</b> down · <b>Option/Alt</b> fast · <b>Scroll</b> zoom</div>
     <b>1 – 9, 0</b><div>Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 43 worlds</div>
@@ -252,17 +273,15 @@ body.g #touch{opacity:1;pointer-events:auto}
 <div id="tip">
   <span class="hint" id="hint"><b>WASD</b> fly · <b>RMB</b> orbit · <b>Tab</b> worlds · <b>Z/X</b> FOV ·</span>
   <button id="to" class="tb on" type="button" aria-pressed="true" title="Toggle orbits (O)" aria-keyshortcuts="O">Orbits</button>
-  <button id="tl" class="tb on" type="button" aria-pressed="true" title="Toggle labels (L)" aria-keyshortcuts="L">Labels</button>
+  <button id="tl" class="tb on" type="button" aria-pressed="true" title="Show or hide names (L)" aria-keyshortcuts="L">Names</button>
   <button id="tm" class="tb on" type="button" aria-pressed="true" title="Toggle minimap (N)" aria-keyshortcuts="N">Map</button>
   <button id="ti" class="tb" type="button" aria-pressed="false" title="Scientific info (I)" aria-keyshortcuts="I">Info</button>
-  <button id="tc" class="tb" type="button" aria-pressed="false" title="Cinematic orbit (\)" aria-keyshortcuts="\">Orbit</button>
-  <button id="ttour" class="tb" type="button" title="Grand Tour (Y)" aria-keyshortcuts="Y">Tour</button>
+  <button id="tc" class="tb" type="button" aria-pressed="false" title="Slowly circle the selected world (\)" aria-keyshortcuts="\">Auto-orbit</button>
   <button id="tv" class="tb" type="button" aria-pressed="false" title="Toggle 1:1 true scale (V)" aria-keyshortcuts="V">1:1</button>
   <button id="tf" class="tb" type="button" aria-pressed="false" title="Photo mode (F)" aria-keyshortcuts="F">Photo</button>
   <button id="tk" class="tb" type="button" title="Save PNG snapshot (K)" aria-keyshortcuts="K">Snap</button>
   <button id="tshare" class="tb" type="button" title="Copy shareable link">Share</button>
   <button id="ts" class="tb on" type="button" aria-pressed="true" title="Toggle sound (M)" aria-keyshortcuts="M">Sound</button>
-  <button id="tlang" class="tb" type="button" title="Switch language">IT</button>
   <button id="tu" class="tb" type="button" title="Menu (Esc)" aria-keyshortcuts="Escape" aria-expanded="true">Menu</button>
 </div>
 <div id="touch" role="group" aria-label="Touch flight controls">
@@ -274,6 +293,11 @@ body.g #touch{opacity:1;pointer-events:auto}
   <button type="button" tabindex="-1" data-k="r" aria-label="Right">▶</button>
 </div>
 <div id="i" aria-hidden="true"></div>
+<div class="lbx" id="lbt" aria-hidden="true"></div><div class="lbx" id="lbb" aria-hidden="true"></div>
+<div id="fade" aria-hidden="true"></div>
+<div id="cap" aria-hidden="true"><div class="k" id="capk"></div><h2 id="capt"></h2><p id="capp"></p></div>
+<div id="tourx" aria-hidden="true">Esc exit · ← → shot</div>
+<div id="tourbar" aria-hidden="true"></div>
 <div id="sr" class="sr" role="status" aria-live="polite"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="w" role="alert"><h2 id="wt">WebGPU required</h2><p id="wm">This scene needs WebGPU. Try a current Chrome or Edge.</p><p id="wh"></p><div class="wa"><button id="wr" type="button">Reload</button><button id="wl" type="button" hidden>Try Low Detail</button></div></div>

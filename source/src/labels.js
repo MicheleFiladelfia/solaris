@@ -40,7 +40,10 @@ function hideLabelElement(element) {
  * When a focused world fills the frame, only its own moons remain useful.
  */
 function shouldShowLabel(body, index, closeUp) {
-  if (!labels || body.kind === 0) return false;
+  if (!labels) return false;
+  // The Sun is labelled whenever it is not the world filling the frame: from
+  // the outer system it is the one landmark everything else clusters around.
+  if (body.kind === 0) return !closeUp;
   const focused = BODY[focus];
   const isFocused = index === focus;
   const isMoonOfFocus = body.parent === focus && focus !== 0;
@@ -94,8 +97,9 @@ function updateLabels() {
   for (let i = 0; i < BODY.length; i++) {
     if (shouldShowLabel(BODY[i], i, closeUp)) candidates.push(i);
   }
-  // Focus first, then planets, then the rest: important labels win the space.
+  // Focus first, then the Sun, planets, then the rest: important labels win the space.
   candidates.sort((a, b) => (a === focus ? -1 : b === focus ? 1 : BODY[a].kind - BODY[b].kind));
+  const sunPoint = project(BODY[0].pos[0], BODY[0].pos[1], BODY[0].pos[2]);
 
   placedLabels.length = 0;
   for (const index of candidates) {
@@ -112,6 +116,19 @@ function updateLabels() {
     if (isLabelOccluded(index, point, angularScale)) {
       hideLabelElement(element);
       continue;
+    }
+
+    // A world that sits within a few pixels of its primary has merged into
+    // it (Mercury on the Sun from 100 AU, a moon on its planet from afar):
+    // its label would only mislabel the primary.
+    if (index !== focus && index !== 0) {
+      const primaryPoint = body.parent > 0
+        ? project(BODY[body.parent].pos[0], BODY[body.parent].pos[1], BODY[body.parent].pos[2])
+        : sunPoint;
+      if (primaryPoint && hypot(primaryPoint[0] - point[0], primaryPoint[1] - point[1]) < 12) {
+        hideLabelElement(element);
+        continue;
+      }
     }
 
     const angularRadius = atan2(body.R, max(bodyDistances[index], body.R)) * angularScale;

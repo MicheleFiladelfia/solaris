@@ -22,21 +22,29 @@ let detailFrames = 0;
 let detailCooldown = 0;
 let orbitEpochDays = 0;
 
-/** Re-sample heliocentric paths when the clock has moved far from their epoch. */
+/**
+ * Re-sample heliocentric paths when the clock has moved far from their epoch.
+ * At year-per-second rates the epoch is crossed every second, so the paths use
+ * the cheap Keplerian form and are refined once time slows down again.
+ */
+let orbitPathsFast = false;
 function refreshOrbitEpochIfNeeded() {
-  if (abs(clock.simDays - orbitEpochDays) < 3650) return;
+  const fast = abs(simulationSpeed) > 250;
+  const stale = abs(clock.simDays - orbitEpochDays) >= (fast ? 7300 : 3650);
+  if (!stale && !(orbitPathsFast && !fast)) return;
   orbitEpochDays = clock.simDays;
-  orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays);
+  orbitPathsFast = fast;
+  orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays, fast);
   gpuQueue.writeBuffer(orbitPathBuffer, 0, orbitPathData);
 }
 
 /** Recompute the world only when the simulation clock actually moved. */
 function updateWorldIfNeeded() {
+  refreshOrbitEpochIfNeeded();
   if (!worldNeedsUpdate && clock.simDays === lastSimulatedDay) return;
   updateWorld(clock.simDays);
   lastSimulatedDay = clock.simDays;
   worldNeedsUpdate = false;
-  refreshOrbitEpochIfNeeded();
 }
 
 /**
@@ -103,7 +111,7 @@ function updateSceneAudio() {
 
 /** Labels and the minimap do not need to run at 60 Hz. */
 function updatePeripheralUI() {
-  if (menuOpen || photoMode) return;
+  if (menuOpen || photoMode || tour) return;
   const now = performance.now();
   if (lastLabelRefresh < 0 || now - lastLabelRefresh > 33) {
     updateLabels();
@@ -205,18 +213,28 @@ function frame(now) {
   if (dt < 0) dt = 0;
 
   clock.animSeconds += dt;
-  simulationSpeed = SPEEDS[speedIndex];
-  if (!headlessMode) clock.simDays = clampSimulationDays(clock.simDays + dt * simulationSpeed);
+  simulationSpeed = tour ? TOUR_SHOTS[tour.index].speed : SPEEDS[speedIndex];
+  if (tour) advanceTourClock(dt);
+  else if (!headlessMode && simulationSpeed) {
+    const unclamped = clock.simDays + dt * simulationSpeed;
+    clock.simDays = clampSimulationDays(unclamped);
+    // The ephemerides are valid from 1800 to 2100: stop at the edge instead of
+    // silently freezing the clock at a year-per-second rate.
+    if (clock.simDays !== unclamped) {
+      setSpeed(PAUSE_INDEX);
+      showToast(T('toastRangeEnd'), 2800);
+    }
+  }
 
   updateWorldIfNeeded();
   followFocusedBody();
   updateCamera(dt);
-  updateTour(dt);
   updateExposure(dt);
   renderFrame();
   updateSceneAudio();
   updatePeripheralUI();
   updateTelemetry(dt);
+  syncViewUrl(dt);
   updateAdaptiveResolution(dt);
   updateDynamicDetail(dt);
 }
@@ -234,10 +252,12 @@ applyHashFocus();
 await setLoadingProgress(T('loadingChart'), 0.22, 900);
 initGpuBuffers();
 initGpuTextures();
+initSurfaceBakeTextures();
 initGpuBindings();
 
 await setLoadingProgress(T('loadingShaders'), 0.34, 400);
 initGpuPipelines();
+initSurfaceBakePipeline();
 bakeSkyCubemap();
 
 // Start at real time (or ?date= / fixed day for deterministic screenshots), then
@@ -253,6 +273,8 @@ worldNeedsUpdate = false;
 snapPose(focus, 0.95, 0.30);
 travel = null;
 exposure = exposureTarget = computeExposureTarget();
+applyViewUrlSettings();
+const sharedView = applyViewUrlCamera();
 
 initLabels();
 initMinimapInteraction();
@@ -280,6 +302,10 @@ if (headlessMode) {
   $('hud').inert = false;
   $('tip').inert = false;
   $('map').inert = !minimapVisible;
+} else if (sharedView) {
+  // A shared view opens straight into it, without the start menu.
+  experienceBegun = true;
+  setMenuOpen(false);
 } else {
   setMenuOpen(true);
 }

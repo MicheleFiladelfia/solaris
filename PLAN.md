@@ -28,11 +28,11 @@
 ### 0.3 Regole trasversali
 
 1. Nessuna modifica a `index.html` a mano. Si modifica `source/src/*.js` o `source/template.html`, poi `npm run build`.
-2. `npm test` (48 test), `npm run build`, `npm run check` devono restare verdi.
+2. `npm test` (53 test), `npm run build`, `npm run check` devono restare verdi.
 3. Nessun errore o warning WGSL in console (`createShaderModule` logga).
 4. Belt, stelle, ring particle e screenshot restano deterministici (`createRandom(seed)`).
 5. Ogni costante fisica nuova ha una fonte citata nel commento o nel test.
-6. Ogni stringa UI va in EN e IT (`source/src/i18n.js`).
+6. L'interfaccia è solo in inglese (`source/src/i18n.js`, dizionario `en`); dal 2026-12-11 l'italiano è stato rimosso.
 7. Ogni modifica a dati, scala o controlli va riflessa in `README.md`.
 8. Ogni intervento dichiara il costo per frame (GPU ms) prima e dopo.
 
@@ -256,3 +256,15 @@ Pose di riferimento: `neptunenight`, `belt`, `beltfield`, `orrery`, `venus`, `ea
 - Rotazioni: meridiano zero IAU (`iauMeridianOffset`), lune in rotazione sincrona (`lockedRotationMatrix`), corretta `eqBasis` per poli vicini al polo eclittico (Venere).
 - Superfici con geografia reale: Terra, Luna, Marte, Mercurio, Io, Europa, Ganimede, Callisto, Plutone. `fbmL`/`ridged` conservano la media delle ottave sfumate.
 - Test: 51/51. Resa verificata solo su GPU software; prestazioni su hardware reale non misurate.
+
+## Revisione del 2026-12-11 (tour, URL, forme irregolari, superfici cotte)
+
+- Interfaccia solo in inglese; "Labels" → **Names**, "Orbit" → **Auto-orbit**; il tour è una scelta della schermata iniziale (Free explore / Cinematic tour), non più nella barra.
+- Tour cinematico (`tour.js`): 16 inquadrature con chiavi sferiche centrate sul corpo, spline Catmull-Rom, data e velocità per inquadratura, letterbox, dissolvenze, didascalie, `camera.roll` per livellare l'orizzonte.
+- Volo: limite 4e6 unità/s in 1:1 (`flightSpeedCap`), rampa fino a 3× tenendo premuto, `Ctrl`/`Alt` veloce. Velocità del tempo fino a ±10 anni/s; orbite ricalcolate con il percorso veloce sopra 250 d/s, pausa automatica ai limiti 1800/2100.
+- URL condivisibili: `cam`, `look`, `date`, `speed`, `fov`, `ev`, `orbits`, `names`, `map`, `info`, `follow`, `tone`, `scale`, `#corpo`; la barra degli indirizzi segue la vista (`syncViewUrl`).
+- Vista lontana: l'inchiostro della fascia sparisce quando la fascia è sotto ~35-150 px (prima formava un'ellisse simile a una galassia); etichetta del Sole e fusione delle etichette sovrapposte al primario.
+- Corpi irregolari: forma radiale `bodyShape` ray-marchata (64 passi + secante), normale dalla forma, auto-ombra; ampiezza in `b.s.w` (slot 31, solo senza anelli). Iperione ha `kind 33` con superficie a spugna (`spongePits`). Collisione della camera sull'ellissoide.
+- Superfici cotte (`surface-bake.js`): il mondo statico a fuoco viene valutato una volta in una cubemap con mip (1024/512/256 per preset), la stessa `surf()` in compute; il pass dei corpi la usa quando un pixel copre più di un texel. Luna a media distanza: 10,2 → 4,2 ms GPU (headless). Non tutte le superfici all'avvio: ~30 mondi costerebbero centinaia di MB.
+- Uniform `Uni` ora 76 float (`bake`); binding di scena 13-15.
+- Test: 53/53; 23 pose headless senza errori WGSL; tour, link condivisi e velocità 1 anno/s verificati nel browser.

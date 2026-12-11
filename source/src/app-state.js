@@ -67,20 +67,19 @@ let tanHalfFov = tan(0.5 * 50 * DEG);
 const NEAR = 0.01;
 
 // ---------------------------------------------------------------------------
-// Time controls. The palette is ordered from 200 days/s backwards to 200
-// days/s forwards, with zero in the middle.
+// Time controls. The palette is ordered from 10 years/s backwards to 10
+// years/s forwards, with zero in the middle. Above 200 d/s the heliocentric
+// orbit lines switch to their cheap Keplerian form (see main.js).
 // ---------------------------------------------------------------------------
+const YEAR_DAYS = 365.25;
 const SPEEDS = [
+  -10 * YEAR_DAYS, -5 * YEAR_DAYS, -2 * YEAR_DAYS, -YEAR_DAYS,
   -200, -40, -7, -1.5, -0.5, -0.1, -1 / 24, -1 / 1440, -1 / 86400,
   0,
   1 / 86400, 1 / 1440, 1 / 48, 1 / 24, 0.1, 0.5, 1.5, 7, 40, 200,
+  YEAR_DAYS, 2 * YEAR_DAYS, 5 * YEAR_DAYS, 10 * YEAR_DAYS,
 ];
-const SPEED_LABELS = [
-  '-200 d / s', '-40 d / s', '-1 wk / s', '-1.5 d / s', '-12 h / s',
-  '-2.4 h / s', '-1 h / s', '-1 min / s', '-1 s / s', 'paused',
-  'real time', '1 min / s', '30 min / s', '1 h / s', '2.4 h / s',
-  '12 h / s', '1.5 d / s', '1 wk / s', '40 d / s', '200 d / s',
-];
+const SPEED_LABELS = I18N.en.speeds;
 const PAUSE_INDEX = SPEEDS.indexOf(0);
 const REALTIME_INDEX = SPEEDS.indexOf(1 / 86400);
 let speedIndex = REALTIME_INDEX;

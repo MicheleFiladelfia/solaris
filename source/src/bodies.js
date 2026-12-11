@@ -43,6 +43,7 @@ function appendHeliocentricBody(planet, group, idToIndex) {
     R: shape.R,
     pol: shape.pol,
     axes: shape.axes,
+    shape: planet.shape || 0,
     pole: iauPoleToEcliptic(planet.pole[0], planet.pole[1]),
     spin: planet.spin,
     w0: planet.w0 != null ? planet.w0 : null,
@@ -78,6 +79,7 @@ function appendMoonBody(moon, idToIndex) {
     R: shape.R,
     pol: shape.pol,
     axes: shape.axes,
+    shape: moon.shape || 0,
     pole: [orientation[2], orientation[5], orientation[8]],
     spin: moon.P, seed: moon.seed, flux: 0, rAU: parent.rAU,
     orbit: {

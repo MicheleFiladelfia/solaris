@@ -29,7 +29,7 @@ function bindPointerDown() {
   canvas.addEventListener('pointerdown', (event) => {
     if (menuOpen || document.pointerLockElement === canvas) return;
     if (activePopover) openPopover(null);
-    tour = null;
+    stopTour();
     if (event.button === 2) {
       orbitDrag = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
       travel = null;
@@ -144,7 +144,7 @@ function bindWheel() {
     if (menuOpen || travel || activePopover) return;
     // Scrolling a panel (info card, lists, toolbar) must not move the camera.
     if (event.target?.closest?.('#card,#pick,#evp,#hud,#tip,#i')) return;
-    tour = null;
+    stopTour();
     if (event.altKey) {
       setFov(fovDegrees * (event.deltaY > 0 ? 1.12 : 0.89));
       updateHud();

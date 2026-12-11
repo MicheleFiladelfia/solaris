@@ -4,37 +4,6 @@
 // leaves the UI refreshed.
 // ============================================================================
 
-/** Start a short guided Grand Tour through the system. */
-function startTour() {
-  const ids = ['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
-  const queue = ids.map((id) => BODY.findIndex((body) => body.id === id)).filter((index) => index >= 0);
-  if (!queue.length) return;
-  tour = { queue, index: 0, wait: 0 };
-  startTravel(queue[0]);
-  playUiTone(523, 0.03);
-  announceSr(T('srTourStart'));
-  showToast(T('tourStart'), 2600);
-}
-
-/** Advance the guided tour after each arrival; movement input cancels it. */
-function updateTour(dt) {
-  if (!tour || travel) return;
-  tour.wait += dt;
-  if (tour.wait < 4.5) return;
-  tour.wait = 0;
-  tour.index++;
-  if (tour.index >= tour.queue.length) {
-    tour = null;
-    playUiTone(392, 0.03);
-    announceSr(T('srTourEnd'));
-    showToast(T('tourEnd'), 2600);
-    return;
-  }
-  startTravel(tour.queue[tour.index]);
-  playUiTone(659, 0.024);
-  announceSr(T('srTourStop').replace('{name}', BODY[tour.queue[tour.index]].name));
-}
-
 /** Toggle compressed vs 1:1 heliocentric distances. */
 function toggleTrueScale() {
   trueScale = !trueScale;
@@ -45,12 +14,6 @@ function toggleTrueScale() {
   worldNeedsUpdate = true;
   snapPose(focus, 0.82, 0.30);
   travel = null;
-  try {
-    const url = new URL(location.href);
-    if (trueScale) url.searchParams.set('scale', 'true');
-    else url.searchParams.delete('scale');
-    history.replaceState(null, '', url.toString());
-  } catch { /* file:// can refuse */ }
   showToast(trueScale ? T('scaleTrueTip') : T('scaleCompressedTip'), 2600);
   updateHud();
 }
@@ -103,19 +66,113 @@ function saveSnapshot() {
   }).catch(restore);
 }
 
-/** Copy a deep link preserving the focused world and exact simulation instant. */
-function copyShareLink() {
-  const url = new URL(location.href);
-  url.searchParams.delete('shot');
-  url.searchParams.delete('dbg');
-  const date = formatDate(clock.simDays);
-  const time = formatTime(clock.simDays);
-  if (date !== '—' && time !== '—') {
-    url.searchParams.set('date', `${date}T${time.replace(' UTC', '')}Z`);
-  }
-  url.hash = '#' + BODY[focus].id;
-  const href = url.toString();
+// ---------------------------------------------------------------------------
+// Shareable view URLs. The address bar always describes the current view:
+// focused world (#hash), camera offset from it in body radii, view angles,
+// FOV, time rate, scale and the view toggles. `date` is written only when
+// the clock is not simply following real time, so reloading a live view
+// still opens at "now".
+// ---------------------------------------------------------------------------
+const VIEW_URL_KEYS = ['shot', 'dbg', 'date', 'cam', 'look', 'fov', 'speed', 'orbits', 'names', 'map', 'info', 'ev', 'tone', 'follow', 'scale'];
+const TONE_NAMES = ['aces', 'agx', 'pbr'];
+const speedSlug = (index) => SPEED_LABELS[index].replace(/\s+/g, '');
+let lastViewUrl = '';
+let viewUrlSeconds = 0;
 
+/** The URL that reproduces the current view. */
+function buildViewUrl() {
+  const url = new URL(location.href);
+  const params = url.searchParams;
+  for (const key of VIEW_URL_KEYS) params.delete(key);
+
+  const following = speedIndex === REALTIME_INDEX && abs(clock.simDays - currentSimulationDay()) < 2 / 1440;
+  if (!following) {
+    const date = formatDate(clock.simDays);
+    const time = formatTime(clock.simDays);
+    if (date !== '—' && time !== '—') params.set('date', `${date}T${time.replace(' UTC', '')}Z`);
+  }
+  if (speedIndex !== REALTIME_INDEX) params.set('speed', speedSlug(speedIndex));
+  if (trueScale) params.set('scale', 'true');
+
+  const body = BODY[focus];
+  const radius = max(body.R, 1e-9);
+  const offset = [camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]]
+    .map((value) => Number((value / radius).toPrecision(7)));
+  params.set('cam', offset.join(','));
+  params.set('look', `${camera.yaw.toFixed(4)},${camera.pitch.toFixed(4)}`);
+  if (abs(fovDegrees - 50) > 0.05) params.set('fov', fovDegrees.toFixed(1));
+  if (!orbits) params.set('orbits', '0');
+  if (!labels) params.set('names', '0');
+  if (!minimapVisible) params.set('map', '0');
+  if (infoVisible) params.set('info', '1');
+  if (exposureBias) params.set('ev', exposureBias.toFixed(1));
+  if (toneMapper) params.set('tone', TONE_NAMES[toneMapper]);
+  if (!followFocus) params.set('follow', '0');
+  url.search = params.toString().replace(/%2C/g, ',');
+  url.hash = '#' + body.id;
+  return url.toString();
+}
+
+/** Keep the address bar in step with the view (throttled; never during a tour or fly-to). */
+function syncViewUrl(dt) {
+  if (headlessMode || menuOpen || tour || travel) return;
+  viewUrlSeconds += dt;
+  if (viewUrlSeconds < 1) return;
+  viewUrlSeconds = 0;
+  const href = buildViewUrl();
+  if (href === lastViewUrl) return;
+  lastViewUrl = href;
+  try { history.replaceState(null, '', href); } catch { /* file:// can refuse */ }
+}
+
+/** Apply the toggles and rates of a shared link (before the first frame). */
+function applyViewUrlSettings() {
+  if (headlessMode) return;
+  const params = queryParams;
+  if (params.get('orbits') === '0') orbits = false;
+  if (params.get('names') === '0') labels = false;
+  if (params.get('map') === '0') minimapVisible = false;
+  if (params.get('info') === '1') infoVisible = true;
+  if (params.get('follow') === '0') followFocus = false;
+  const ev = parseFloat(params.get('ev'));
+  if (Number.isFinite(ev)) exposureBias = clamp(round(ev * 2) / 2, -4, 4);
+  const fov = parseFloat(params.get('fov'));
+  if (Number.isFinite(fov)) setFov(fov);
+  const speed = params.get('speed');
+  if (speed) {
+    const index = SPEED_LABELS.findIndex((_, i) => speedSlug(i) === speed);
+    if (index >= 0) setSpeed(index);
+  }
+}
+
+/** Restore a shared camera pose; returns true when the link carried one. */
+function applyViewUrlCamera() {
+  if (headlessMode) return false;
+  const offset = (queryParams.get('cam') || '').split(',').map(Number);
+  const angles = (queryParams.get('look') || '').split(',').map(Number);
+  if (offset.length !== 3 || !offset.every(Number.isFinite)) return false;
+  const body = BODY[focus];
+  camera.x = body.pos[0] + offset[0] * body.R;
+  camera.y = body.pos[1] + offset[1] * body.R;
+  camera.z = body.pos[2] + offset[2] * body.R;
+  if (angles.length === 2 && angles.every(Number.isFinite)) {
+    camera.yaw = angles[0];
+    camera.pitch = clamp(angles[1], -1.53, 1.53);
+  } else {
+    lookAt(camera.x, camera.y, camera.z, body.pos[0], body.pos[1], body.pos[2]);
+  }
+  pushCameraOutOfBodies(1.0, false);
+  lastFocusIndex = focus;
+  lastFocusPosition[0] = body.pos[0];
+  lastFocusPosition[1] = body.pos[1];
+  lastFocusPosition[2] = body.pos[2];
+  exposure = exposureTarget = computeExposureTarget();
+  return true;
+}
+
+/** Copy the link of the current view. */
+function copyShareLink() {
+  const href = buildViewUrl();
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(href).then(
       () => showToast(T('toastLink')),
@@ -144,12 +201,5 @@ function togglePhotoMode() {
     openPopover(null);
     showToast(T('toastPhoto'), 2800);
   }
-  bodyElement.className = (menuOpen ? 'm' : 'g') + (photoMode && !menuOpen ? ' photo' : '');
-}
-
-/** Switch EN/IT and persist the choice. */
-function toggleLanguage() {
-  lang = lang === 'en' ? 'it' : 'en';
-  saveSetting('solarisLang', lang);
-  applyLanguage();
+  applyBodyClass();
 }

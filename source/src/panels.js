@@ -108,13 +108,13 @@ function buildEvents() {
   const list = $('evl');
   list.replaceChildren();
 
-  const events = [...EVENTS].sort((a, b) => Date.parse(a[3]) - Date.parse(b[3]));
+  const events = [...EVENTS].sort((a, b) => Date.parse(a[2]) - Date.parse(b[2]));
   for (const event of events) {
-    const [, englishTitle, italianTitle, isoDate, targetId] = event;
+    const [, title, isoDate, targetId] = event;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'pi';
-    button.innerHTML = `<span>${lang === 'it' ? italianTitle : englishTitle}</span><small>${isoDate.slice(0, 10)}</small>`;
+    button.innerHTML = `<span>${title}</span><small>${isoDate.slice(0, 10)}</small>`;
     button.onclick = () => {
       playUiTone(720, 0.024);
       clock.simDays = timestampToSimulationDay(Date.parse(isoDate));

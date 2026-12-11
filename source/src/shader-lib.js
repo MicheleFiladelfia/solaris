@@ -61,7 +61,8 @@ struct Uni {
   prevUp: vec4f, // previous-frame camera up xyz, valid flag
   prevCam: vec4f, // previous-frame absolute camera position xyz, reserved
   fx: vec4f, // focus distance (world units), aperture, DOF enable, photo filter id
-  tone: vec4f, // display transform: 0 ACES, 1 AgX, 2 PBR Neutral; yzw reserved
+  tone: vec4f, // display transform: 0 ACES, 1 AgX, 2 PBR Neutral; y Hi-Z valid, z detail, w SSAO
+  bake: vec4f, // baked-surface record slot + 1 (0 none), texel footprint (radii), last mip, reserved
 };
 
 fn vnoise(p: vec3f) -> f32 {
@@ -384,6 +385,9 @@ struct Body {
 @group(0) @binding(10) var sRingMs: sampler;
 @group(0) @binding(11) var tRingShadow: texture_3d<f32>;
 @group(0) @binding(12) var sRingShadow: sampler;
+@group(0) @binding(13) var tBakeA: texture_cube<f32>;
+@group(0) @binding(14) var tBakeB: texture_cube<f32>;
+@group(0) @binding(15) var sBake: sampler;
 
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 fn w2b(b: Body, v: vec3f) -> vec3f {

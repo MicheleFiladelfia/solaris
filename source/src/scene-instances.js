@@ -72,7 +72,9 @@ function writeBodyRecord(offset, body, parentSlot = -1, originX = 0, originY = 0
   data[offset + 28] = body.flux;
   data[offset + 29] = body.atmo ? body.atmo[1] : 0;
   data[offset + 30] = body.plume != null ? body.plume : 1;
-  data[offset + 31] = body.seed * 13.7 + 3.0;
+  // Ringed worlds: ring noise seed. Everything else: irregular-shape relief
+  // amplitude (0 = smooth ellipsoid), read by bodyShape() in W_BODY.
+  data[offset + 31] = body.ring ? body.seed * 13.7 + 3.0 : body.shape || 0;
 }
 
 /** Insertion sort of body indices by camera distance (nearest first). */

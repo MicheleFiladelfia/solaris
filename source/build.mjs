@@ -50,7 +50,8 @@ const FILES = [
   'audio.js',         // procedural ambience
   // --- GPU resources -------------------------------------------------------
   'gpu-buffers.js',   // scene/orbit/belt/marker buffers
-  'gpu-textures.js',  // land, galaxy, star textures
+  'gpu-textures.js',
+  'surface-bake.js',  // baked cubemap of the focused static world  // land, galaxy, star textures
   'gpu-bindings.js',  // layouts and long-lived bind groups
   'gpu-pipelines.js', // every render pipeline
   'sky.js',           // one-time cubemap + mip bake
@@ -65,6 +66,7 @@ const FILES = [
   'hud.js',           // telemetry, info card, localization
   'panels.js',        // world picker and events popover
   'actions.js',       // multi-subsystem user commands
+  'tour.js',          // cinematic tour (scripted camera shots)
   'keyboard.js',      // key commands + HUD button wiring
   'pointer.js',       // mouse look, drag/pinch, touch pad
   'menu.js',          // menu shell + pointer-lock lifecycle

@@ -65,7 +65,7 @@ const DWARFS = [
   { id: 'eris', name: 'Eris', kind: 27, r: 1163, pole: [140.0, 40.0], spin: 1.079, seed: 4.7,
     el: [67.78, 0.436, 44.04, 205.9, 187.4, 35.95, 0, 0, 0, 64.5, 0, 0],
     meta: ['Dwarf Planet', '1.65×10²² kg', '0.82 m/s²', '-243 °C', '25.9 h', '559.0 y'] },
-  { id: 'halley', name: '1P/Halley', kind: 29, r: 15, axes: [15, 8, 8], flat: 0.35, pole: [290.0, 45.0], spin: 2.2, seed: 9.7, comet: true,
+  { id: 'halley', name: '1P/Halley', kind: 29, r: 15, axes: [15, 8, 8], flat: 0.35, pole: [290.0, 45.0], spin: 2.2, seed: 9.7, shape: 0.16, comet: true,
     el: [17.8341, 0.96714, 162.2627, 236.9, 170.01, 58.42, 0, 0, 0, 477.96, 0, 0],
     meta: ['Comet', '2.2×10¹⁴ kg', '0.0003 m/s²', '-70 °C', '52.8 h', '75.3 y'] },
 ];
@@ -73,13 +73,13 @@ const DWARFS = [
 // The three largest main-belt asteroids: real J2000 elements, radii and IAU poles.
 // These are tracked worlds in their own right, so the belt is not just a texture.
 const ASTEROIDS = [
-  { id: 'vesta', name: 'Vesta', kind: 31, r: 262.7, axes: [286, 279, 223], flat: 0.22, pole: [309.0, 42.0], spin: 0.2226, seed: 2.3,
+  { id: 'vesta', name: 'Vesta', kind: 31, r: 262.7, axes: [286, 279, 223], flat: 0.22, pole: [309.0, 42.0], spin: 0.2226, seed: 2.3, shape: 0.07,
     el: [2.3615, 0.0887, 7.14, 172.04, 151.18, 103.81, 0, 0, 0, 999.0, 0, 0],
     meta: ['Asteroid', '2.59×10²⁰ kg', '0.22 m/s²', '-108 °C', '5.34 h', '3.63 y'] },
-  { id: 'pallas', name: 'Pallas', kind: 31, r: 272.0, axes: [290, 272, 238], flat: 0.15, pole: [180.0, -10.0], spin: 0.3256, seed: 6.7,
+  { id: 'pallas', name: 'Pallas', kind: 31, r: 272.0, axes: [290, 272, 238], flat: 0.15, pole: [180.0, -10.0], spin: 0.3256, seed: 6.7, shape: 0.05,
     el: [2.7727, 0.2313, 34.84, 388.28, 310.05, 173.10, 0, 0, 0, 661.0, 0, 0],
     meta: ['Asteroid', '2.04×10²⁰ kg', '0.21 m/s²', '-108 °C', '7.81 h', '4.62 y'] },
-  { id: 'hygiea', name: 'Hygiea', kind: 31, r: 216.5, axes: [225, 215, 210], flat: 0.10, pole: [280.0, 30.0], spin: 0.5790, seed: 8.4,
+  { id: 'hygiea', name: 'Hygiea', kind: 31, r: 216.5, axes: [225, 215, 210], flat: 0.10, pole: [280.0, 30.0], spin: 0.5790, seed: 8.4, shape: 0.025,
     el: [3.1415, 0.1125, 3.83, 464.50, 312.32, 283.20, 0, 0, 0, 548.0, 0, 0],
     meta: ['Asteroid', '8.67×10¹⁹ kg', '0.16 m/s²', '-120 °C', '13.9 h', '5.57 y'] },
 ];
@@ -92,15 +92,15 @@ const MOONS = [
   // phase = mean anomaly at J2000 (rad); node/w in degrees. The Moon carries
   // its real secular rates so nodes regress and eclipses land on the right day.
   { id: 'moon', name: 'Moon', parent: 'earth', kind: 4, r: 1737.4, a: 384400, P: 27.55455, e: 0.0549, inc: 5.145, node: 125.0445, w: -41.6913, phase: 2.3556, nodeRate: -0.0529539, wRate: 0.164358, frame: 'ecl', seed: 2.2 },
-  { id: 'phobos', name: 'Phobos', parent: 'mars', kind: 28, r: 11.27, axes: [13.0, 11.4, 9.1], a: 9376, P: 0.31891, e: 0.0151, inc: 1.1, node: 40, phase: 1.7, seed: 5.1 },
-  { id: 'deimos', name: 'Deimos', parent: 'mars', kind: 28, r: 6.2, axes: [7.5, 6.1, 5.2], a: 23463, P: 1.26244, e: 0.0003, inc: 1.8, node: 20, phase: 4.4, seed: 6.2 },
+  { id: 'phobos', name: 'Phobos', parent: 'mars', kind: 28, r: 11.27, axes: [13.0, 11.4, 9.1], a: 9376, P: 0.31891, e: 0.0151, inc: 1.1, node: 40, phase: 1.7, seed: 5.1, shape: 0.12 },
+  { id: 'deimos', name: 'Deimos', parent: 'mars', kind: 28, r: 6.2, axes: [7.5, 6.1, 5.2], a: 23463, P: 1.26244, e: 0.0003, inc: 1.8, node: 20, phase: 4.4, seed: 6.2, shape: 0.1 },
   // Galileans: J2000 mean longitudes (Meeus) minus each node, so the Laplace
   // resonance L1 - 3 L2 + 2 L3 = 180 deg holds and mutual eclipses are real.
   { id: 'io', name: 'Io', parent: 'jupiter', kind: 11, r: 1821.6, a: 421700, P: 1.7691378, e: 0.0041, inc: 0.04, node: 0, phase: 1.85142, seed: 3.3 },
   { id: 'europa', name: 'Europa', parent: 'jupiter', kind: 12, r: 1560.8, a: 671034, P: 3.5511810, e: 0.0090, inc: 0.47, node: 90, phase: 1.49629, seed: 7.7 },
   { id: 'ganymede', name: 'Ganymede', parent: 'jupiter', kind: 13, r: 2634.1, a: 1070412, P: 7.1545530, e: 0.0013, inc: 0.2, node: 180, phase: -1.03744, seed: 4.6 },
   { id: 'callisto', name: 'Callisto', parent: 'jupiter', kind: 14, r: 2410.3, a: 1882709, P: 16.6890184, e: 0.0074, inc: 0.19, node: 270, phase: 3.04461, seed: 9.4 },
-  { id: 'mimas', name: 'Mimas', parent: 'saturn', kind: 28, r: 198.2, a: 185539, P: 0.942422, e: 0.0196, inc: 1.57, node: 0, phase: 3.1, seed: 2.8 },
+  { id: 'mimas', name: 'Mimas', parent: 'saturn', kind: 28, r: 198.2, axes: [207.8, 196.7, 190.6], a: 185539, P: 0.942422, e: 0.0196, inc: 1.57, node: 0, phase: 3.1, seed: 2.8 },
   { id: 'enceladus', name: 'Enceladus', parent: 'saturn', kind: 16, r: 252.1, a: 238042, P: 1.370218, e: 0.0047, inc: 0.01, node: 30, phase: 5.4, seed: 8.3 },
   { id: 'tethys', name: 'Tethys', parent: 'saturn', kind: 21, r: 531.1, a: 294619, P: 1.887802, e: 0.0001, inc: 1.12, node: 50, phase: 0.6, seed: 4.1 },
   { id: 'dione', name: 'Dione', parent: 'saturn', kind: 21, r: 561.4, a: 377396, P: 2.736915, e: 0.0022, inc: 0.02, node: 95, phase: 3.9, seed: 6.4 },
@@ -117,28 +117,28 @@ const MOONS = [
   // (parent-centred, ecliptic J2000) propagated with a fixed mean period.
   // phase is the J2000 mean anomaly back-propagated from that epoch, so the
   // 2026 positions match Horizons; mean elements drift over decades.
-  { id: 'phoebe', name: 'Phoebe', parent: 'saturn', kind: 32, r: 106.5, axes: [109.2, 108.7, 101.5], a: 12895732, P: 550.30, e: 0.1818352, inc: 172.804619, node: 271.047105, w: 11.805701, phase: 0.8457342864, frame: 'ecl', seed: 7.4 },
-  { id: 'hyperion', name: 'Hyperion', parent: 'saturn', kind: 28, r: 135.0, axes: [180.1, 133.0, 102.5], a: 1476019.8, P: 21.1746, e: 0.0946513, inc: 27.052589, node: 169.491309, w: 81.988744, phase: 2.0640401406, frame: 'ecl', seed: 3.8 },
-  { id: 'nereid', name: 'Nereid', parent: 'neptune', kind: 32, r: 170, axes: [178, 170, 155], a: 5514512.1, P: 360.209, e: 0.7458624, inc: 5.041370, node: 319.374803, w: 296.756048, phase: 3.8235733053, frame: 'ecl', seed: 6.1 },
-  { id: 'proteus', name: 'Proteus', parent: 'neptune', kind: 32, r: 210, axes: [210, 202, 198], a: 117674.6, P: 1.12284, e: 0.0004109, inc: 29.059024, node: 48.712175, w: 337.311110, phase: 4.4992130969, frame: 'ecl', seed: 8.9 },
+  { id: 'phoebe', name: 'Phoebe', parent: 'saturn', kind: 32, r: 106.5, axes: [109.2, 108.7, 101.5], a: 12895732, P: 550.30, e: 0.1818352, inc: 172.804619, node: 271.047105, w: 11.805701, phase: 0.8457342864, frame: 'ecl', seed: 7.4, shape: 0.07 },
+  { id: 'hyperion', name: 'Hyperion', parent: 'saturn', kind: 33, r: 135.0, axes: [180.1, 133.0, 102.5], a: 1476019.8, P: 21.1746, e: 0.0946513, inc: 27.052589, node: 169.491309, w: 81.988744, phase: 2.0640401406, frame: 'ecl', seed: 3.8, shape: 0.24 },
+  { id: 'nereid', name: 'Nereid', parent: 'neptune', kind: 32, r: 170, axes: [178, 170, 155], a: 5514512.1, P: 360.209, e: 0.7458624, inc: 5.041370, node: 319.374803, w: 296.756048, phase: 3.8235733053, frame: 'ecl', seed: 6.1, shape: 0.09 },
+  { id: 'proteus', name: 'Proteus', parent: 'neptune', kind: 32, r: 210, axes: [210, 202, 198], a: 117674.6, P: 1.12284, e: 0.0004109, inc: 29.059024, node: 48.712175, w: 337.311110, phase: 4.4992130969, frame: 'ecl', seed: 8.9, shape: 0.1 },
   // Minor Uranian irregulars: JPL Horizons osculating elements at 2026-12-04,
   // retrograde ecliptic orbits, phase back-propagated to J2000. 2050 drift is
   // documented in the regression test (1.5M km Sycorax, 0.5M km Caliban).
-  { id: 'caliban', name: 'Caliban', parent: 'uranus', kind: 32, r: 36, axes: [36, 34, 32], a: 7163105.2, P: 579.2029, e: 0.0784289, inc: 139.508938, node: 175.711371, w: 344.018315, phase: 0.279432717, frame: 'ecl', seed: 4.3 },
-  { id: 'sycorax', name: 'Sycorax', parent: 'uranus', kind: 32, r: 75, axes: [75, 72, 68], a: 12239117.36, P: 1293.61154, e: 0.46186997, inc: 154.344046, node: 259.932042, w: 22.611951, phase: 4.765174867, frame: 'ecl', seed: 9.8 },
+  { id: 'caliban', name: 'Caliban', parent: 'uranus', kind: 32, r: 36, axes: [36, 34, 32], a: 7163105.2, P: 579.2029, e: 0.0784289, inc: 139.508938, node: 175.711371, w: 344.018315, phase: 0.279432717, frame: 'ecl', seed: 4.3, shape: 0.13 },
+  { id: 'sycorax', name: 'Sycorax', parent: 'uranus', kind: 32, r: 75, axes: [75, 72, 68], a: 12239117.36, P: 1293.61154, e: 0.46186997, inc: 154.344046, node: 259.932042, w: 22.611951, phase: 4.765174867, frame: 'ecl', seed: 9.8, shape: 0.13 },
 
-  { id: 'prospero', name: 'Prospero', parent: 'uranus', kind: 32, r: 25, axes: [25, 24, 22], a: 16207802.9, P: 1971.355512, e: 0.38532074, inc: 143.946978, node: 323.967172, w: 178.497457, phase: 4.185994259, frame: 'ecl', seed: 3.1 },
-  { id: 'setebos', name: 'Setebos', parent: 'uranus', kind: 32, r: 24, axes: [24, 23, 21], a: 17347420.2, P: 2182.886111, e: 0.47788594, inc: 149.995793, node: 254.817082, w: 8.828364, phase: 2.555927438, frame: 'ecl', seed: 4.4 },
-  { id: 'stephano', name: 'Stephano', parent: 'uranus', kind: 32, r: 16, axes: [16, 15, 14], a: 7961385.0, P: 678.674715, e: 0.15588778, inc: 141.625128, node: 190.118153, w: 33.180893, phase: 4.537522202, frame: 'ecl', seed: 5.2 },
-  { id: 'trinculo', name: 'Trinculo', parent: 'uranus', kind: 32, r: 9, axes: [9, 8, 7], a: 8496780.6, P: 748.273448, e: 0.20958692, inc: 166.20316, node: 199.798436, w: 167.174918, phase: 2.981182737, frame: 'ecl', seed: 6.6 },
-  { id: 'francisco', name: 'Francisco', parent: 'uranus', kind: 32, r: 11, axes: [11, 10, 9], a: 4277366.3, P: 267.265801, e: 0.1395122, inc: 147.503338, node: 103.959972, w: 124.491933, phase: 0.521985463, frame: 'ecl', seed: 7.2 },
-  { id: 'margaret', name: 'Margaret', parent: 'uranus', kind: 32, r: 10, axes: [10, 9, 8], a: 14361601.9, P: 1644.307579, e: 0.86778363, inc: 50.027527, node: 17.916004, w: 73.470279, phase: 5.633432233, frame: 'ecl', seed: 8.4 },
-  { id: 'ferdinand', name: 'Ferdinand', parent: 'uranus', kind: 32, r: 10, axes: [10, 9, 8], a: 20691535.8, P: 2843.595524, e: 0.32233298, inc: 168.020461, node: 228.638589, w: 175.652106, phase: 0.563822076, frame: 'ecl', seed: 2.7 },
-  { id: 'halimede', name: 'Halimede', parent: 'neptune', kind: 32, r: 31, axes: [31, 30, 28], a: 16571987.6, P: 1876.53033, e: 0.25220884, inc: 112.800701, node: 218.147523, w: 156.218685, phase: 4.008884423, frame: 'ecl', seed: 3.9 },
-  { id: 'sao', name: 'Sao', parent: 'neptune', kind: 32, r: 22, axes: [22, 21, 19], a: 48965724.7, P: 9530.857364, e: 0.16908314, inc: 122.393155, node: 321.849002, w: 145.461646, phase: 2.998463634, frame: 'ecl', seed: 5.1 },
-  { id: 'laomedeia', name: 'Laomedeia', parent: 'neptune', kind: 32, r: 21, axes: [21, 20, 18], a: 22204346.6, P: 2910.386629, e: 0.13721301, inc: 53.10752, node: 59.694162, w: 65.197399, phase: 0.200056382, frame: 'ecl', seed: 6.3 },
-  { id: 'psamathe', name: 'Psamathe', parent: 'neptune', kind: 32, r: 20, axes: [20, 19, 17], a: 23599541.1, P: 3188.959671, e: 0.40462383, inc: 39.060013, node: 48.422061, w: 139.416858, phase: 2.764366076, frame: 'ecl', seed: 7.8 },
-  { id: 'neso', name: 'Neso', parent: 'neptune', kind: 32, r: 30, axes: [30, 29, 27], a: 49312663.7, P: 9632.330676, e: 0.73604275, inc: 142.635813, node: 74.005337, w: 110.107562, phase: 3.343144271, frame: 'ecl', seed: 9.1 },
+  { id: 'prospero', name: 'Prospero', parent: 'uranus', kind: 32, r: 25, axes: [25, 24, 22], a: 16207802.9, P: 1971.355512, e: 0.38532074, inc: 143.946978, node: 323.967172, w: 178.497457, phase: 4.185994259, frame: 'ecl', seed: 3.1, shape: 0.13 },
+  { id: 'setebos', name: 'Setebos', parent: 'uranus', kind: 32, r: 24, axes: [24, 23, 21], a: 17347420.2, P: 2182.886111, e: 0.47788594, inc: 149.995793, node: 254.817082, w: 8.828364, phase: 2.555927438, frame: 'ecl', seed: 4.4, shape: 0.13 },
+  { id: 'stephano', name: 'Stephano', parent: 'uranus', kind: 32, r: 16, axes: [16, 15, 14], a: 7961385.0, P: 678.674715, e: 0.15588778, inc: 141.625128, node: 190.118153, w: 33.180893, phase: 4.537522202, frame: 'ecl', seed: 5.2, shape: 0.13 },
+  { id: 'trinculo', name: 'Trinculo', parent: 'uranus', kind: 32, r: 9, axes: [9, 8, 7], a: 8496780.6, P: 748.273448, e: 0.20958692, inc: 166.20316, node: 199.798436, w: 167.174918, phase: 2.981182737, frame: 'ecl', seed: 6.6, shape: 0.13 },
+  { id: 'francisco', name: 'Francisco', parent: 'uranus', kind: 32, r: 11, axes: [11, 10, 9], a: 4277366.3, P: 267.265801, e: 0.1395122, inc: 147.503338, node: 103.959972, w: 124.491933, phase: 0.521985463, frame: 'ecl', seed: 7.2, shape: 0.13 },
+  { id: 'margaret', name: 'Margaret', parent: 'uranus', kind: 32, r: 10, axes: [10, 9, 8], a: 14361601.9, P: 1644.307579, e: 0.86778363, inc: 50.027527, node: 17.916004, w: 73.470279, phase: 5.633432233, frame: 'ecl', seed: 8.4, shape: 0.13 },
+  { id: 'ferdinand', name: 'Ferdinand', parent: 'uranus', kind: 32, r: 10, axes: [10, 9, 8], a: 20691535.8, P: 2843.595524, e: 0.32233298, inc: 168.020461, node: 228.638589, w: 175.652106, phase: 0.563822076, frame: 'ecl', seed: 2.7, shape: 0.13 },
+  { id: 'halimede', name: 'Halimede', parent: 'neptune', kind: 32, r: 31, axes: [31, 30, 28], a: 16571987.6, P: 1876.53033, e: 0.25220884, inc: 112.800701, node: 218.147523, w: 156.218685, phase: 4.008884423, frame: 'ecl', seed: 3.9, shape: 0.13 },
+  { id: 'sao', name: 'Sao', parent: 'neptune', kind: 32, r: 22, axes: [22, 21, 19], a: 48965724.7, P: 9530.857364, e: 0.16908314, inc: 122.393155, node: 321.849002, w: 145.461646, phase: 2.998463634, frame: 'ecl', seed: 5.1, shape: 0.13 },
+  { id: 'laomedeia', name: 'Laomedeia', parent: 'neptune', kind: 32, r: 21, axes: [21, 20, 18], a: 22204346.6, P: 2910.386629, e: 0.13721301, inc: 53.10752, node: 59.694162, w: 65.197399, phase: 0.200056382, frame: 'ecl', seed: 6.3, shape: 0.13 },
+  { id: 'psamathe', name: 'Psamathe', parent: 'neptune', kind: 32, r: 20, axes: [20, 19, 17], a: 23599541.1, P: 3188.959671, e: 0.40462383, inc: 39.060013, node: 48.422061, w: 139.416858, phase: 2.764366076, frame: 'ecl', seed: 7.8, shape: 0.13 },
+  { id: 'neso', name: 'Neso', parent: 'neptune', kind: 32, r: 30, axes: [30, 29, 27], a: 49312663.7, P: 9632.330676, e: 0.73604275, inc: 142.635813, node: 74.005337, w: 110.107562, phase: 3.343144271, frame: 'ecl', seed: 9.1, shape: 0.13 },
 ];
 
 // iconic spacecraft tracked in real time
@@ -190,4 +190,4 @@ const ATMO = {
 };
 
 // travel preset distances, in body radii
-const VIEW_DISTANCE_IN_RADII = { 0: 4.6, 1: 4.0, 2: 4.4, 3: 4.2, 4: 6.2, 5: 4.0, 6: 4.0, 7: 5.6, 8: 4.8, 9: 4.6, 10: 5.4, 27: 5.2, 29: 26.0, 31: 5.6, 32: 5.6 };
+const VIEW_DISTANCE_IN_RADII = { 0: 4.6, 1: 4.0, 2: 4.4, 3: 4.2, 4: 6.2, 5: 4.0, 6: 4.0, 7: 5.6, 8: 4.8, 9: 4.6, 10: 5.4, 27: 5.2, 29: 26.0, 31: 5.6, 32: 5.6, 33: 5.0 };

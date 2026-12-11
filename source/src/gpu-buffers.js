@@ -93,7 +93,7 @@ function writeVelocityBody(data, index, body) {
 
 /** Create the scene, orbit, belt, and marker buffers. Call after buildBodies(). */
 function initGpuBuffers() {
-  uniformFloats = new Float32Array(72);
+  uniformFloats = new Float32Array(76);
   uniformBuffer = device.createBuffer({
     size: uniformFloats.byteLength,
     usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST,
