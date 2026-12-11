@@ -5,39 +5,64 @@
 // shader turns them into native-resolution PSFs, so they never blur with FOV.
 // ============================================================================
 
-const NAMED_STARS = [
-  // RA hours, Dec deg, V magnitude, B-V
-  [6.75248, -16.7161, -1.46, 0.00], [6.39920, -52.6957, -0.74, 0.15],
-  [14.6599, -60.8351, -0.27, 0.71], [14.2610, 19.1824, -0.05, 1.23],
-  [18.6156, 38.7837, 0.03, 0.00], [5.27815, 45.9980, 0.08, 0.80],
-  [5.24230, -8.2016, 0.13, -0.03], [7.65503, 5.2250, 0.34, 0.42],
-  [1.62857, -57.2367, 0.46, -0.16], [5.91953, 7.4070, 0.50, 1.85],
-  [14.0637, -60.3730, 0.61, -0.23], [19.8464, 8.8683, 0.77, 0.22],
-  [12.4433, -63.0991, 0.77, -0.24], [4.59868, 16.5093, 0.85, 1.54],
-  [16.4901, -26.4320, 1.09, 1.83], [13.4199, -11.1613, 1.04, -0.23],
-  [7.75526, 28.0262, 1.14, 1.00], [22.9608, -29.6222, 1.16, 0.09],
-  [20.6905, 45.2803, 1.25, 0.09], [12.7953, -59.6888, 1.25, -0.23],
-  [10.1395, 11.9672, 1.35, -0.11], [6.97707, -28.9721, 1.50, -0.21],
-  [7.57665, 31.8883, 1.58, 0.03], [12.5194, -57.1132, 1.59, 1.60],
-  [17.5601, -37.1038, 1.62, -0.22], [5.41885, 6.3497, 1.64, -0.22],
-  [5.43820, 28.6075, 1.65, -0.13], [9.22000, -69.7172, 1.67, 0.00],
-  [5.60356, -1.2019, 1.69, -0.18], [22.1372, -46.9609, 1.74, -0.13],
-  [12.9004, 55.9598, 1.77, -0.02], [3.40538, 49.8612, 1.79, 0.48],
-  [11.0621, 61.7510, 1.79, 1.07], [7.13986, -26.3932, 1.83, 0.67],
-  [18.4029, -34.3846, 1.85, -0.03], [8.37524, -59.5095, 1.86, 1.28],
-  [13.7923, 49.3133, 1.86, -0.19], [5.99215, 44.9474, 1.90, 0.08],
-  [16.8111, -69.0277, 1.91, 1.44], [6.62854, 16.3993, 1.93, 0.00],
-  [20.4275, -56.7351, 1.94, -0.12], [8.74492, -54.7086, 1.96, 0.04],
-  [6.37792, -17.9559, 1.98, -0.23], [9.45979, -8.6586, 1.98, 1.44],
-  [2.11955, 23.4624, 2.00, 1.15], [2.53019, 89.2641, 1.98, 0.60],
-  [10.3328, 19.8415, 2.08, 1.13], [0.72649, -17.9866, 2.04, 1.02],
-  [13.3988, 54.9254, 2.23, 0.02], [3.13615, 40.9556, 2.12, -0.05],
-  [2.06498, 42.3297, 2.10, 1.37], [17.5822, 12.5600, 2.08, 1.17],
-  [15.5781, 26.7147, 2.22, 1.15], [5.58563, 9.9342, 2.23, -0.18],
-  [11.8972, 53.6948, 2.37, 0.00], [5.79594, -9.6696, 2.07, -0.16],
-  [4.94990, 33.1661, 2.62, 1.53], [7.40158, 8.2893, 2.29, -0.11],
-  [17.9434, 51.4889, 2.24, 0.98], [3.77210, 24.1051, 2.87, -0.09],
-];
+/** Decode the packed Yale Bright Star Catalogue (see tools/stars.mjs). */
+function decodeStarCatalog() {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const text = STAR_CATALOG_DATA;
+  const bytes = new Uint8Array(Math.floor(text.replace(/=+$/, '').length * 3 / 4));
+  let buffer = 0, bits = 0, written = 0;
+  for (let i = 0; i < text.length && text[i] !== '='; i++) {
+    buffer = (buffer << 6) | alphabet.indexOf(text[i]);
+    bits += 6;
+    if (bits >= 8) { bits -= 8; bytes[written++] = (buffer >> bits) & 255; }
+  }
+  const n = STAR_CATALOG_COUNT;
+  const catalog = {
+    n,
+    ra: new Float64Array(n), dec: new Float64Array(n), mag: new Float32Array(n),
+    bv: new Float32Array(n), pmRa: new Float32Array(n), pmDec: new Float32Array(n),
+  };
+  const read = (bit, width) => {
+    let value = 0;
+    for (let b = 0; b < width; b++, bit++) value |= ((bytes[bit >> 3] >> (bit & 7)) & 1) << b;
+    return value;
+  };
+  const signed12 = (v) => (v & 2048 ? v - 4096 : v);
+  const MAS = PI / 180 / 3600 / 1000;
+  for (let k = 0; k < n; k++) {
+    const bit = k * 80;
+    catalog.ra[k] = read(bit, 20) / 1048576 * TAU;
+    catalog.dec[k] = (read(bit + 20, 20) / 1048575 - 0.5) * PI;
+    catalog.mag[k] = read(bit + 40, 8) / 30 - 1.6;
+    catalog.bv[k] = read(bit + 48, 7) / 50 - 0.4;
+    catalog.pmRa[k] = signed12(read(bit + 55, 12)) * 4 * MAS; // mu_alpha*, rad/yr
+    catalog.pmDec[k] = signed12(read(bit + 67, 12)) * 4 * MAS;
+  }
+  return catalog;
+}
+
+let starCatalogCache = null;
+const starCatalog = () => (starCatalogCache ||= decodeStarCatalog());
+
+/**
+ * Ecliptic J2000 direction of catalogue star k at `years` after J2000: the
+ * proper motion carries each star along its own great circle (Barnard-class
+ * movers shift by arcminutes across 1800-2100).
+ */
+function catalogStarDirection(k, years, out) {
+  const c = starCatalog();
+  const dec = c.dec[k] + c.pmDec[k] * years;
+  const ra = c.ra[k] + c.pmRa[k] * years / max(cos(c.dec[k]), 1e-3);
+  const cd = cos(dec);
+  const x = cd * cos(ra), y = cd * sin(ra), z = sin(dec);
+  // equatorial J2000 -> ecliptic J2000
+  const ce = 0.9174821430652418, se = 0.3977769691083922;
+  out[0] = x;
+  out[1] = ce * y + se * z;
+  out[2] = -se * y + ce * z;
+  return out;
+}
+
 
 /**
  * Ecliptic → galactic rotation, so the Milky Way runs through the real zodiac.
@@ -135,10 +160,10 @@ function sampleSpectralClass(random) {
 
 /**
  * Build packed star data: direction (3), flux, colour (3), PSF size.
- * The 60 brightest catalogue stars are inserted first, then a synthetic
- * magnitude-limited sky fills the rest.
+ * The catalogue stars come first (brightest first), then a synthetic
+ * magnitude-limited field fills the rest.
  */
-function buildStars(count, seed) {
+function buildStars(count, seed, epochDays = 0) {
   const random = createRandom(seed);
   const galactic = galacticMatrix();
   const data = new Float32Array(count * 8);
@@ -160,9 +185,14 @@ function buildStars(count, seed) {
     data[offset + 7] = 0.75 + clamp((6.5 - magnitude) * 0.16, 0, 1.65);
   };
 
-  // Real bright stars: RA is in hours, Dec in degrees.
-  for (const [raHours, decDegrees, magnitude, bv] of NAMED_STARS) {
-    pushStar(iauPoleToEcliptic(raHours * 15, decDegrees), magnitude, bv);
+  // Every naked-eye star is real: the Yale Bright Star Catalogue, at the
+  // epoch's proper-motion positions. The synthetic sky only adds the fainter
+  // field below the catalogue limit.
+  const catalog = starCatalog();
+  const years = epochDays / 365.25;
+  const direction = [0, 0, 0];
+  for (let k = 0; k < catalog.n && written < count; k++) {
+    pushStar(catalogStarDirection(k, years, direction), catalog.mag[k], catalog.bv[k]);
   }
 
   while (written < count) {
@@ -181,7 +211,9 @@ function buildStars(count, seed) {
     const dz = galactic[0][2] * gx + galactic[1][2] * gy + galactic[2][2] * gz;
     const length = hypot(dx, dy, dz) || 1;
 
-    const magnitude = 7.0 + Math.log10(max(random(), 1e-6)) / 0.6;
+    // star counts grow ~4x per magnitude: most of the field sits near 9
+    let magnitude = 9.0 + Math.log10(max(random(), 1e-6)) / 0.6;
+    if (magnitude < 6.7) magnitude = 6.7 + random() * 0.6;
     const bv = sampleSpectralClass(random);
     pushStar([dx / length, dy / length, dz / length], magnitude, bv);
   }

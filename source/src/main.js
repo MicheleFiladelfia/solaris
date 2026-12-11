@@ -239,6 +239,7 @@ function frame(now) {
   }
 
   updateWorldIfNeeded();
+  refreshStarEpoch();
   followFocusedBody();
   updateCamera(dt);
   updateExposure(dt);

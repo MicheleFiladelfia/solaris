@@ -227,7 +227,17 @@ function updateBodyOrientations(days) {
         // faces the mean Earth, so the near side is the one we really see.
         const mean = (218.3164477 + 481267.88123421 * days / JULIAN_CENTURY_DAYS) * DEG;
         towardParent[0] = -cos(mean); towardParent[1] = -sin(mean); towardParent[2] = 0;
-        lockedRotationMatrix(ECLIPTIC_NORTH, towardParent, body.mat);
+        // Cassini's laws: the spin axis is tilted 1.543 deg from the ecliptic
+        // pole, on the far side from the orbit pole, and follows the node's
+        // 18.6-year regression. Together with the 5.1 deg orbital tilt this
+        // is the libration in latitude (+-6.7 deg): we see over both poles.
+        const node = (125.0445479 - 1934.1362891 * days / JULIAN_CENTURY_DAYS) * DEG;
+        const tilt = 1.543 * DEG;
+        lunarPole[0] = -sin(tilt) * sin(node);
+        lunarPole[1] = sin(tilt) * cos(node);
+        lunarPole[2] = cos(tilt);
+        body.pole = lunarPole;
+        lockedRotationMatrix(lunarPole, towardParent, body.mat);
       } else {
         towardParent[0] = parent.pos[0] - body.pos[0];
         towardParent[1] = parent.pos[1] - body.pos[1];
@@ -241,7 +251,13 @@ function updateBodyOrientations(days) {
     // Earth's spin uses the sidereal-angle formula so the prime meridian is
     // Greenwich. Moons use the tidal-lock angle computed above; everything
     // else is a simple sidereal period around its IAU pole.
-    if (body.kind === 3) spin = earthRotationAngle(days);
+    if (body.kind === 3) {
+      // Precession: the IAU pole of date drifts ~0.6 deg per century, so in
+      // 1800 Polaris sat almost 2 deg from the celestial pole.
+      const centuries = days / JULIAN_CENTURY_DAYS;
+      body.pole = iauPoleToEcliptic(-0.641 * centuries, 90 - 0.557 * centuries);
+      spin = earthRotationAngle(days);
+    }
     else if (body.w0 != null && body.wdot != null) {
       // IAU WGCCRE prime meridian: W = W0 + Wdot * d (degrees).
       spin = (body.w0 + body.wdot * days) * DEG + body.meridian;
@@ -250,6 +266,8 @@ function updateBodyOrientations(days) {
     bodyRotationMatrix(body.pole, spin, body.mat);
   }
 }
+
+const lunarPole = [0, 0, 1];
 
 /** Advance the whole system to a simulation day (days since J2000). */
 function updateWorld(days) {

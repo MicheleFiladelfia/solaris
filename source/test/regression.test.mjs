@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, '../src');
 const pureSources = [
   'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js', 'vsop87-data.js', 'vsop87.js', 'moon-ephemeris.js',
-  'saturnian.js', 'eclipse.js', 'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'stars.js', 'rings.js', 'shots.js',
+  'saturnian.js', 'eclipse.js', 'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'star-catalog.js', 'stars.js', 'rings.js', 'shots.js',
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),

@@ -632,3 +632,18 @@ window.__eclipsePath = (iso, stepMinutes = 2) => {
   const day = (Date.parse(iso) - EPOCH) / 864e5;
   return eclipsePathTable(day, stepMinutes, false);
 };
+
+/** Aim the camera for sky checks: __look(yaw, pitch, fovDeg[, x, y, z]); hides bodies' labels. */
+window.__look = (yaw, pitch, fov = 50, x, y, z) => {
+  travel = null;
+  cinematicOrbitTime = 0;
+  followFocus = false;
+  if (x !== undefined) { camera.x = x; camera.y = y; camera.z = z; }
+  camera.yaw = yaw; camera.pitch = pitch; camera.roll = 0;
+  setFov(fov);
+  updateCameraBasis();
+  exposure = exposureTarget = computeExposureTarget();
+  renderFrame();
+  renderFrame();
+  return window.__info();
+};

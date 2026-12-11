@@ -132,10 +132,33 @@ function initGpuTextures() {
 
   // Point stars are stored as directions + flux + colour, not as a texture.
   starCount = qualityLevel > 1 ? 12000 : qualityLevel ? 22000 : 36000;
-  starData = buildStars(starCount, 47);
+  starData = buildStars(starCount, 47, clock.simDays);
+  starEpochDays = clock.simDays;
   starBuffer = device.createBuffer({
     size: starData.byteLength,
     usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
   });
   gpuQueue.writeBuffer(starBuffer, 0, starData);
+}
+
+let starEpochDays = 0;
+const starEpochScratch = [0, 0, 0];
+
+/**
+ * Proper motion: move the catalogue stars to the current epoch when the
+ * clock has drifted by more than half a year (a 9,000-star rewrite, <1 ms).
+ */
+function refreshStarEpoch() {
+  if (!starBuffer || abs(clock.simDays - starEpochDays) < 182) return;
+  starEpochDays = clock.simDays;
+  const catalog = starCatalog();
+  const years = starEpochDays / 365.25;
+  const n = min(catalog.n, starCount);
+  for (let k = 0; k < n; k++) {
+    catalogStarDirection(k, years, starEpochScratch);
+    starData[k * 8] = starEpochScratch[0];
+    starData[k * 8 + 1] = starEpochScratch[1];
+    starData[k * 8 + 2] = starEpochScratch[2];
+  }
+  gpuQueue.writeBuffer(starBuffer, 0, starData, 0, n * 8);
 }

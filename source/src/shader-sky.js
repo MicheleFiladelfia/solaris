@@ -91,31 +91,41 @@ const W_STARS = W_LIB + /*wgsl*/`
 struct Star { p: vec4f, c: vec4f };
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> ST: array<Star>;
-struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) spikes: f32 };
+struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) spikes: f32, @location(3) rpx: f32 };
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
   let s = ST[ii];
   let d = s.p.xyz;
   let zf = dot(d, U.fwd.xyz);
   let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
-  if (zf <= 0.02) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.spikes = 0.0; return o; }
+  if (zf <= 0.02) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.spikes = 0.0; o.rpx = 1.0; return o; }
   let ndc = vec2f(dot(d, U.rgt.xyz) / U.rgt.w, dot(d, U.upv.xyz) / U.fwd.w) / zf;
-  let rpx = s.c.w;
-  let size = vec2f(rpx * 2.0 * U.scr.z, rpx * 2.0 * U.scr.w) * 1.18;
+  // Optical point-spread function in pixels: a fixed core plus a Moffat glare
+  // halo. The halo is drawn out to where it falls below ~1/300 of white
+  // after exposure, so a bright star shows a larger glow, as in an eye or
+  // a camera, while its peak saturates like any real sensor.
+  let eff = s.p.w * U.misc2.y * max(U.misc2.z, 1e-6);
+  let reach = 1.3 * pow(max(eff, 1e-4) * 18.0, 0.31);
+  let rpx = clamp(max(s.c.w * 1.18, reach), 1.0, 46.0);
+  let size = vec2f(rpx * 2.0 * U.scr.z, rpx * 2.0 * U.scr.w);
   o.p = vec4f((ndc + corner * size) * zf, 0.0, zf);
   o.uv = corner;
   o.col = s.c.rgb * s.p.w;
   o.spikes = select(0.0, 1.0, s.p.w > 0.28);
+  o.rpx = rpx;
   return o;
 }
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let r2 = dot(in.uv, in.uv);
   if (r2 > 1.0) { discard; }
   let win = smoothstep(1.0, 0.55, r2);
-  let core = exp(-r2 * 12.0);
-  let halo = 0.065 / (1.0 + r2 * 12.0) * smoothstep(0.0, 0.12, r2);
-  let sp = (exp(-abs(in.uv.x) * 9.0 - abs(in.uv.y) * 1.8) + exp(-abs(in.uv.y) * 9.0 - abs(in.uv.x) * 1.8)) * in.spikes * 0.035;
-  let a = (core + halo * 0.5 + sp) * win;
+  let rp = sqrt(r2) * in.rpx; // radius in pixels
+  let core = exp(-rp * rp * 2.0);
+  let halo = 0.055 / pow(1.0 + rp * rp / 1.6, 1.6);
+  let px = in.uv * in.rpx;
+  let sp = (exp(-abs(px.x) * 1.6 - abs(px.y) * 0.22) + exp(-abs(px.y) * 1.6 - abs(px.x) * 0.22)) * in.spikes * 0.012
+    * smoothstep(0.6, 2.0, rp);
+  let a = (core + halo + sp) * win;
   return vec4f(in.col * a * U.misc2.y, 1.0);
 }
 `;
