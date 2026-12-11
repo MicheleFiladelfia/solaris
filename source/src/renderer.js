@@ -71,6 +71,13 @@ function encodeBodiesAndRings(pass) {
       pass.setBindGroup(0, group.bindGroup);
       pass.drawIndirect(group.indirectBuffer, 0);
     }
+    // the individual fragments exist only for a camera inside Saturn's rings
+    for (const group of ringGroups) {
+      if (!group.near) continue;
+      pass.setPipeline(ringNearPipeline);
+      pass.setBindGroup(0, group.bindGroup);
+      pass.draw(4, RING_NEAR_INSTANCES);
+    }
     pass.setBindGroup(0, sceneBindGroup);
   }
 }
@@ -78,24 +85,25 @@ function encodeBodiesAndRings(pass) {
 /** Heliocentric paths in map view; local moon orbits near a planet. */
 function encodeOrbitLines(pass) {
   if (!orbits || isDebugPassEnabled('noorbit')) return;
+  const angular = atan2(BODY[focus].R, max(bodyDistances[focus], BODY[focus].R));
 
-  const nearFocus = atan2(BODY[focus].R, max(bodyDistances[focus], BODY[focus].R)) < 0.1;
-  if (nearFocus) {
-    pass.setPipeline(orbitPipeline);
+  pass.setPipeline(orbitPipeline);
+  if (angular < 0.20) {
     pass.setBindGroup(0, orbitDimBindGroup);
-    pass.draw(ORBIT_N, HELIOS.length, 0, 0);
+    pass.draw(6, ORBIT_SEG * HELIOS.length, 0, 0);
 
     const orbitIndex = BODY[focus].orbitIdx >= 0 ? BODY[focus].orbitIdx : -1;
     if (orbitIndex >= 0) {
       pass.setBindGroup(0, orbitHotBindGroup);
-      pass.draw(ORBIT_N, 1, 0, orbitIndex);
+      pass.draw(6, ORBIT_SEG, 0, orbitIndex * ORBIT_SEG);
     }
   }
 
-  if (visibleMoonOrbitCount && !nearFocus) {
-    pass.setPipeline(orbitPipeline);
+  // Moon orbits belong to the view of a planetary system: not when skimming a
+  // surface, and not from so far away that they collapse into the planet.
+  if (visibleMoonOrbitCount && angular < 0.35 && angular > 0.0015) {
     pass.setBindGroup(0, orbitMoonBindGroup);
-    pass.draw(MOON_N, visibleMoonOrbitCount, 0, 0);
+    pass.draw(6, MOON_SEG * visibleMoonOrbitCount, 0, 0);
   }
 }
 

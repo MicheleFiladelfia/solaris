@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -849,4 +849,55 @@ test('astronomical event bookmarks reference real catalogue bodies inside the su
     const day = (ts - m.EPOCH) / 864e5;
     assert.ok(day >= m.SIM_MIN && day <= m.SIM_MAX, `event ${id} day ${day} out of range`);
   }
+});
+
+test('IAU prime meridians are measured from the ICRF equator node', () => {
+  const D = Math.PI / 180;
+  for (const planet of m.PLANETS.filter((p) => p.w0 != null)) {
+    const [ra, dec] = planet.pole;
+    const pole = m.iauPoleToEcliptic(ra, dec);
+    const W = (planet.w0 + planet.wdot * 9840) * D;
+    const mat = m.bodyRotationMatrix(pole, W + m.iauMeridianOffset(pole, ra), new Float64Array(9));
+    // Reference: node Q = (alpha0 + 90, 0), then rotate by W about the pole.
+    const node = m.iauPoleToEcliptic(ra + 90, 0);
+    const side = [pole[1] * node[2] - pole[2] * node[1], pole[2] * node[0] - pole[0] * node[2], pole[0] * node[1] - pole[1] * node[0]];
+    const expected = node.map((q, i) => q * Math.cos(W) + side[i] * Math.sin(W));
+    const dot = mat[0] * expected[0] + mat[3] * expected[1] + mat[6] * expected[2];
+    assert.ok(dot > 0.99999, `${planet.id}: ${(Math.acos(Math.min(1, dot)) / D).toFixed(2)} deg off`);
+  }
+});
+
+test('tidally locked worlds keep longitude zero toward their parent, right-handed', () => {
+  const toward = [0.3, -0.8, 0.2];
+  const mat = m.lockedRotationMatrix([0.1, 0.05, 0.99], toward, new Float64Array(9));
+  const local = w2b(mat, toward);
+  assert.ok(local[0] > 0 && Math.abs(local[1]) < 1e-9, `sub-parent longitude ${local}`);
+  const det = mat[0] * (mat[4] * mat[8] - mat[5] * mat[7]) - mat[1] * (mat[3] * mat[8] - mat[5] * mat[6]) + mat[2] * (mat[3] * mat[7] - mat[4] * mat[6]);
+  assert.ok(Math.abs(det - 1) < 1e-9, `det ${det}`);
+});
+
+test('path fraction locates a body along its orbit polyline', () => {
+  const samples = 4096;
+  const path = new Float32Array((samples + 1) * 4);
+  for (let i = 0; i <= samples; i++) {
+    const a = (i / samples) * 2 * Math.PI;
+    path.set([100 * Math.cos(a), 100 * Math.sin(a), 0, 1], i * 4);
+  }
+  for (const t of [0.0, 0.123, 0.5, 0.9991]) {
+    const found = m.pathFraction(path, 0, samples, [100 * Math.cos(t * 2 * Math.PI), 100 * Math.sin(t * 2 * Math.PI), 0]);
+    const error = Math.abs(((found - t + 1.5) % 1) - 0.5);
+    assert.ok(error < 2 / samples, `t=${t} found=${found}`);
+  }
+});
+
+test('free flight stays brisk near a planet and scales with altitude', () => {
+  const earth = 1, jupiter = 11.2;
+  // skimming: a planet radius is crossed in a few seconds
+  assert.ok(m.flightSpeed({ distance: 0.05, radius: earth }, 0) >= 0.2);
+  assert.ok(m.flightSpeed({ distance: 0.5, radius: jupiter }, 0) >= 2);
+  // higher up is faster, and Shift multiplies
+  assert.ok(m.flightSpeed({ distance: 20, radius: earth }, 0) > 10);
+  assert.equal(m.flightSpeed({ distance: 20, radius: earth }, 1), 6 * m.flightSpeed({ distance: 20, radius: earth }, 0));
+  // tiny moons stay controllable
+  assert.ok(m.flightSpeed({ distance: 0.001, radius: 0.002 }, 0) <= 0.005);
 });

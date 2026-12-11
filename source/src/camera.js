@@ -31,12 +31,14 @@ function updateCameraBasis() {
   camera.forwardX = cp * cy;
   camera.forwardY = cp * sy;
   camera.forwardZ = sp;
-  camera.rightX = sy;
-  camera.rightY = -cy;
+  // upside = -1 rolls the view by 180 degrees (see diveIntoRings)
+  const roll = camera.upside || 1;
+  camera.rightX = sy * roll;
+  camera.rightY = -cy * roll;
   camera.rightZ = 0;
-  camera.upX = -sp * cy;
-  camera.upY = -sp * sy;
-  camera.upZ = cp;
+  camera.upX = -sp * cy * roll;
+  camera.upY = -sp * sy * roll;
+  camera.upZ = cp * roll;
 }
 
 /** Read the world body id from the URL hash; -1 when absent/unknown. */
@@ -54,6 +56,7 @@ function applyHashFocus() {
 
 /** Teleport to a body’s presentation pose and resync the follow bookkeeping. */
 function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 1) {
+  camera.upside = 1;
   const position = bodyPose(index, azimuth, elevation, distanceMultiplier);
   const body = BODY[index];
   lookAt(position[0], position[1], position[2], body.pos[0], body.pos[1], body.pos[2]);
@@ -65,11 +68,13 @@ function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 
   lastFocusPosition[1] = body.pos[1];
   lastFocusPosition[2] = body.pos[2];
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
+  exposure = exposureTarget = computeExposureTarget();
 }
 
 /** Start the eased fly-to animation toward body `index`. */
 function startTravel(index, instant) {
   focus = index;
+  camera.upside = 1;
   cinematicOrbitTime = 0;
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
   look.accumulatorX = look.accumulatorY = look.smoothedX = look.smoothedY = 0;
@@ -98,6 +103,42 @@ function startTravel(index, instant) {
     sx: camera.x, sy: camera.y, sz: camera.z,
     fx0: cp * cy, fy0: cp * sy, fz0: sp,
   };
+}
+
+/** Height of a point above a body's ring plane (Infinity outside the annulus). */
+function ringAltitude(body, x, y, z) {
+  return heightOverRing(body, bodyPole(body), x, y, z);
+}
+
+/** Jump to a spot just above the sunlit face of Saturn's B ring. */
+function diveIntoRings() {
+  const index = BODY.findIndex((body) => body.id === 'saturn');
+  const body = BODY[index];
+  const pole = bodyPole(body);
+  const sun = sunwardDirection(body);
+  const lift = sun[0] * pole[0] + sun[1] * pole[1] + sun[2] * pole[2];
+  // radial unit vector toward the Sun side, and the direction of orbital motion
+  let radial = [sun[0] - pole[0] * lift, sun[1] - pole[1] * lift, sun[2] - pole[2] * lift];
+  const length = hypot(...radial) || 1;
+  radial = radial.map((v) => v / length);
+  const along = [
+    pole[1] * radial[2] - pole[2] * radial[1],
+    pole[2] * radial[0] - pole[0] * radial[2],
+    pole[0] * radial[1] - pole[1] * radial[0],
+  ];
+  const side = lift >= 0 ? 1 : -1;
+  const at = (r, a, h) => [0, 1, 2].map((i) => body.pos[i]
+    + body.R * (radial[i] * r + along[i] * a + pole[i] * side * h));
+  focus = index;
+  travel = null;
+  tour = null;
+  cinematicOrbitTime = 0;
+  followFocus = true;
+  camera.velocityX = camera.velocityY = camera.velocityZ = 0;
+  lookAt(...at(1.75, 0, 0.0005), ...at(1.751, 0.006, -0.0002));
+  // roll the view so that the rings are the floor, whichever face is sunlit
+  camera.upside = pole[2] * side >= 0 ? 1 : -1;
+  updateCameraBasis();
 }
 
 /** Keep the camera outside every body sphere, optionally killing inward velocity. */
@@ -129,6 +170,8 @@ function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
       }
     }
   }
+  // Rings are swarms of separate fragments: the camera flies straight through.
+
 }
 
 /** Advance an active fly-to; returns true while it owns the camera. */
@@ -195,8 +238,10 @@ function orbitCameraBy(dx, dy) {
   const wx = ox * ax + oy * ay + oz * az;
   const wy = ox * bx + oy * by + oz * bz;
   const wz = ox * pole[0] + oy * pole[1] + oz * pole[2];
-  let azimuth = atan2(wy, wx) - dx * 0.006;
-  let elevation = clamp(asin(clamp(wz / distance, -1, 1)) + dy * 0.006, -1.38, 1.38);
+  // the dive into the rings may have rolled the view upside down
+  const roll = camera.upside || 1;
+  let azimuth = atan2(wy, wx) - dx * roll * 0.006;
+  let elevation = clamp(asin(clamp(wz / distance, -1, 1)) + dy * roll * 0.006, -1.38, 1.38);
   const ce = cos(elevation);
   const se = sin(elevation);
   const ca = cos(azimuth);
@@ -215,14 +260,21 @@ function orbitCameraBy(dx, dy) {
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
 }
 
-/** Distance from the camera to the nearest surface, clamped at zero. */
-function nearestSurfaceDistance() {
+/** Distance to the nearest surface (clamped at zero) and that body's radius. */
+function nearestSurface() {
   let nearest = 1e12;
+  let radius = 1;
   for (const body of BODY) {
     const distance = hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R;
-    if (distance < nearest) nearest = distance;
+    if (distance < nearest) { nearest = distance; radius = body.R; }
   }
-  return max(nearest, 0);
+  // slow down inside a ring system, so its fragments can be looked at
+  for (const body of BODY) {
+    if (!body.ring || body.ring[2] <= 0.1) continue;
+    const height = ringAltitude(body, camera.x, camera.y, camera.z);
+    if (height < nearest) { nearest = height; radius = body.R * 0.0002; }
+  }
+  return { distance: max(nearest, 0), radius };
 }
 
 /** Free flight: integrate look smoothing, then thrust with surface-aware speed. */
@@ -247,11 +299,10 @@ function updateFreeFlightCamera(dt) {
   look.smoothedX -= yawDelta;
   look.smoothedY -= pitchDelta;
 
-  camera.yaw -= yawDelta;
-  camera.pitch = clamp(camera.pitch - pitchDelta, -1.53, 1.53);
+  camera.yaw -= yawDelta * (camera.upside || 1);
+  camera.pitch = clamp(camera.pitch - pitchDelta * (camera.upside || 1), -1.53, 1.53);
 
-  // Speed follows the nearest surface, so a planet flyby is never a blur.
-  const speedBase = clamp(nearestSurfaceDistance() * 0.07, 0.015, 320) * (movement.warp ? 14 : 1);
+  const speedBase = flightSpeed(nearestSurface(), movement.warp);
   const cp = cos(camera.pitch);
   const sp = sin(camera.pitch);
   const sy = sin(camera.yaw);
@@ -259,7 +310,7 @@ function updateFreeFlightCamera(dt) {
 
   const forward = movement.forward - movement.backward;
   const strafe = movement.right - movement.left;
-  const vertical = movement.up - movement.down;
+  const vertical = (movement.up - movement.down) * (camera.upside || 1);
 
   const thrustX = (cp * cy * forward + sy * strafe - sp * cy * vertical) * speedBase;
   const thrustY = (cp * sy * forward - cy * strafe - sp * sy * vertical) * speedBase;

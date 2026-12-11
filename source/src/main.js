@@ -84,8 +84,12 @@ function updateExposure(dt) {
     exposure = exposureTarget;
     return;
   }
-  const smoothing = 1 - exp(-dt * 1.6);
-  exposure += (exposureTarget - exposure) * smoothing;
+  // Adapt exposure in logarithmic (EV) space so transitions between outer and
+  // inner planets never hang in a multi-second white-out.
+  const safeCur = max(exposure, 1e-4);
+  const safeTgt = max(exposureTarget, 1e-4);
+  const smoothing = 1 - exp(-dt * 5.0);
+  exposure = Math.pow(2, Math.log2(safeCur) + (Math.log2(safeTgt) - Math.log2(safeCur)) * smoothing);
 }
 
 /** Ambient audio follows the Sun, the camera speed, and the focused world. */
@@ -248,6 +252,7 @@ lastSimulatedDay = clock.simDays;
 worldNeedsUpdate = false;
 snapPose(focus, 0.95, 0.30);
 travel = null;
+exposure = exposureTarget = computeExposureTarget();
 
 initLabels();
 initMinimapInteraction();

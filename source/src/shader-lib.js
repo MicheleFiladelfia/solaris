@@ -81,6 +81,9 @@ fn fbmL(p0: vec3f, oct: i32, fp: f32) -> f32 {
   var q = p0; var a = 0.5; var s = 0.0; var n = 0.0;
   for (var i = 0; i < oct; i++) {
     let w = clamp(1.0 - fp * pow(2.0, f32(i)) * 3.4, 0.0, 1.0) * a;
+    // an unresolved octave contributes its mean: dropping it to zero made clouds
+    // and terrain appear or vanish with the viewing distance
+    s += (a - w) * 0.5;
     if (w > 0.0) { s += w * vnoise(q); }
     n += a;
     q = q.yzx * 2.02 + vec3f(17.3, 9.1, 3.7); a *= 0.5;
@@ -91,6 +94,7 @@ fn ridged(p0: vec3f, oct: i32, fp: f32) -> f32 {
   var q = p0; var a = 0.5; var s = 0.0; var n = 0.0;
   for (var i = 0; i < oct; i++) {
     let w = clamp(1.0 - fp * pow(2.0, f32(i)) * 3.4, 0.0, 1.0) * a;
+    s += (a - w) * 0.62;
     if (w > 0.0) { s += w * (1.0 - abs(vnoise(q) * 2.0 - 1.0)); }
     n += a;
     q = q.zxy * 2.11 + vec3f(5.1, 27.7, 13.3); a *= 0.5;
@@ -122,9 +126,16 @@ fn craters(p: vec3f, cell: f32, seed: f32, fp: f32) -> Crater {
       for (var x = -1; x <= 1; x++) {
         let id = base + vec3f(f32(x), f32(y), f32(z));
         let h = hash33(id + seed);
-        let rad = (0.08 + 0.34 * h.x * h.x) / cell;
+        // Impact statistics follow a power law (cumulative N(>d) ~ d^-2.5):
+        // most craters are small, a few are basins. h.x^2.6 biases the size
+        // distribution hard toward small craters while keeping the rare large
+        // basin in play, so a field no longer reads as one repeated stamp size.
+        let frac = 0.05 + 0.42 * pow(h.x, 2.6);
+        let rad = frac / cell;
         if (rad <= fp * 0.2182) { continue; }
-        let ctr = (id + vec3f(0.55) + (h.yzx - 0.5) * 0.58) / cell;
+        // wider per-cell jitter breaks the implicit grid without letting
+        // neighbours overlap their centers
+        let ctr = (id + vec3f(0.55) + (h.yzx - 0.5) * 0.72) / cell;
         let dv = p - ctr;
         let d = length(dv);
         let d2 = max(d * d, 1e-6);
@@ -132,10 +143,15 @@ fn craters(p: vec3f, cell: f32, seed: f32, fp: f32) -> Crater {
         let t = (d / rad) * irreg;
         if (t > 1.15) { continue; }
         let w = clamp(rad / max(fp, 1e-7) * 0.55 - 0.12, 0.0, 1.0);
-        let bowl = -0.34 * max(1.0 - t * t, 0.0);
-        let rimE = exp(-pow((t - 0.94) / 0.13, 2.0));
-        let rim = 0.16 * rimE;
-        let hasPeak = smoothstep(0.62, 0.90, h.x) * smoothstep(0.032, 0.068, rad);
+        // Morphology scales with size the way real craters do: small craters
+        // are deep simple bowls with a sharp rim; large ones are shallow
+        // complex basins with a wide rim ramp, a flat floor and central peaks.
+        let big = smoothstep(0.16, 0.46, frac);
+        let bowl = -(0.30 + 0.12 * h.z) * (1.0 - 0.42 * big) * max(1.0 - t * t, 0.0);
+        let rimW = 0.13 + 0.20 * big;
+        let rimE = exp(-pow((t - 0.94) / rimW, 2.0));
+        let rim = 0.16 * (1.0 - 0.45 * big) * rimE;
+        let hasPeak = smoothstep(0.62, 0.90, h.x) * smoothstep(0.032, 0.068, rad) * big;
         let peakE = exp(-pow(t / 0.18, 2.0));
         let peak = 0.15 * hasPeak * peakE;
         hSum += (bowl + rim + peak) * w;
@@ -143,8 +159,8 @@ fn craters(p: vec3f, cell: f32, seed: f32, fp: f32) -> Crater {
         let ejecta = smoothstep(0.72, 0.96, h.z) * smoothstep(0.35, 0.85, rayPat) * exp(-max(t - 0.82, 0.0) * 2.4) * 0.28;
         aSum += ((h.y - 0.42) * 0.5 * exp(-pow((t - 0.72) / 0.55, 2.0)) + ejecta) * w;
         // slope in dimensionless radial units (depth scales with radius so small craters stay realistic)
-        let bowlSlope = select(0.0, 0.52 * t, t < 1.0);
-        let rimSlope = -0.12 * rimE * 2.0 * (t - 0.94) / (0.13 * 0.13);
+        let bowlSlope = select(0.0, 0.52 * (1.0 - 0.42 * big) * t, t < 1.0);
+        let rimSlope = -0.12 * (1.0 - 0.45 * big) * rimE * 2.0 * (t - 0.94) / (rimW * rimW);
         let peakSlope = -0.15 * hasPeak * peakE * 2.0 * t / (0.18 * 0.18);
         let slope = clamp(bowlSlope + rimSlope + peakSlope, -1.6, 1.6);
         grad += (dv / max(d, 1e-6)) * slope * w;
@@ -457,7 +473,7 @@ fn ringSelfShadow(b: Body, pObj: vec3f, sunDir: vec3f) -> f32 {
   let relative = fract((ang - sunAng) / TAU);
   return clamp(textureSampleLevel(tRingShadow, sRingShadow, vec3f(nr, relative, clamp(mu, 0.0, 1.0)), 0.0).r, 0.0, 1.0);
 }
-fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
+fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f, footprint: f32) -> f32 {
   if (b.g.w <= 0.0) { return 1.0; }
   let den = sunObj.z;
   if (abs(den) < 1e-4) { return 1.0; }
@@ -470,14 +486,18 @@ fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f) -> f32 {
   // that smear (rather than the optical depth) is what produces a correct
   // penumbra: the shadow of the Cassini division stays bright, the B-ring
   // shadow stays dark, and the limb softens instead of clipping.
-  let dr = max(U.misc.z * abs(hitObj.z) / b.e.x * 1.4, 0.0004);
+  // The pixel footprint widens the smear too, so a grazing, hair-thin shadow
+  // fades smoothly instead of breaking into stair steps.
+  let dr = max(max(U.misc.z * abs(hitObj.z) / b.e.x * 1.4, footprint * 2.2), 0.0004);
   if (r < b.g.y - dr || r > b.g.z + dr) { return 1.0; }
   let ang = atan2(q.y, q.x);
   let elev = max(abs(den), 0.22);
   var sum = 0.0;
   var wsum = 0.0;
-  for (var i = 0; i < 5; i++) {
-    let x = (f32(i) - 2.0) * 0.5;
+  // Saturn reads a cheap LUT, so it can afford a finer smear than the others.
+  let half = select(2, 4, b.k.w < 0.5);
+  for (var i = -half; i <= half; i++) {
+    let x = f32(i) / f32(half);
     let w = sqrt(max(1.0 - x * x, 1e-3));
     let tauSample = select(ringDensityCoarse(r + dr * x, b.s.w, b.k.w, ang, dr), ringLutTau(b, r + dr * x), b.k.w < 0.5);
     sum += w * exp(-tauSample * b.g.w / elev);

@@ -11,6 +11,7 @@ let thinRingPipeline;
 let skyPipeline;
 let starPipeline;
 let ringParticlePipeline;
+let ringNearPipeline;
 let ringCullPipeline;
 let orbitPipeline;
 let orbitVelocityPipeline;
@@ -48,7 +49,7 @@ const ringGroups = [];
 
 /** Body, glow, ring, sky, star, and ring-particle pipelines share scene layouts. */
 function initScenePipelines() {
-  bodyPipeline = createScenePipeline(W_BODY, 'vs', 'fs', { topology: 'triangle-strip' });
+  bodyPipeline = createScenePipeline(W_BODY, 'vs', 'fs', { topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND });
   glowPipeline = createScenePipeline(W_GLOW, 'vs', 'fs', {
     topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
   });
@@ -66,6 +67,9 @@ function initScenePipelines() {
   });
   starPipeline = createFullscreenPipeline(createShaderModule(W_STARS), {
     layout: starPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'always', ms: 1,
+  });
+  ringNearPipeline = createScenePipeline(W_RINGNEAR, 'vs', 'fs', {
+    layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
   });
   ringParticlePipeline = createScenePipeline(W_RINGPART, 'vs', 'fs', {
     layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
@@ -151,7 +155,7 @@ function initRingParticleGroups() {
 /** Orbit polylines. */
 function initOrbitPipeline() {
   orbitPipeline = createFullscreenPipeline(createShaderModule(W_ORBIT), {
-    layout: orbitPipelineLayout, blend: ADDITIVE_BLEND, topology: 'line-strip', depth: 'greater', ms: 1,
+    layout: orbitPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-list', depth: 'greater', ms: 1,
   });
   orbitVelocityPipeline = createFullscreenPipeline(createShaderModule(W_ORBIT_VELOCITY), {
     layout: orbitPipelineLayout, topology: 'line-strip', ms: 0,

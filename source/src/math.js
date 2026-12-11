@@ -66,6 +66,30 @@ function createRandom(seed) {
 // ---------------------------------------------------------------------------
 const identityMatrix3 = () => new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 
+/**
+ * Free-flight speed in world units per second. It grows with the height above
+ * the nearest world, and never drops below a fraction of that world's radius
+ * per second, so skimming a planet still crosses it in a few seconds.
+ */
+function flightSpeed(surface, warp) {
+  const speed = clamp(max(surface.distance * 0.55, surface.radius * 0.22), 0.004, 1200);
+  return speed * (warp ? 6 : 1);
+}
+
+/**
+ * Height of a point above the ring plane of a body, or Infinity when it is not
+ * over the ring annulus. `body` needs pos, R, ring [inner, outer] and `pole`.
+ */
+function heightOverRing(body, pole, x, y, z) {
+  const dx = x - body.pos[0];
+  const dy = y - body.pos[1];
+  const dz = z - body.pos[2];
+  const axial = dx * pole[0] + dy * pole[1] + dz * pole[2];
+  const radial = hypot(dx - axial * pole[0], dy - axial * pole[1], dz - axial * pole[2]) / body.R;
+  if (radial < body.ring[0] - 0.04 || radial > body.ring[1] + 0.04) return Infinity;
+  return Math.abs(axial);
+}
+
 /** Convert an IAU equatorial pole (RA/Dec degrees) to an ecliptic unit vector. */
 function iauPoleToEcliptic(raDeg, decDeg) {
   const ra = raDeg * DEG;
@@ -85,7 +109,7 @@ function iauPoleToEcliptic(raDeg, decDeg) {
 function eqBasis(pole) {
   const [px, py, pz] = pole;
   let ax, ay, az;
-  if (abs(pz) > 0.999) {
+  if (hypot(px, py) < 1e-6) {
     ax = 1; ay = 0; az = 0;
   } else {
     const length = hypot(px, py) || 1;
@@ -105,6 +129,34 @@ function bodyRotationMatrix(pole, spin, out) {
   out[0] = ax * cs + bx * ss; out[1] = -ax * ss + bx * cs; out[2] = pole[0];
   out[3] = ay * cs + by * ss; out[4] = -ay * ss + by * cs; out[5] = pole[1];
   out[6] = az * cs + bz * ss; out[7] = -az * ss + bz * cs; out[8] = pole[2];
+  return out;
+}
+
+/**
+ * IAU WGCCRE measures the prime meridian W from the node of the body's equator
+ * on the ICRF equator (RA = alpha0 + 90 deg), while eqBasis() starts at the node
+ * on the ecliptic. This is the angle between the two, to be added to W.
+ */
+function iauMeridianOffset(pole, raDeg) {
+  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const node = iauPoleToEcliptic(raDeg + 90, 0);
+  return Math.atan2(node[0] * bx + node[1] * by + node[2] * bz, node[0] * ax + node[1] * ay + node[2] * az);
+}
+
+/**
+ * Body -> world rotation of a tidally locked world: longitude 0 (the +x axis)
+ * points at the parent, as in the IAU frames of every synchronous satellite.
+ */
+function lockedRotationMatrix(pole, towardParent, out) {
+  const pl = Math.hypot(pole[0], pole[1], pole[2]) || 1;
+  const zx = pole[0] / pl, zy = pole[1] / pl, zz = pole[2] / pl;
+  const d = towardParent[0] * zx + towardParent[1] * zy + towardParent[2] * zz;
+  let xx = towardParent[0] - zx * d, xy = towardParent[1] - zy * d, xz = towardParent[2] - zz * d;
+  const xl = Math.hypot(xx, xy, xz) || 1;
+  xx /= xl; xy /= xl; xz /= xl;
+  out[0] = xx; out[1] = zy * xz - zz * xy; out[2] = zx;
+  out[3] = xy; out[4] = zz * xx - zx * xz; out[5] = zy;
+  out[6] = xz; out[7] = zx * xy - zy * xx; out[8] = zz;
   return out;
 }
 

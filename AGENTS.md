@@ -148,7 +148,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 - **Depth:** `depthOf(t, rd) = NEAR / (t * dot(rd, fwd))`, clamp 0..0.99999; `depthCompare: 'greater'` (valori più grandi = più vicini).
 - **Display scale:** `compressHeliocentricRadius(rAU)` (`ORBIT_SCALE * rAU^ORBIT_EXPONENT`, oppure 1:1 con `trueScale`). Le distanze lunari sono in unità reali rispetto al pianeta. Il Sole è `SUN_DISPLAY_SCALE = 0.5` in cinematic, 1 in true scale.
 - **Raggi:** attualmente `body.R` è il raggio di bounding/medio e `body.pol` il polare. Il piano R2 introduce `axes = [a,b,c]`; se lo implementi, aggiorna **tutti** i punti che leggono `R`, `pol`, `b.e`, ring shadow, collisioni e marker.
-- **Flux:** attualmente `1.75 / rAU^0.8` (non fisico). Il piano B0.2 lo porta a `1/r²`. Se lo cambi, ricalibra esposizione e materiali.
+- **Flux:** `body.flux = 1 / rAU²` (fisico, normalizzato a 1 AU), già in `ephemeris.js`. Se lo cambi, ricalibra esposizione e materiali.
 
 ---
 
@@ -547,3 +547,8 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Baseline: `0b9cd85`.
 
 > Se qualcosa non è chiaro, **non indovinare**: apri il file, cerca la funzione con `grep`, riproduci con una posa headless, isola con `?dbg=`, e aggiorna il piano.
+
+## Note 2026-12-11
+
+- Longitudini superficiali: est positive, 0 = meridiano IAU (per le lune sincrone: verso il pianeta). Usa `geoDir`/`geoDist` in `shader-bodies.js`.
+- Non reintrodurre il pass di polvere della fascia: oscurava il cielo. Orbite e puntini della fascia sono inchiostro di navigazione (divisi per l'esposizione).

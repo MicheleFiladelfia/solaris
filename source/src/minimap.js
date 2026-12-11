@@ -94,7 +94,7 @@ function drawMapBody(context, body, bodyIndex, point, isHot, half) {
   context.arc(point[0], point[1], dotRadius, 0, TAU);
   context.fillStyle = bodyIndex === 0
     ? '#ffd480'
-    : `rgb(${round(body.tint[0] * 255)},${round(body.tint[1] * 255)},${round(body.tint[2] * 255)})`;
+    : `rgb(${markerColorFor(body).map((v) => round(v * 255)).join(',')})`;
   context.fill();
 
   if (!isHot) return;

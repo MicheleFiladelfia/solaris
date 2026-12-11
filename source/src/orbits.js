@@ -93,6 +93,30 @@ function buildHeliocentricOrbitPaths(epochDays = 0) {
 }
 
 /**
+ * Where a body currently is along its sampled path, as a fraction 0..1 of the
+ * path: coarse search over the polyline, then a refinement around the best hit.
+ */
+function pathFraction(path, base, samples, position) {
+  const distanceAt = (i) => {
+    const o = base + i * 4;
+    const dx = path[o] - position[0], dy = path[o + 1] - position[1], dz = path[o + 2] - position[2];
+    return dx * dx + dy * dy + dz * dz;
+  };
+  const stride = Math.max(1, samples >> 7);
+  let best = 0, bestDistance = Infinity;
+  for (let i = 0; i < samples; i += stride) {
+    const d = distanceAt(i);
+    if (d < bestDistance) { bestDistance = d; best = i; }
+  }
+  for (let i = best - stride; i <= best + stride; i++) {
+    const k = ((i % samples) + samples) % samples;
+    const d = distanceAt(k);
+    if (d < bestDistance) { bestDistance = d; best = k; }
+  }
+  return best / samples;
+}
+
+/**
  * Fill `out` with up to eight local moon orbits around `parentIndex`.
  * Returns the number of moon orbits written.
  */

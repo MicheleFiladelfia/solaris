@@ -33,6 +33,28 @@ function computeExposureTarget() {
   // still receives the true relative irradiance. The cap keeps the Sun and
   // bright stars from turning the outer-system frame into pure white.
   let value = clamp(1.05 / max(body.flux, 1e-5), 0.08, 700);
+  // Lunar-eclipse adaptation: inside Earth's umbra the Moon keeps only a
+  // coppery whisper of refracted sunlight (the floor in shadowCast), but an
+  // exposure computed for the uneclipsed disc renders totality as a black
+  // cutout. A photographer exposes for the eclipsed Moon: divide the target
+  // by the same umbral attenuation the shader applies.
+  if (body.kind === 4) {
+    const earth = BODY[3];
+    const ex = body.pos[0] - earth.pos[0];
+    const ey = body.pos[1] - earth.pos[1];
+    const ez = body.pos[2] - earth.pos[2];
+    const dm = max(hypot(ex, ey, ez), 1e-6);
+    const casterAng = atan(earth.R / dm);
+    // The Sun's angular radius needs the TRUE solar distance. Body positions
+    // are display-compressed in cinematic scale; earth.rAU keeps the real AU.
+    const ds = max(earth.rAU * AU_IN_EARTH_RADII, 1);
+    const sunAng = atan(SUN_RADIUS_TRUE / ds);
+    const sunDirX = -earth.pos[0], sunDirY = -earth.pos[1], sunDirZ = -earth.pos[2];
+    const sunLen = max(hypot(sunDirX, sunDirY, sunDirZ), 1e-6);
+    const cosSep = clamp((sunDirX * ex + sunDirY * ey + sunDirZ * ez) / (sunLen * dm), -1, 1);
+    const fac = sunVisibilityFraction(casterAng, sunAng, acos(cosSep));
+    value /= max(mix(0.09, 1.0, fac), 0.05);
+  }
   const phase = bodyPhaseAngle();
   // Dark-side eye adaptation: gently boost exposure when viewing the night side.
   if (phase > 115) value *= mix(1.0, 1.42, smoothstep(115, 168, phase));
@@ -102,6 +124,52 @@ function computeSunScreenVisibility(sunDistance, tanX) {
   }
 
   sunVisible = visibility;
+}
+
+/**
+ * Per-frame orbit styling. Heliocentric paths fade out as the focused world
+ * fills the view; each path records where its body is, to draw the trail.
+ */
+function updateOrbitInk() {
+  if (!orbits) return;
+  const focused = BODY[focus];
+  const angular = atan2(focused.R, max(bodyDistances[focus], focused.R));
+  const fade = 1 - smoothstep(0.06, 0.20, angular);
+  orbitDimValues[0] = 0.20 * fade;
+  orbitDimValues[1] = 0.65;
+  // The highlighted path runs through the focused world itself, so it bows out
+  // earlier than the others, as soon as that world shows a disc.
+  orbitHotValues[0] = 0.34 * fade * (1 - 0.8 * smoothstep(0.012, 0.07, angular));
+  orbitHotValues[1] = 1.0;
+  for (let i = 0; i < HELIOS.length && i < 24; i++) {
+    const body = HELIOS[i];
+    const o = 4 + i * 4;
+    const t = pathFraction(orbitPathData, i * ORBIT_N * 4, ORBIT_SEG, body.pos);
+    const weight = i < PLANETS.length ? 1 : body.comet ? 0.45 : 0.22;
+    orbitDimValues[o] = orbitHotValues[o] = t;
+    orbitDimValues[o + 1] = orbitHotValues[o + 1] = 1;
+    orbitDimValues[o + 2] = orbitHotValues[o + 2] = i === focused.orbitIdx ? 1 : weight;
+  }
+  gpuQueue.writeBuffer(orbitDimUniformBuffer, 0, orbitDimValues);
+  gpuQueue.writeBuffer(orbitHotUniformBuffer, 0, orbitHotValues);
+
+  if (!visibleMoonOrbitCount) return;
+  // the focused moon sits on its own path: let it bow out as the disc grows
+  orbitMoonValues[0] = 0.10 * (1 - smoothstep(0.03, 0.13, angular));
+  orbitMoonValues[1] = 0.55;
+  orbitMoonValues[2] = 1;
+  const parentIndex = moonOrbitParentIndex;
+  let slot = 0;
+  for (let i = 1; i < BODY.length && slot < visibleMoonOrbitCount; i++) {
+    const body = BODY[i];
+    if (body.parent !== parentIndex || !body.orbit) continue;
+    const o = 4 + slot * 4;
+    orbitMoonValues[o] = pathFraction(moonOrbitData, slot * MOON_N * 4, MOON_SEG, body.pos);
+    orbitMoonValues[o + 1] = body.orbit.P < 0 ? -1 : 1;
+    orbitMoonValues[o + 2] = i === focus ? 2.2 : 1;
+    slot++;
+  }
+  gpuQueue.writeBuffer(orbitMoonUniformBuffer, 0, orbitMoonValues);
 }
 
 /** Rebuild the local moon-orbit geometry for the focused planet. */
@@ -221,6 +289,20 @@ function updateTaaUniforms(uniforms) {
   taaPrevCam = [camera.x, camera.y, camera.z];
 }
 
+/**
+ * How strongly the "system map" layer (belt swarms) is drawn: only when the
+ * camera looks down on the system from outside, never from inside the plane.
+ */
+function mapInkStrength() {
+  if (!orbits || photoMode) return 0;
+  const distance = hypot(camera.x, camera.y, camera.z) || 1;
+  const reference = compressHeliocentricRadius(2.7);
+  // from very far the same grains crowd into a few pixels: thin the ink then
+  const crowding = clamp((3.0 * reference / distance) ** 2, 0.10, 1);
+  return smoothstep(0.55 * reference, 1.3 * reference, distance)
+    * smoothstep(0.12, 0.42, abs(camera.z) / distance) * crowding;
+}
+
 /** Prepare the scene, write the uniform block, and upload every instance array. */
 function updateFrameUniforms() {
   const camX = camera.x;
@@ -277,8 +359,10 @@ function updateFrameUniforms() {
   uniforms[32] = drawCounts.caster;
   uniforms[33] = (1.15 / max(exposure, 0.08)) * clamp(1 - sunGlare * 1.6, 0.35, 1);
   uniforms[34] = exposure;
-  // Enable the FXAA path only when MSAA is unavailable (low quality).
-  uniforms[35] = AA > 1 ? 0 : 1;
+  // Orbit lines, markers and body limbs carry their own coverage; FXAA mops up
+  // the rest (procedural detail, shadow edges). It skips low-contrast pixels
+  // and is off with ?nofxaa.
+  uniforms[35] = AA === 1 && !queryParams.has('nofxaa') ? 1 : 0;
   uniforms[36] = sunScreenU;
   uniforms[37] = sunScreenV;
   uniforms[38] = sunVisible;
@@ -298,6 +382,7 @@ function updateFrameUniforms() {
   uniforms[71] = ssaoMode ? 1 : 0;
 
   updateTaaUniforms(uniforms);
+  uniforms[63] = mapInkStrength();
 
   gpuQueue.writeBuffer(uniformBuffer, 0, uniforms);
   gpuQueue.writeBuffer(bodyBuffer, 0, bodyFloats);
@@ -305,4 +390,5 @@ function updateFrameUniforms() {
   gpuQueue.writeBuffer(markerBuffer, 0, markerFloats);
 
   updateMoonOrbitGeometry();
+  updateOrbitInk();
 }

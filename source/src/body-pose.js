@@ -44,7 +44,12 @@ function equatorialPoseBasis(sunward, pole) {
 }
 
 function viewDistanceFor(body, distanceMultiplier) {
-  if (body.probe) return (body.probe.mode === 'leo' ? 1.8 : 4.0) * distanceMultiplier;
+  // Spacecraft are 10^5 times smaller than a planet: frame them at their own
+  // scale. The old Earth-radii fallback (1.8/4.0) put the camera 25 000 km
+  // from a 100 m probe, so every probe shot was an empty starfield with a
+  // label. LEO probes are framed at ~2 km with Earth filling the background;
+  // L2 and deep-space probes at ~8 km.
+  if (body.probe) return (body.probe.mode === 'kepler-earth' ? 0.00032 : 0.0013) * distanceMultiplier;
   return body.R * (VIEW_DISTANCE_IN_RADII[body.kind] || 6) * distanceMultiplier;
 }
 

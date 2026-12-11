@@ -138,15 +138,22 @@ function bindPointerLook() {
 
 function bindWheel() {
   addEventListener('wheel', (event) => {
+    // A trackpad pinch arrives as Ctrl+wheel: zoom the view, not the web page.
+    const pinch = event.ctrlKey;
+    if (pinch) event.preventDefault();
     if (menuOpen || travel || activePopover) return;
+    // Scrolling a panel (info card, lists, toolbar) must not move the camera.
+    if (event.target?.closest?.('#card,#pick,#evp,#hud,#tip,#i')) return;
     tour = null;
     if (event.altKey) {
       setFov(fovDegrees * (event.deltaY > 0 ? 1.12 : 0.89));
       updateHud();
       return;
     }
-    zoomTowardFocus(-event.deltaY * 0.0012);
-  }, { passive: true });
+    // line-based wheels (deltaMode 1) report ~3 units a notch, pixels ~100
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : 1);
+    zoomTowardFocus(-pixels * (pinch ? 0.010 : 0.0012));
+  }, { passive: false });
 }
 
 /** Touch fly pad for phones/tablets. Feeds the same movement object as WASD. */

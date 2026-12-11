@@ -74,6 +74,129 @@ function eclipseAxisPoint() {
   return axis ? axis.point : null;
 }
 
+/** Body-frame direction (lon/lat as used by surf()) converted to world space. */
+function featureWorldDirection(body, lon, lat) {
+  const cl = cos(lat);
+  const vx = cos(lon) * cl, vy = sin(lon) * cl, vz = sin(lat);
+  return [
+    body.mat[0] * vx + body.mat[1] * vy + body.mat[2] * vz,
+    body.mat[3] * vx + body.mat[4] * vy + body.mat[5] * vz,
+    body.mat[6] * vx + body.mat[7] * vy + body.mat[8] * vz,
+  ];
+}
+
+/**
+ * Aim the camera along a world-space direction at the body, biased toward the
+ * Sun for a lit three-quarter presentation. `sunBias` 0 looks straight down
+ * the direction, 0.5-0.6 gives the classic three-quarter.
+ */
+function snapDirectionPose(index, dir, sunBias, distanceMultiplier) {
+  const body = BODY[index];
+  const sun = sunwardDirection(body);
+  let dx = dir[0] + sun[0] * sunBias;
+  let dy = dir[1] + sun[1] * sunBias;
+  let dz = dir[2] + sun[2] * sunBias;
+  const dl = hypot(dx, dy, dz) || 1;
+  const distance = viewDistanceFor(body, distanceMultiplier);
+  lookAt(body.pos[0] + dx / dl * distance, body.pos[1] + dy / dl * distance, body.pos[2] + dz / dl * distance,
+    body.pos[0], body.pos[1], body.pos[2]);
+  lastFocusIndex = index;
+  lastFocusPosition[0] = body.pos[0];
+  lastFocusPosition[1] = body.pos[1];
+  lastFocusPosition[2] = body.pos[2];
+  camera.velocityX = camera.velocityY = camera.velocityZ = 0;
+}
+
+/**
+ * Aim the camera at a landmark at a fixed body-frame longitude: Pluto's heart,
+ * Iapetus' two-tone split, Syrtis Major, the GRS, Neptune's GDS. A fixed
+ * azimuth cannot guarantee the feature faces the camera because the body
+ * frame rotates with the orbital phase, so the pose converts the feature
+ * direction to world space and looks straight at it.
+ */
+function snapFeaturePose(index, lon, lat, sunBias, distanceMultiplier) {
+  snapDirectionPose(index, featureWorldDirection(BODY[index], lon, lat), sunBias, distanceMultiplier);
+}
+
+/**
+ * Jump the clock (within one rotation of the body) to the day where the
+ * feature is lit at a three-quarter phase, then leave the clock there. A
+ * feature at a fixed body-frame longitude is only lit on the days when the
+ * rotation carries it into sunlight; aiming the camera without moving the
+ * clock frames a dark hemisphere. The drift within one rotation is
+ * negligible for framing, so the longitude is kept fixed.
+ */
+function dayForLitFeature(index, lon, lat, baseDay) {
+  const body = BODY[index];
+  const period = Math.abs(body.spin) || 1;
+  const target = cos(1.05); // ~60 deg solar elongation: three-quarter lit
+  let bestDay = baseDay;
+  let bestScore = Infinity;
+  const steps = 48;
+  for (let i = 0; i <= steps; i++) {
+    const day = baseDay + (i / steps) * period;
+    clock.simDays = day;
+    updateWorld(day);
+    const dir = featureWorldDirection(body, lon, lat);
+    const sun = sunwardDirection(body);
+    const cosPhase = dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2];
+    const score = Math.abs(cosPhase - target);
+    if (score < bestScore) { bestScore = score; bestDay = day; }
+  }
+  clock.simDays = bestDay;
+  updateWorld(bestDay);
+  return bestDay;
+}
+
+/**
+ * The truncated ELP lunar theory drifts a few tens of arcminutes from the real
+ * Moon, so the catalog instant of a lunar eclipse (the pose's fifth entry) is
+ * not the simulator's instant. Scan half a day around it for our own minimum
+ * elongation from opposition and set the clock there: the pose then shows the
+ * totality our ephemeris actually produces.
+ */
+function lunarEclipseDay(baseDay) {
+  const earth = BODY[3];
+  const moon = BODY[4];
+  let bestDay = baseDay, bestSep = Infinity;
+  for (let i = 0; i <= 40; i++) {
+    const day = baseDay + (i / 40 - 0.5) * 0.6;
+    clock.simDays = day;
+    updateWorld(day);
+    const ex = moon.pos[0] - earth.pos[0];
+    const ey = moon.pos[1] - earth.pos[1];
+    const ez = moon.pos[2] - earth.pos[2];
+    const lm = max(hypot(ex, ey, ez), 1e-6);
+    const sunLen = max(hypot(earth.pos[0], earth.pos[1], earth.pos[2]), 1e-6);
+    const cosE = clamp((-earth.pos[0] * ex - earth.pos[1] * ey - earth.pos[2] * ez) / (sunLen * lm), -1, 1);
+    const sep = abs(PI - acos(cosE));
+    if (i === 18 || i === 40 || i === 0) {
+      console.log('  scanDay', day.toFixed(4), 'BODY4', BODY[4] && BODY[4].id, 'BODY5', BODY[5] && BODY[5].id, 'cosE', cosE.toFixed(6), 'sep', sep.toFixed(5),
+        'earth', earth.pos[0].toFixed(1), earth.pos[1].toFixed(1),
+        'moon', moon.pos[0].toFixed(1), moon.pos[1].toFixed(1));
+    }
+    if (sep < bestSep) { bestSep = sep; bestDay = day; }
+  }
+  clock.simDays = bestDay;
+  updateWorld(bestDay);
+  console.log('lunarEclipseDay', baseDay.toFixed(4), '->', bestDay.toFixed(4), 'sep', bestSep.toFixed(5));
+  return bestDay;
+}
+
+/** Feature-aimed pose table: [lon, lat, sunBias] in the body frame of surf().
+ * Neptune's GDS and Jupiter's GRS drift westward (shader formulas), so their
+ * longitudes are recomputed from the clock at pose time. */
+function featureAimFor(name) {
+  const t = clock.simDays;
+  if (name === 'pluto') return [-1.9, -0.20, 0.35];          // Sputnik Planitia heart
+  if (name === 'iapetus') return [1.55, 0.05, 0.5];          // two-tone split
+  if (name === 'mars') return [2.45, -0.02, 0.5];            // Syrtis / Valles Marineris
+  if (name === 'charon') return [0.0, 1.05, 0.55];           // Mordor Macula north cap
+  if (name === 'neptunegds') return [-1.85 + 0.0004 * t, -0.32, 0.45];
+  if (name === 'jupitergrs') return [-0.68 + 0.00086 * t, -0.385, 0.5];
+  return null;
+}
+
 /** Apply a named camera pose, render twice, and wait for the GPU to settle. */
 // The clock at the first pose is the reference: poses that name a day jump to
 // it, every other pose returns here, so the order of --poses never matters.
@@ -138,7 +261,26 @@ window.__shot = async (name) => {
       clock.simDays = targetDay;
       updateWorld(clock.simDays);
     }
-    if (name === 'eclipse26' || name === 'eclipse27') {
+    if (name.startsWith('lunar') && pose[4] !== undefined) {
+      lunarEclipseDay(targetDay);
+    }
+    const aim = featureAimFor(name);
+    const probeBody = BODY[focus].probe ? BODY[focus] : null;
+    if (aim) {
+      // Align the clock first so the feature is actually lit, then aim.
+      dayForLitFeature(focus, aim[0], aim[1], targetDay);
+      const aimNow = featureAimFor(name); // drift-dependent lon at the new day
+      snapFeaturePose(focus, aimNow[0], aimNow[1], aimNow[2], pose[3] || 1);
+    } else if (probeBody && probeBody.mode === 'kepler-earth' && probeBody.parent >= 0) {
+      // LEO spacecraft: frame them from above with Earth filling the
+      // background instead of a side view into empty space.
+      const parent = BODY[probeBody.parent];
+      let ux = probeBody.pos[0] - parent.pos[0];
+      let uy = probeBody.pos[1] - parent.pos[1];
+      let uz = probeBody.pos[2] - parent.pos[2];
+      const ul = hypot(ux, uy, uz) || 1;
+      snapDirectionPose(focus, [ux / ul, uy / ul, uz / ul], 0.55, pose[3] || 1);
+    } else if (name === 'eclipse26' || name === 'eclipse27') {
       // Center the Sun-Moon axis on the globe instead of looking at the
       // sub-solar point: at 17:47 UTC the umbra is near the evening limb and
       // the old pose framed the Caribbean, missing the eclipse entirely.

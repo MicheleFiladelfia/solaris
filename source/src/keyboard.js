@@ -81,10 +81,13 @@ function applyMovementKey(code, value) {
     case 'KeyS': movement.backward = value; break;
     case 'KeyA': movement.left = value; break;
     case 'KeyD': movement.right = value; break;
+    case 'Space':
     case 'KeyE': movement.up = value; break;
-    case 'KeyQ': movement.down = value; break;
     case 'ShiftLeft':
-    case 'ShiftRight': movement.warp = value; break;
+    case 'ShiftRight':
+    case 'KeyQ': movement.down = value; break;
+    case 'AltLeft':
+    case 'AltRight': movement.warp = value; break;
     default: matched = false;
   }
   if (matched && value) {
@@ -136,11 +139,15 @@ function handleCommandKey(event) {
       followFocus = !followFocus;
       showToast(followFocus ? T('followOn') : T('followOff'));
       break;
+    case 'KeyB':
+      diveIntoRings();
+      showToast(T('toastRings'));
+      break;
     case 'KeyY':
       startTour();
       break;
     case 'Escape': handleEscape(); break;
-    case 'Space': travel = null; toggleCinematicOrbit(); break;
+    case 'Backslash': travel = null; toggleCinematicOrbit(); break;
     case 'KeyR': travel = null; startTravel(focus); break;
     case 'KeyP': togglePause(); break;
     case 'Comma': stepSpeed(-1); break;
@@ -157,10 +164,10 @@ function handleCommandKey(event) {
   updateHud();
 }
 
-/** Keyboard state dispatcher, shared by keydown and keyup. */
-function handleKeyState(event, isDown) {
-  if (applyMovementKey(event.code, isDown)) return;
-  if (!isDown || event.repeat) return;
+/** Key-down dispatcher: flight keys are held, command keys fire once. */
+function handleKeyState(event) {
+  if (applyMovementKey(event.code, 1)) return;
+  if (event.repeat) return;
   handleCommandKey(event);
 }
 
@@ -305,13 +312,24 @@ function bindGlobalKeyboard() {
     const interactive = event.target?.closest?.('button,a,input,textarea,select,[contenteditable="true"]');
     if (interactive && (event.code === 'Space' || event.code === 'Enter' || event.code === 'NumpadEnter')) return;
 
+    // Browser and OS shortcuts (Cmd+R, Ctrl+F, Cmd+W ...) are not ours.
+    // Option/Alt is the fast-flight modifier, so it is ours.
+    if (event.ctrlKey || event.metaKey) {
+      releaseMovementKeys();
+      return;
+    }
+    if (event.altKey || event.code === 'Space') event.preventDefault();
+
     ensureAudioStarted();
-    handleKeyState(event, true);
+    handleKeyState(event);
   });
 
   addEventListener('keyup', (event) => {
+    // macOS swallows the keyup of letters released while Cmd is held: without
+    // this the camera keeps flying on its own.
+    if (event.key === 'Meta') releaseMovementKeys();
     if (isTextInput(event.target)) return;
-    handleKeyState(event, false);
+    applyMovementKey(event.code, 0);
   });
 }
 

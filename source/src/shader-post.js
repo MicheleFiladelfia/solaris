@@ -210,29 +210,34 @@ fn tonemap(x: vec3f) -> vec3f {
 }
 fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
+fn fxaaLuma(c: vec3f) -> f32 {
+  // the scene is HDR: compress first, so the edge test sees displayed contrast
+  let l = dot(c, vec3f(0.299, 0.587, 0.114)) * U.misc2.z;
+  return l / (1.0 + l);
+}
 fn fxaa(uv: vec2f) -> vec3f {
-  // Small, fast FXAA: a cheap complement to 4× MSAA for the thin rings,
-  // orbit lines and limb edges that MSAA alone leaves stair-stepped.
+  // FXAA 3.11 "console": blur only across edges whose contrast is visible,
+  // and reject the wide blur when it would leave the local luma range.
   let t = U.scr.zw;
   let m = textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb;
-  let nw = textureSampleLevel(tSrc, sSrc, uv + vec2f(-t.x, -t.y), 0.0).rgb;
-  let ne = textureSampleLevel(tSrc, sSrc, uv + vec2f(t.x, -t.y), 0.0).rgb;
-  let sw = textureSampleLevel(tSrc, sSrc, uv + vec2f(-t.x, t.y), 0.0).rgb;
-  let se = textureSampleLevel(tSrc, sSrc, uv + vec2f(t.x, t.y), 0.0).rgb;
-  let lw = luma(nw);
-  let le = luma(ne);
-  let ls = luma(sw);
-  let lse = luma(se);
-  let lm = luma(m);
-  let dir = vec2f(-((lw + le) - (ls + lse)), (lw + ls) - (le + lse));
-  let reduce = max((lw + le + ls + lse) * 0.25 * 0.125, 0.0078125);
+  let lnw = fxaaLuma(textureSampleLevel(tSrc, sSrc, uv + vec2f(-0.5, -0.5) * t, 0.0).rgb);
+  let lne = fxaaLuma(textureSampleLevel(tSrc, sSrc, uv + vec2f(0.5, -0.5) * t, 0.0).rgb);
+  let lsw = fxaaLuma(textureSampleLevel(tSrc, sSrc, uv + vec2f(-0.5, 0.5) * t, 0.0).rgb);
+  let lse = fxaaLuma(textureSampleLevel(tSrc, sSrc, uv + vec2f(0.5, 0.5) * t, 0.0).rgb);
+  let lm = fxaaLuma(m);
+  let lmin = min(lm, min(min(lnw, lne), min(lsw, lse)));
+  let lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));
+  if (lmax - lmin < max(0.045, lmax * 0.16)) { return m; }
+  var dir = vec2f(-((lnw + lne) - (lsw + lse)), (lnw + lsw) - (lne + lse));
+  let reduce = max((lnw + lne + lsw + lse) * 0.03125, 0.0078125);
   let invMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
-  let offset = clamp(dir * invMin, vec2f(-8.0), vec2f(8.0)) * t;
-  let a = 0.5 * (textureSampleLevel(tSrc, sSrc, uv + offset * (1.0 / 3.0 - 0.5), 0.0).rgb
-    + textureSampleLevel(tSrc, sSrc, uv + offset * (2.0 / 3.0 - 0.5), 0.0).rgb);
-  let b = a * 0.5 + 0.25 * (textureSampleLevel(tSrc, sSrc, uv - offset * 0.5, 0.0).rgb
-    + textureSampleLevel(tSrc, sSrc, uv + offset * 0.5, 0.0).rgb);
-  return select(a, b, luma(b) < lm);
+  dir = clamp(dir * invMin, vec2f(-8.0), vec2f(8.0)) * t;
+  let a = 0.5 * (textureSampleLevel(tSrc, sSrc, uv - dir * (1.0 / 6.0), 0.0).rgb
+    + textureSampleLevel(tSrc, sSrc, uv + dir * (1.0 / 6.0), 0.0).rgb);
+  let b = a * 0.5 + 0.25 * (textureSampleLevel(tSrc, sSrc, uv - dir * 0.5, 0.0).rgb
+    + textureSampleLevel(tSrc, sSrc, uv + dir * 0.5, 0.0).rgb);
+  let lb = fxaaLuma(b);
+  return select(b, a, lb < lmin || lb > lmax);
 }
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let uv = in.uv;
@@ -279,8 +284,20 @@ fn fxaa(uv: vec2f) -> vec3f {
     }
   }
   var col = sceneCol;
-  let bl = textureSampleLevel(tBloom, sSrc, uv, 0.0).rgb;
-  let bl2 = textureSampleLevel(tBloom2, sSrc, uv, 0.0).rgb;
+  // One bilinear tap of a quarter-size level paints boxy halos around small
+  // bright sources; a 3x3 tent rounds them off.
+  var bl = vec3f(0.0);
+  var bl2 = vec3f(0.0);
+  let t1 = 1.0 / vec2f(textureDimensions(tBloom, 0));
+  let t2 = 1.0 / vec2f(textureDimensions(tBloom2, 0));
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let o = vec2f(f32(x), f32(y));
+      let w = f32((2 - abs(x)) * (2 - abs(y))) / 16.0;
+      bl += textureSampleLevel(tBloom, sSrc, uv + o * t1, 0.0).rgb * w;
+      bl2 += textureSampleLevel(tBloom2, sSrc, uv + o * t2, 0.0).rgb * w;
+    }
+  }
   col += bl * 0.050 + bl2 * 0.032;
   let sunUV = U.misc3.xy;
   let sv = U.misc3.z;
@@ -290,16 +307,14 @@ fn fxaa(uv: vec2f) -> vec3f {
     col += vec3f(1.0, 0.86, 0.68) * exp(-da * 4.4) * (0.013 * sv / max(U.misc2.z, 0.10));
     let g = clamp(sunUV - d * 1.9, vec2f(0.0), vec2f(1.0));
     let edge = smoothstep(0.0, 0.12, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)));
-    col += textureSampleLevel(tBloom, sSrc, g, 0.0).rgb * (0.04 * sv * edge);
-    // C4 starburst and ghost: a six-spike diffraction pattern around the Sun
-    // and one faint mirrored aperture ghost, both energy-scaled by the bloom
+    col += textureSampleLevel(tBloom, sSrc, g, 0.0).rgb * (0.012 * sv * edge);
+    // C4 starburst: a faint six-spike diffraction pattern around the Sun,
+    // energy-scaled by the bloom
     // already integrated above so they never wash out the disc.
-    let ang = atan2(d.y, d.x);
+    let expComp = max(U.misc2.z, 0.10);
+    let ang = atan2(d.y, d.x * U.scr.x * U.scr.w);
     let spikes = pow(abs(cos(ang * 3.0)), 34.0) + 0.35 * pow(abs(cos(ang * 3.0 + 0.52)), 60.0);
-    col += vec3f(1.0, 0.92, 0.78) * spikes * exp(-da * 9.0) * (0.010 * sv);
-    let ghost = clamp(vec2f(0.5) + (vec2f(0.5) - sunUV) * 0.72, vec2f(0.0), vec2f(1.0));
-    let gd = length((ghost - uv) * vec2f(U.scr.x * U.scr.w, 1.0));
-    col += vec3f(0.55, 0.72, 1.0) * exp(-gd * 26.0) * (0.006 * sv);
+    col += vec3f(1.0, 0.92, 0.78) * spikes * exp(-da * 22.0) * (0.016 * sv / expComp);
   }
   col *= U.misc2.z;
   col = tonemap(col);
@@ -464,35 +479,40 @@ const W_BLOOM_PREFILTER_C = W_LIB + /*wgsl*/`
 @group(0) @binding(0) var tSrc: texture_2d<f32>;
 @group(0) @binding(1) var tDst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var<uniform> U: Uni;
+fn safeRgb(c: vec3f) -> vec3f { return select(vec3f(0.0), clamp(c, vec3f(0.0), vec3f(65000.0)), all(c == c)); }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let dims = textureDimensions(tDst);
   if (id.x >= dims.x || id.y >= dims.y) { return; }
   let srcDims = vec2i(textureDimensions(tSrc));
   let s = vec2i(id.xy * 2u);
-  let a = textureLoad(tSrc, min(s, srcDims - 1), 0).rgb;
-  let b = textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb;
-  let c = textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb;
-  let d = textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb;
+  let a = safeRgb(textureLoad(tSrc, min(s, srcDims - 1), 0).rgb);
+  let b = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb);
+  let c = safeRgb(textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb);
+  let d = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb);
   let col = (a + b + c + d) * 0.25;
   let lum = max(max(col.r, col.g), col.b) * U.misc2.z;
   let w = smoothstep(0.0, 1.10, lum - 2.20);
-  textureStore(tDst, vec2i(id.xy), vec4f(col * w, 1.0));
+  // Soft ceiling on the bloom source, so a saturated point never turns the
+  // kernel's square support into a visible block.
+  let cap = min(1.0, 6.0 / max(lum, 1e-4));
+  textureStore(tDst, vec2i(id.xy), vec4f(col * w * cap, 1.0));
 }
 `;
 const W_BLOOM_DOWN_C = /*wgsl*/`
 @group(0) @binding(0) var tSrc: texture_2d<f32>;
 @group(0) @binding(1) var tDst: texture_storage_2d<rgba16float, write>;
+fn safeRgb(c: vec3f) -> vec3f { return select(vec3f(0.0), clamp(c, vec3f(0.0), vec3f(65000.0)), all(c == c)); }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let dims = textureDimensions(tDst);
   if (id.x >= dims.x || id.y >= dims.y) { return; }
   let srcDims = vec2i(textureDimensions(tSrc));
   let s = vec2i(id.xy * 2u);
-  let a = textureLoad(tSrc, min(s, srcDims - 1), 0).rgb;
-  let b = textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb;
-  let c = textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb;
-  let d = textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb;
+  let a = safeRgb(textureLoad(tSrc, min(s, srcDims - 1), 0).rgb);
+  let b = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb);
+  let c = safeRgb(textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb);
+  let d = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb);
   textureStore(tDst, vec2i(id.xy), vec4f((a + b + c + d) * 0.25, 1.0));
 }
 `;

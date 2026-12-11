@@ -214,17 +214,37 @@ function updateSpacecraft(days) {
   }
 }
 
+const towardParent = new Float64Array(3);
+const ECLIPTIC_NORTH = [0, 0, 1];
+
 function updateBodyOrientations(days) {
   for (const body of BODY) {
+    if (body.orbit) {
+      const parent = BODY[body.parent];
+      if (body.id === 'moon') {
+        // The Moon rotates uniformly with its MEAN longitude while it orbits at
+        // a variable rate: that difference is the visible libration. Longitude 0
+        // faces the mean Earth, so the near side is the one we really see.
+        const mean = (218.3164477 + 481267.88123421 * days / JULIAN_CENTURY_DAYS) * DEG;
+        towardParent[0] = -cos(mean); towardParent[1] = -sin(mean); towardParent[2] = 0;
+        lockedRotationMatrix(ECLIPTIC_NORTH, towardParent, body.mat);
+      } else {
+        towardParent[0] = parent.pos[0] - body.pos[0];
+        towardParent[1] = parent.pos[1] - body.pos[1];
+        towardParent[2] = parent.pos[2] - body.pos[2];
+        lockedRotationMatrix(body.pole, towardParent, body.mat);
+      }
+      body.phase = body.locked;
+      continue;
+    }
     let spin;
     // Earth's spin uses the sidereal-angle formula so the prime meridian is
     // Greenwich. Moons use the tidal-lock angle computed above; everything
     // else is a simple sidereal period around its IAU pole.
     if (body.kind === 3) spin = earthRotationAngle(days);
-    else if (body.orbit) spin = body.locked;
     else if (body.w0 != null && body.wdot != null) {
       // IAU WGCCRE prime meridian: W = W0 + Wdot * d (degrees).
-      spin = (body.w0 + body.wdot * days) * DEG;
+      spin = (body.w0 + body.wdot * days) * DEG + body.meridian;
     } else spin = TAU * days / body.spin + 2.1;
     body.phase = spin;
     bodyRotationMatrix(body.pole, spin, body.mat);

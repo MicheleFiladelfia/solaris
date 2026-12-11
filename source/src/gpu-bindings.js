@@ -235,7 +235,6 @@ function initBeltBindings() {
       { binding: 2, resource: { buffer: beltVisibleBuffer } },
     ],
   });
-
   beltCullBindGroupLayout = device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: SHADER_STAGE.COMPUTE, buffer: {} },

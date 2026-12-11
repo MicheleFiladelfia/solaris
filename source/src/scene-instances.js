@@ -11,6 +11,7 @@ const casterIndices = new Int32Array(MAX_BODIES);
 const bodySlot = new Int32Array(MAX_BODIES);
 const bodyDistances = new Float64Array(MAX_BODIES);
 const ringParticleParams = new Float32Array(4);
+const RING_NEAR_INSTANCES = 5 * 56 * 56; // five grids, see W_RINGNEAR
 
 const drawCounts = { opaque: 0, glow: 0, ring: 0, thickRing: 0, caster: 0, marker: 0 };
 let visibleMoonOrbitCount = 0;
@@ -123,7 +124,11 @@ function uploadOpaqueBodies(camX, camY, camZ) {
 function uploadRingParticleUniforms() {
   for (const group of ringGroups) {
     ringParticleParams[0] = bodySlot[group.bodyIndex];
-    ringParticleParams[1] = 0;
+    // wrapped in double precision: f32 cannot hold the phase of a 10 h orbit
+    // counted from J2000
+    ringParticleParams[1] = ((clock.simDays % 0.25) + 0.25) % 0.25;
+    const body = BODY[group.bodyIndex];
+    group.near = body.id === 'saturn' && ringAltitude(body, camera.x, camera.y, camera.z) < body.R * 0.125;
     ringParticleParams[2] = group.count;
     ringParticleParams[3] = group.period;
     gpuQueue.writeBuffer(group.paramsBuffer, 0, ringParticleParams);
@@ -165,12 +170,15 @@ function collectGlowAndRingBodies() {
   return { glowCount, ringCount, thickRingCount };
 }
 
+const MARKER_COLORS = {
+  mercury: [0.72, 0.66, 0.58], venus: [1.0, 0.88, 0.62], earth: [0.36, 0.64, 1.0], mars: [1.0, 0.44, 0.22],
+  jupiter: [0.96, 0.76, 0.52], saturn: [1.0, 0.86, 0.54], uranus: [0.52, 0.90, 0.94], neptune: [0.38, 0.56, 1.0],
+};
+
 function markerColorFor(body) {
   if (body.probe) return [0.38, 0.90, 1.0];
   if (body.comet) return [0.65, 0.88, 1.0];
-  if (body.kind >= 6 && body.kind <= 9) return [1.0, 0.86, 0.62];
-  if (body.kind === 3) return [0.55, 0.78, 1.0];
-  return [0.86, 0.84, 0.80];
+  return MARKER_COLORS[body.id] || [0.70, 0.69, 0.66];
 }
 
 /** Screen-space splats for sub-pixel worlds and tracked spacecraft. */
@@ -180,21 +188,25 @@ function uploadMarkers() {
     const body = BODY[i];
     if (body.kind === 0) continue;
 
-    const angularRadius = body.R / max(bodyDistances[i], 1e-6);
-    if (!body.probe && angularRadius > 0.008) continue;
-
-    const color = markerColorFor(body);
+    const distance = max(bodyDistances[i], 1e-6);
+    const angularRadius = body.R / distance;
+    if (!body.probe && angularRadius > 0.006) continue;
     const isFocused = i === focus;
+    // A moon that cannot be told apart from its planet only adds clutter.
+    if (body.orbit && !isFocused && body.orbit.a / distance < 0.012) continue;
+
+    const major = !!MARKER_COLORS[body.id];
+    const color = markerColorFor(body);
     const offset = count * 8;
 
     markerFloats[offset] = body.pos[0];
     markerFloats[offset + 1] = body.pos[1];
     markerFloats[offset + 2] = body.pos[2];
-    markerFloats[offset + 3] = isFocused ? 3.2 : body.probe ? 2.6 : 2.0;
+    markerFloats[offset + 3] = major ? 3.4 : isFocused ? 3.0 : body.probe ? 2.0 : body.orbit ? 1.3 : 1.7;
     markerFloats[offset + 4] = color[0];
     markerFloats[offset + 5] = color[1];
     markerFloats[offset + 6] = color[2];
-    markerFloats[offset + 7] = isFocused ? 0.98 : body.probe ? 0.85 : 0.55;
+    markerFloats[offset + 7] = major || isFocused ? 1.0 : body.probe ? 0.7 : 0.42;
     count++;
   }
   drawCounts.marker = count;

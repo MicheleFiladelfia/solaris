@@ -11,30 +11,73 @@
 const W_ORBIT = W_LIB + /*wgsl*/`
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> P: array<vec4f>;
-@group(0) @binding(2) var<uniform> C: vec4f;
-struct O { @builtin(position) p: vec4f, @location(0) a: f32 };
-struct FO { @location(0) col: vec4f };
+// style: alpha, half width (px), 1 for moon orbits
+// info[i]: position of the body along path i (0..1), direction of motion, alpha
+struct Ink { style: vec4f, info: array<vec4f, 24> };
+@group(0) @binding(2) var<uniform> C: Ink;
+struct O {
+  @builtin(position) p: vec4f,
+  @location(0) a: f32,
+  @location(1) side: f32,
+  @location(2) col: vec3f,
+  @location(3) t: f32,
+  @location(4) @interpolate(flat) id: u32
+};
+fn inkColor(i: u32) -> vec3f {
+  var c = array<vec3f, 8>(
+    vec3f(0.62, 0.55, 0.48), vec3f(0.95, 0.72, 0.36), vec3f(0.24, 0.56, 1.00), vec3f(1.00, 0.36, 0.16),
+    vec3f(0.92, 0.64, 0.40), vec3f(0.95, 0.80, 0.44), vec3f(0.36, 0.84, 0.90), vec3f(0.30, 0.44, 1.00));
+  if (i < 8u) { return c[i]; }
+  return vec3f(0.48, 0.50, 0.55);
+}
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
-  let stride = select(${ORBIT_N}u, ${MOON_N}u, C.a < 0.0);
-  let wp = P[ii * stride + vi].xyz;
-  let d = wp - U.origin.xyz;
-  let zf = dot(d, U.fwd.xyz);
-  let xc = dot(d, U.rgt.xyz) / U.rgt.w;
-  let yc = dot(d, U.upv.xyz) / U.fwd.w;
-  // exact homogeneous clip coordinates: hardware clips zf < near cleanly with zero streaking
-  o.p = vec4f(xc, yc, U.upv.w, zf);
-  o.a = select(smoothstep(8.0, 110.0, length(d)), smoothstep(0.2, 4.0, length(d)), C.a < 0.0);
+  let moon = C.style.z > 0.5;
+  let segs = select(${ORBIT_SEG}u, ${MOON_SEG}u, moon);
+  let orbit = ii / segs;
+  let seg = ii % segs;
+  let base = orbit * (segs + 1u) + seg;
+  // two triangles: (end, side)
+  var ends = array<u32, 6>(0u, 1u, 0u, 0u, 1u, 1u);
+  var sides = array<f32, 6>(-1.0, -1.0, 1.0, 1.0, -1.0, 1.0);
+  var pts = array<vec3f, 2>(P[base].xyz - U.origin.xyz, P[base + 1u].xyz - U.origin.xyz);
+  var v = array<vec3f, 2>(
+    vec3f(dot(pts[0], U.rgt.xyz), dot(pts[0], U.upv.xyz), dot(pts[0], U.fwd.xyz)),
+    vec3f(dot(pts[1], U.rgt.xyz), dot(pts[1], U.upv.xyz), dot(pts[1], U.fwd.xyz)));
+  let near = U.upv.w;
+  if (v[0].z < near && v[1].z < near) { o.p = vec4f(9.0, 9.0, 0.0, 1.0); return o; }
+  if (v[0].z < near) { v[0] = mix(v[0], v[1], (near - v[0].z) / (v[1].z - v[0].z)); }
+  if (v[1].z < near) { v[1] = mix(v[1], v[0], (near - v[1].z) / (v[0].z - v[1].z)); }
+  let half = U.scr.xy * 0.5;
+  let s0 = v[0].xy / (v[0].z * vec2f(U.rgt.w, U.fwd.w)) * half;
+  let s1 = v[1].xy / (v[1].z * vec2f(U.rgt.w, U.fwd.w)) * half;
+  let along = s1 - s0;
+  let nrm = vec2f(-along.y, along.x) / max(length(along), 1e-5);
+  let e = ends[vi];
+  let hw = C.style.y * max(U.scr.y / 1100.0, 0.85) + 0.8;
+  let s = select(s0, s1, e == 1u) + nrm * sides[vi] * hw;
+  let z = v[e].z;
+  o.p = vec4f(s / half * z, near, z);
+  o.side = sides[vi] * hw;
+  let dist = length(pts[e]);
+  o.a = select(smoothstep(8.0, 110.0, dist), smoothstep(0.2, 4.0, dist), moon);
+  o.col = select(inkColor(orbit), vec3f(0.55, 0.62, 0.72), moon);
+  o.t = f32(seg + e) / f32(segs);
+  o.id = orbit;
   return o;
 }
-@fragment fn fs(in: O) -> FO {
-  var o: FO;
-  let al = abs(C.a) * in.a;
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let hw = C.style.y * max(U.scr.y / 1100.0, 0.85) + 0.8;
+  let cover = 1.0 - smoothstep(hw - 1.5, hw, abs(in.side));
+  let info = C.info[min(in.id, 23u)];
+  // brightest just behind the body, fading around the orbit it has travelled
+  let behind = fract((info.x - in.t) * info.y);
+  let trail = 0.22 + 0.78 * pow(1.0 - behind, 2.2);
+  let al = C.style.x * info.z * in.a * cover * trail;
   // Orbit lines are navigation ink, not physical light: undo the scene's
   // auto-exposure so they do not turn into blazing white ropes around Neptune.
   let exposureComp = 1.0 / clamp(U.misc2.z, 0.08, 1000.0);
-  o.col = vec4f(C.rgb * al * exposureComp, al);
-  return o;
+  return vec4f(in.col * al * exposureComp, al);
 }
 `;
 
@@ -85,11 +128,10 @@ struct O {
   let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
   // flux-conserving sub-pixel handling (see the ring particle pass)
   let pxTrue = a.p1.z * KM_W * (U.scr.y * 0.5) / (zf * U.fwd.w);
-  // A single-belt grain is far below one pixel from anywhere in the system, and
-  // a flux-conserving splat of that size integrates to nothing. The floor keeps
-  // every grain at least one pixel across so the swarm reads as a dust band
-  // with visible grains instead of an empty sky.
-  let px = clamp(pxTrue, 1.10, 12.0);
+  // Sub-pixel grains are drawn as a 0.6 px splat (minimum footprint so the
+  // rasteriser emits fragments). Their energy is then the true area over the
+  // splat area, so the splat carries exactly the grain's flux.
+  let px = clamp(pxTrue, 0.6, 12.0);
   let sz = px * 1.45;
   let ndc2 = ndc + corner * vec2f(sz * 2.0 * U.scr.z, sz * 2.0 * U.scr.w);
   o.p = vec4f(ndc2 * zf, U.upv.w, zf);
@@ -109,20 +151,29 @@ struct O {
   let toCam = normalize(U.origin.xyz - wp);
   let cosPhase = dot(toSun, toCam);
   let phase = 0.03 + 0.97 * pow(clamp(cosPhase * 0.5 + 0.5, 0.0, 1.0), 1.65);
-  // Flux-conserving unresolved splats: a grain whose true footprint is much
-  // smaller than one pixel covers only that fraction of the pixel. The old
-  // max(cover^2, 0.42) floor is what accumulated 50k bright dots into the
-  // rectangular "wall" seen near Neptune.
-  var energy = clamp((pxTrue * pxTrue) / 1.21, 0.0, 1.0);
-  // The main belt keeps a whisper of unresolved dust so the orrery still
-  // reads as a belt; the Kuiper belt gets no floor, which is what removes the
-  // bright rectangular wall seen from Neptune.
-  let unresolvedDust = select(0.0, 0.060, a.p0.x < 10.0);
-  energy = max(energy, unresolvedDust);
+  // Flux-conserving unresolved splats: the grain's true footprint over the
+  // splat footprint. Many grains sharing a pixel add up, which is the physical
+  // column-density effect. The old max(cover^2, 0.42) and 0.060 per-grain
+  // floors were not physical and produced the bright wall near Neptune.
+  // The belt's visible dust band belongs in a density pass (B0.1-d).
+  var energy = clamp((pxTrue * pxTrue) / (px * px), 0.0, 1.0);
   o.seed = fract(cls * 31.7 + a.p0.x * 3.1);
   o.big = clamp((px - 1.2) / 3.0, 0.0, 1.0);
   o.light = vec3f(dot(toSun, U.rgt.xyz), dot(toSun, U.upv.xyz), -dot(toSun, U.fwd.xyz));
   o.col = col * albedo * flux * phase * energy * 2.4;
+  // Real asteroids are far too faint to be seen from an overview distance. Like
+  // the orbit lines, the system map marks a sparse sample of them as ink, so
+  // the belts read as swarms of separate objects (never as a solid cloud).
+  let ink = U.prevCam.w;
+  let pick = VIS[ii] % select(7u, 8u, cls > 1.0);
+  if (ink > 0.001 && pick == 0u) {
+    let tone = select(vec3f(0.55, 0.46, 0.34), vec3f(0.30, 0.44, 0.62), cls > 1.0);
+    let inkCol = tone * (0.45 + 0.85 * fract(cls * 53.1 + a.p1.y)) * ink / clamp(U.misc2.z, 0.08, 1000.0);
+    let size = max(px, 0.95 * U.scr.y / 900.0 + 0.15);
+    o.p = vec4f((ndc + corner * vec2f(size * 3.8 * U.scr.z, size * 3.8 * U.scr.w)) * zf, U.upv.w, zf);
+    o.col = max(o.col, inkCol * select(0.42, 0.28, cls > 1.0));
+    o.big = -1.0;
+  }
   return o;
 }
 @fragment fn fs(in: O) -> @location(0) vec4f {
@@ -136,16 +187,17 @@ struct O {
   // it is drawn as a small disc: the Gaussian core of a 1-pixel splat would
   // fade to almost nothing and the belt would read as an empty sky.
   let floorDisc = 0.85 * smoothstep(1.0, 0.55, rr);
-  let mask = mix(max(point, floorDisc), rock, in.big);
-  let glint = exp(-r2 * 26.0) * 0.30 * in.big;
+  // map ink (big < 0) is a plain Gaussian: a flat disc 3 px wide looks square
+  var mask = mix(max(point, floorDisc), rock, max(in.big, 0.0));
+  if (in.big < 0.0) { mask = exp(-r2 * 3.4) * smoothstep(1.0, 0.7, rr) * 0.80; }
+  let glint = exp(-r2 * 26.0) * 0.30 * max(in.big, 0.0);
   // resolved members are lit spheres, not flat dots
   let nz = sqrt(max(1.0 - r2, 0.0));
   let nl = clamp(in.light.x * in.c.x + in.light.y * in.c.y + in.light.z * nz, 0.0, 1.0);
-  let lit = mix(1.0, smoothstep(0.0, 0.22, nl) * (0.30 + 0.90 * nl), in.big * 0.9);
+  let lit = mix(1.0, smoothstep(0.0, 0.22, nl) * (0.30 + 0.90 * nl), max(in.big, 0.0) * 0.9);
   return vec4f(in.col * (mask * lit + glint), mask);
 }
 `;
-
 
 // ---------------------------------------------------------------------------
 // map markers: when a world is smaller than a few pixels, a small dot keeps it
@@ -164,7 +216,8 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   let zf = dot(d, U.fwd.xyz);
   if (zf <= 0.01) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.vis = 0.0; return o; }
   let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
-  let px = clamp(m.w, 1.2, 3.2) * 2.0 / U.scr.y;
+  // radius in pixels at 900 lines, quad twice as large to hold the soft halo
+  let px = clamp(m.w, 1.0, 4.0) * 2.0 * max(U.scr.y / 900.0, 0.8) * 2.0 / U.scr.y;
   o.p = vec4f((ndc + corner * vec2f(px * U.scr.y / U.scr.x, px)) * zf, U.upv.w, zf);
   o.uv = corner; o.col = c.rgb; o.vis = c.w;
   return o;
@@ -172,7 +225,11 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let r = length(in.uv);
   if (r > 1.0) { discard; }
-  let a = smoothstep(1.0, 0.15, r) * in.vis;
+  // a soft-edged disc: a hard rim a few pixels wide reads as a square
+  let core = 1.0 - smoothstep(0.24, 0.68, r);
+  let halo = pow(1.0 - r, 2.0) * 0.18;
+  // kept below the tone-mapper shoulder so each world keeps its own colour
+  let a = (core * 0.58 + halo) * in.vis;
   let exposureComp = 1.0 / clamp(U.misc2.z, 0.08, 1000.0);
   return vec4f(in.col * a * exposureComp, a);
 }
