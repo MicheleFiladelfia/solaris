@@ -129,7 +129,24 @@ function informationRows(body, phase, cameraDistance, cameraSpeed) {
     [T('phase'), phaseLabel(phase)],
     [T('speed'), formatVelocity(cameraSpeed)],
     ...meteorRow(body),
+    ...lunarPhaseRow(body),
   ];
+}
+
+/** Moon only: its phase as seen from Earth (elongation from the Sun). */
+function lunarPhaseRow(body) {
+  if (body.id !== 'moon') return [];
+  const earth = BODY.find((candidate) => candidate.id === 'earth');
+  const sun = BODY[0];
+  const sx = sun.pos[0] - earth.pos[0], sy = sun.pos[1] - earth.pos[1], sz = sun.pos[2] - earth.pos[2];
+  const mx = body.pos[0] - earth.pos[0], my = body.pos[1] - earth.pos[1], mz = body.pos[2] - earth.pos[2];
+  const cosE = (sx * mx + sy * my + sz * mz) / (hypot(sx, sy, sz) * hypot(mx, my, mz) || 1);
+  const elongation = Math.acos(Math.max(-1, Math.min(1, cosE))) / DEG;
+  // the Moon moves eastward (counter-clockwise seen from ecliptic north):
+  // east of the Sun it is waxing
+  const waxing = sx * my - sy * mx > 0;
+  const phase = lunarPhase(elongation, waxing);
+  return [[T('lunarPhase'), `${T(phase.key)} · ${round(phase.fraction * 100)}%`]];
 }
 
 /** Earth only: the meteor shower in progress, when one is above the background. */

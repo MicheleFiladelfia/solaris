@@ -270,3 +270,18 @@ function apparentMagnitude(body, at, observer) {
   }
   return m;
 }
+
+/**
+ * Lunar phase from the Sun-Earth-Moon elongation (deg) and the sense of the
+ * Moon's offset from the Sun: name key and illuminated fraction (0..1).
+ */
+function lunarPhase(elongationDeg, waxing) {
+  const fraction = (1 - Math.cos(elongationDeg * Math.PI / 180)) / 2;
+  let key;
+  if (elongationDeg < 10) key = 'phaseNew';
+  else if (elongationDeg > 170) key = 'phaseFull';
+  else if (elongationDeg >= 80 && elongationDeg <= 100) key = waxing ? 'phaseFirstQuarter' : 'phaseLastQuarter';
+  else if (elongationDeg < 80) key = waxing ? 'phaseWaxingCrescent' : 'phaseWaningCrescent';
+  else key = waxing ? 'phaseWaxingGibbous' : 'phaseWaningGibbous';
+  return { key, fraction };
+}
