@@ -285,3 +285,26 @@ function lunarPhase(elongationDeg, waxing) {
   else key = waxing ? 'phaseWaxingGibbous' : 'phaseWaningGibbous';
   return { key, fraction };
 }
+
+/**
+ * Season of a world from its pole and heliocentric position (ecliptic
+ * vectors) and its orbit's inclination and node (deg): the subsolar latitude
+ * and whether it is rising. Returns { key, subsolarDeg }, or null for a world
+ * with almost no axial tilt.
+ */
+function planetSeason(pole, position, inclinationDeg = 0, nodeDeg = 0) {
+  const r = Math.hypot(position[0], position[1], position[2]) || 1;
+  const rx = position[0] / r, ry = position[1] / r, rz = position[2] / r;
+  const I = inclinationDeg * Math.PI / 180, node = nodeDeg * Math.PI / 180;
+  const nx = Math.sin(I) * Math.sin(node), ny = -Math.sin(I) * Math.cos(node), nz = Math.cos(I);
+  const obliquity = Math.acos(Math.max(-1, Math.min(1, Math.abs(pole[0] * nx + pole[1] * ny + pole[2] * nz)))) * 180 / Math.PI;
+  if (obliquity < 3) return null;
+  const subsolarDeg = Math.asin(Math.max(-1, Math.min(1, -(pole[0] * rx + pole[1] * ry + pole[2] * rz)))) * 180 / Math.PI;
+  // prograde motion: v ~ n x r_hat; the Sun's direction moves the opposite way
+  const vx = ny * rz - nz * ry, vy = nz * rx - nx * rz, vz = nx * ry - ny * rx;
+  const rising = -(pole[0] * vx + pole[1] * vy + pole[2] * vz) > 0;
+  let key;
+  if (subsolarDeg >= 0) key = rising ? 'seasonNSpring' : 'seasonNSummer';
+  else key = rising ? 'seasonNWinter' : 'seasonNAutumn';
+  return { key, subsolarDeg };
+}

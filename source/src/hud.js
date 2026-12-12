@@ -130,7 +130,18 @@ function informationRows(body, phase, cameraDistance, cameraSpeed) {
     [T('speed'), formatVelocity(cameraSpeed)],
     ...meteorRow(body),
     ...lunarPhaseRow(body),
+    ...seasonRow(body),
   ];
+}
+
+/** Planets and dwarf planets: the season in the northern (IAU) hemisphere. */
+function seasonRow(body) {
+  if ((body.group !== 'planet' && body.group !== 'dwarf') || !body.pole || !body.pos) return [];
+  const season = planetSeason(body.pole, body.pos, body.el ? body.el[2] : 0, body.el ? body.el[5] : 0);
+  if (!season) return [];
+  const latitude = `${Math.abs(season.subsolarDeg).toFixed(1)}° ${season.subsolarDeg >= 0 ? 'N' : 'S'}`;
+  const dust = body.kind === 5 && (body.dust || 1) > 1.8 ? ` · ${T('dustSeason')}` : '';
+  return [[T('season'), `${T(season.key)} · ${T('subsolar')} ${latitude}${dust}`]];
 }
 
 /** Moon only: its phase as seen from Earth (elongation from the Sun). */

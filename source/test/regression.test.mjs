@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -1005,4 +1005,23 @@ test('lunar phase names follow the elongation', () => {
   for (const key of ['lunarPhase', 'phaseNew', 'phaseFull', 'phaseWaxingGibbous', 'phaseLastQuarter']) {
     assert.ok(m.I18N.en[key], key);
   }
+});
+
+test('seasons follow the subsolar latitude', () => {
+  const out = new Float64Array(3);
+  const earth = m.PLANETS.find((p) => p.id === 'earth');
+  const pole = m.iauPoleToEcliptic(earth.pole[0], earth.pole[1]);
+  const at = (iso) => { m.heliocentricPosition(earth.el, m.timestampToSimulationDay(Date.parse(iso)) / 36525, out); return m.planetSeason(pole, out); };
+  const jul = at('2026-07-15T00:00:00Z');
+  assert.equal(jul.key, 'seasonNSummer');
+  assert.ok(Math.abs(jul.subsolarDeg - 21.5) < 0.6);
+  assert.equal(at('2026-04-20T00:00:00Z').key, 'seasonNSpring');
+  assert.equal(at('2026-10-20T00:00:00Z').key, 'seasonNAutumn');
+  assert.equal(at('2026-12-30T00:00:00Z').key, 'seasonNWinter');
+  assert.ok(Math.abs(at('2026-12-21T20:50:00Z').subsolarDeg + 23.44) < 0.1);
+  // Mercury's axis is perpendicular to its inclined orbit: no seasons
+  const mercury = m.PLANETS.find((p) => p.id === 'mercury');
+  m.heliocentricPosition(mercury.el, 0.26, out);
+  assert.equal(m.planetSeason(m.iauPoleToEcliptic(mercury.pole[0], mercury.pole[1]), out, mercury.el[2], mercury.el[5]), null);
+  for (const key of ['season', 'seasonNSpring', 'seasonNSummer', 'seasonNAutumn', 'seasonNWinter']) assert.ok(m.I18N.en[key], key);
 });
