@@ -135,11 +135,40 @@ fn outerContext(dir: vec3f, jitter: f32) -> vec3f {
   }
   return col;
 }
+fn hgPhase(g: f32, c: f32) -> f32 {
+  return (1.0 - g * g) / (12.566 * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5));
+}
+// Zodiacal light and gegenschein: sunlight scattered by the interplanetary
+// dust cloud, integrated along the view ray from the camera's true position.
+// Density is the COBE/DIRBE smooth cloud (Kelsall 1998: r^-1.34, vertical
+// profile exp(-4.14 |sin b|^0.942)), lit as 1/r^2, with Hong's (1985)
+// three-term phase function whose back-scatter lobe makes the gegenschein.
+// From Earth it rivals the Milky Way; by Jupiter it has faded ~400x.
+fn zodiacalLight(dir: vec3f, jitter: f32) -> f32 {
+  let camAU = displayToAU(length(U.sun.xyz));
+  if (camAU > 12.0) { return 0.0; }
+  let cam = -normalize(U.sun.xyz) * camAU;
+  let smax = camAU + 6.0;
+  var tot = 0.0;
+  for (var k = 0; k < 20; k++) {
+    let u0 = f32(k) / 20.0;
+    let u1 = f32(k + 1) / 20.0;
+    let um = (f32(k) + jitter) / 20.0;
+    let sAU = smax * um * um;
+    let p = cam + dir * sAU;
+    let r = max(length(p), 0.05);
+    let n = pow(r, -1.34) * exp(-4.14 * pow(abs(p.z) / r, 0.942)) * (1.0 - smoothstep(3.5, 6.0, r));
+    let c = -dot(p, dir) / r;
+    let ph = 0.665 * hgPhase(0.70, c) + 0.330 * hgPhase(-0.20, c) + 0.005 * hgPhase(-0.81, c);
+    tot += n / (r * r) * ph * smax * (u1 * u1 - u0 * u0);
+  }
+  return min(tot * 0.03, 0.02);
+}
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let dir = normalize(U.fwd.xyz + U.rgt.xyz * (in.ndc.x * U.rgt.w) + U.upv.xyz * (in.ndc.y * U.fwd.w));
-  let sunDir = normalize(U.sun.xyz - U.cam.xyz);
-  let zod = exp(-pow(abs(dir.z) / 0.16, 2.0)) * (0.22 + 0.78 * pow(max(dot(dir, sunDir), 0.0), 3.0)) * 0.0012;
-  return vec4f((textureSample(tSky, sSky, dir).rgb + vec3f(0.96, 0.90, 0.80) * zod + outerContext(dir, hash13(vec3f(in.p.xy, 7.0)))) * U.misc2.y, 1.0);
+  let jitter = hash13(vec3f(in.p.xy, 7.0));
+  let zod = zodiacalLight(dir, jitter);
+  return vec4f((textureSample(tSky, sSky, dir).rgb + vec3f(0.98, 0.90, 0.78) * zod + outerContext(dir, jitter)) * U.misc2.y, 1.0);
 }
 `;
 
