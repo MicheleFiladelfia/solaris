@@ -5,9 +5,9 @@
 // ============================================================================
 
 const EVENTS = [
-  ['eclipse26', '2026 Total Solar Eclipse', '2026-08-12T17:47:00Z', 'earth'],
+  ['eclipse26', '2026 Total Solar Eclipse', '2026-08-12T17:47:00Z', 'moon', { look: 'earth', fov: 4 }],
   ['lunar26', '2026 Blood Moon Eclipse', '2026-03-03T11:33:00Z', 'moon'],
-  ['eclipse27', '2027 Century Solar Eclipse', '2027-08-02T10:07:00Z', 'earth'],
+  ['eclipse27', '2027 Century Solar Eclipse', '2027-08-02T10:07:00Z', 'moon', { look: 'earth', fov: 4 }],
   ['rings25', 'Saturn Ring-Plane Crossing', '2025-03-23T16:00:00Z', 'earth', { look: 'saturn', fov: 1 }],
   ['conj20', '2020 Great Conjunction', '2020-12-21T18:20:00Z', 'earth', { look: 'jupiter', fov: 4 }],
   ['mars25', '2025 Mars Opposition', '2025-01-16T02:00:00Z', 'earth', { look: 'mars', fov: 1 }],
