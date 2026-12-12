@@ -37,6 +37,8 @@ function bindPointerDown() {
       return;
     }
     stopTour();
+    // grabbing the view stops a coasting orbit
+    cancelGlide();
     if (event.button === 2) {
       orbitDrag = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
       travel = null;
@@ -66,7 +68,7 @@ function bindPointerMove() {
       const dy = event.clientY - orbitDrag.y;
       orbitDrag.x = event.clientX;
       orbitDrag.y = event.clientY;
-      orbitCameraBy(dx, dy);
+      queueOrbit(dx, dy);
       return;
     }
 
@@ -86,7 +88,7 @@ function bindPointerMove() {
       // Touch: one finger orbits the selected world, the natural phone gesture.
       travel = null;
       cinematicOrbitTime = 0;
-      orbitCameraBy(dx * 1.15, dy * 1.15);
+      queueOrbit(dx * 1.15, dy * 1.15);
       return;
     }
 
@@ -131,6 +133,11 @@ function bindPointerMove() {
     }
     if (orbitDrag && orbitDrag.pointerId === event.pointerId) orbitDrag = null;
     activePointers.delete(event.pointerId);
+    // a flick keeps the world turning (an aborted gesture does not)
+    if (!orbitDrag && activePointers.size === 0) {
+      if (event.type === 'pointerup') releaseOrbit();
+      else cancelGlide();
+    }
     if (activePointers.size < 2) previousPinchDistance = 0;
   };
   addEventListener('pointerup', endPointer);
@@ -144,6 +151,7 @@ function bindPointerReset() {
     activePointers.clear();
     orbitDrag = null;
     previousPinchDistance = 0;
+    cancelGlide();
     for (const button of touchPadElement?.querySelectorAll('button.on') || []) button.classList.remove('on');
   });
 }
@@ -183,7 +191,14 @@ function bindWheel() {
     }
     // line-based wheels (deltaMode 1) report ~3 units a notch, pixels ~100
     const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : 1);
-    zoomTowardFocus(-pixels * (pinch ? 0.010 : 0.0012));
+    // eased in over a few frames, toward the point under the cursor
+    if (document.pointerLockElement === canvas) queueZoom(-pixels * (pinch ? 0.010 : 0.0012));
+    else {
+      const rect = canvas.getBoundingClientRect();
+      queueZoom(-pixels * (pinch ? 0.010 : 0.0012),
+        ((event.clientX - rect.left) / max(rect.width, 1)) * 2 - 1,
+        1 - ((event.clientY - rect.top) / max(rect.height, 1)) * 2);
+    }
   }, { passive: false });
 }
 

@@ -574,6 +574,7 @@ window.__probes = () => JSON.stringify(PROBES.map((probe) => {
 window.__hist = () => (histogramStats ? JSON.stringify(histogramStats) : 'null');
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],
+  glide: { ...glide }, orbitDrag, cinematic: cinematicOrbitTime, menuOpen,
   bake: surfaceBake.ready ? BODY[surfaceBake.body].id : (bakePipeline ? 'pending' : 'no-pipeline'),
   yaw: camera.yaw,
   pit: camera.pitch,
@@ -713,4 +714,53 @@ window.__lookAt = (id, fov = 30, dyaw = 0, dpitch = 0) => {
 window.__body = (id) => {
   const b = BODY.find((x) => x.id === id);
   return JSON.stringify({ rAU: b.rAU, flux: b.flux, R: b.R, pos: Array.from(b.pos) });
+};
+
+/**
+ * Headless verification of a fly-to: snap to `fromId`, fly to `toId` with a
+ * fixed step and report the worst turn rate (°/s), the worst jump in speed
+ * between steps, the closest approach to any surface (in that body's radii)
+ * and the duration. With `frames`, also the samples [t, distance/R, °/s];
+ * with `until`, stop there and leave the camera mid-flight (for a shot).
+ */
+window.__travel = (fromId, toId, step = 1 / 60, frames = false, until = Infinity) => {
+  stopTour();
+  freeView = false;
+  followFocus = true;
+  const from = BODY.findIndex((b) => b.id === fromId);
+  const to = BODY.findIndex((b) => b.id === toId);
+  if (from < 0 || to < 0) return null;
+  focus = from;
+  snapPose(from);
+  updateCameraBasis();
+  // the fly-to itself, even where reduced motion would snap
+  focus = to;
+  eventLook = -1;
+  createTravel(to, null);
+  const out = { dur: travel.dur, maxTurn: 0, maxAccel: 0, minClear: Infinity, minClearBody: '', samples: [] };
+  let pf = [camera.forwardX, camera.forwardY, camera.forwardZ];
+  let pp = [camera.x, camera.y, camera.z];
+  let pv = null;
+  for (let i = 0; i < 2000 && travel && i * step < until; i++) {
+    updateTravelCamera(step);
+    updateCameraBasis();
+    const f = [camera.forwardX, camera.forwardY, camera.forwardZ];
+    const turn = Math.acos(clamp(f[0] * pf[0] + f[1] * pf[1] + f[2] * pf[2], -1, 1)) / DEG / step;
+    out.maxTurn = max(out.maxTurn, turn);
+    const v = hypot(camera.x - pp[0], camera.y - pp[1], camera.z - pp[2]) / step;
+    // log speed change per second, a jerk shows up as a spike
+    if (pv !== null && pv > 0 && v > 0) out.maxAccel = max(out.maxAccel, abs(Math.log(v / pv)) / step);
+    for (const b of BODY) {
+      const c = (hypot(camera.x - b.pos[0], camera.y - b.pos[1], camera.z - b.pos[2]) - b.R) / b.R;
+      if (c < out.minClear && b !== BODY[to]) { out.minClear = c; out.minClearBody = b.id; }
+    }
+    const target = BODY[to];
+    if (frames && i % 6 === 0) out.samples.push([+(i * step).toFixed(2), +(hypot(camera.x - target.pos[0], camera.y - target.pos[1], camera.z - target.pos[2]) / target.R).toFixed(2), +turn.toFixed(1)]);
+    pf = f; pp = [camera.x, camera.y, camera.z]; pv = v;
+  }
+  if (until < Infinity) { renderFrame(); renderFrame(); }
+  out.maxTurn = +out.maxTurn.toFixed(1);
+  out.maxAccel = +out.maxAccel.toFixed(2);
+  out.minClear = +out.minClear.toFixed(2);
+  return out;
 };

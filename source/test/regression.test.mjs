@@ -1264,3 +1264,27 @@ test('Saturn ring sheet dissolves into fragments without being cut out in front 
   assert.match(shader, /o\.d = select\(depthOf\(t, rd\), behind, nearA < 0\.999\)/);
   assert.doesNotMatch(shader, /near \*= near \* near;/);
 });
+
+test('fly-to, wheel and orbit glide: curved log-polar travel, eased input, zoom to cursor', () => {
+  const cam = readFileSync(path.join(src, 'camera.js'), 'utf8');
+  // travel: Bezier departure handing over to a log-polar arrival, quaternion look
+  assert.match(cam, /function travelPath\(destination, progress\)/);
+  assert.match(cam, /const hand = smoothstep\(/);
+  assert.match(cam, /quatSlerp\(travel\.q0, target/);
+  assert.match(cam, /function travelLift\(index\)/);
+  // arrives at rest: a full smootherstep, no linear part left at the end
+  assert.match(cam, /const eased = progress \* progress \* progress \* \(progress \* \(progress \* 6 - 15\) \+ 10\);/);
+  // input glide
+  for (const name of ['queueZoom', 'queueOrbit', 'releaseOrbit', 'cancelGlide', 'updateGlide']) {
+    assert.match(cam, new RegExp(`function ${name}\\(`));
+  }
+  assert.match(cam, /updateGlide\(dt\);/);
+  const pointer = readFileSync(path.join(src, 'pointer.js'), 'utf8');
+  const wheel = pointer.slice(pointer.indexOf('function bindWheel'));
+  assert.match(wheel, /queueZoom\(/);
+  assert.doesNotMatch(wheel.slice(0, wheel.indexOf('function initTouchPad')), /zoomTowardFocus\(/);
+  assert.match(pointer, /queueOrbit\(dx, dy\)/);
+  assert.match(pointer, /releaseOrbit\(\)/);
+  // zoom in along the ray under the cursor
+  assert.match(cam, /function zoomTowardFocus\(fraction, ndcX = null, ndcY = null\)/);
+});

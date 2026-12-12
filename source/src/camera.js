@@ -141,24 +141,178 @@ function startTravel(index, instant, view) {
     }
     return;
   }
+  createTravel(index, view);
+}
 
-  const cp = cos(camera.pitch);
-  const sp = sin(camera.pitch);
-  const sy = sin(camera.yaw);
-  const cy = cos(camera.yaw);
-  const destination = bodyPose(index, 0.82, 0.30);
+const TRAVEL_TURN = 0.55; // fraction of a fly-to spent turning toward the destination
+
+/** The animated fly-to toward `index` (focus already set). */
+function createTravel(index, view) {
+  updateCameraBasis();
+  const body = BODY[index];
+  const destination = eventViewPose(index, view) || bodyPose(index, 0.82, 0.30);
   const travelDistance = hypot(destination[0] - camera.x, destination[1] - camera.y, destination[2] - camera.z);
-  // A nearby moon should not take as long as a trip from the Sun to Neptune.
+  // The world being left: the previous focus, or in free view the nearest one.
+  const from = travelOrigin(index);
+  // A nearby moon should not take as long as a trip from the Sun to Neptune;
+  // the approach is exponential, so the time grows with the log of the ratio.
+  // ...and a world behind the camera needs time to turn to: the slerp covers
+  // the first TRAVEL_TURN of the trip and its peak rate stays near 120 °/s.
+  const lookAt = view ? BODY.find((item) => item.id === view.look) || body : body;
+  const toTarget = normalize3([lookAt.pos[0] - camera.x, lookAt.pos[1] - camera.y, lookAt.pos[2] - camera.z]);
+  const turnDeg = Math.acos(clamp(toTarget[0] * camera.forwardX + toTarget[1] * camera.forwardY + toTarget[2] * camera.forwardZ, -1, 1)) / DEG;
   travel = {
     t: 0,
-    dur: clamp(0.85 + Math.log10(1 + travelDistance / max(BODY[index].R, 0.1)) * 0.72, 1.05, 4.2),
+    dur: clamp(max(1.0 + Math.log10(1 + travelDistance / max(body.R, 0.1)) * 0.62, 1.5 * turnDeg / (TRAVEL_TURN * 120)), 1.2, 4.6),
     sx: camera.x, sy: camera.y, sz: camera.z,
-    fx0: cp * cy, fy0: cp * sy, fz0: sp,
+    // start point and departure control point relative to the destination,
+    // which the camera co-moves with (followFocusedBody)
+    rel: [camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]],
+    from,
+    q0: quatFromBasis([camera.rightX, camera.rightY, camera.rightZ], [camera.upX, camera.upY, camera.upZ],
+      [-camera.forwardX, -camera.forwardY, -camera.forwardZ]),
     // an event can arrive looking at another body through a narrow field
-    lookIndex: view ? BODY.findIndex((body) => body.id === view.look) : -1,
+    lookIndex: view ? BODY.findIndex((item) => item.id === view.look) : -1,
     view: view || null,
     fov0: fovDegrees, fov1: view ? view.fov : fovDegrees,
+    lift: 0,
   };
+  travelLift(index);
+  camera.roll = 0;
+}
+
+/** The world a fly-to leaves: the old focus if the camera is near it, else the nearest. */
+function travelOrigin(destinationIndex) {
+  let best = -1;
+  let bestScore = Infinity;
+  for (let i = 0; i < BODY.length; i++) {
+    if (i === destinationIndex) continue;
+    const body = BODY[i];
+    const d = hypot(camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]);
+    const score = d / max(body.R, 1e-3);
+    if (score < bestScore) { bestScore = score; best = i; }
+  }
+  // only a world the camera is visibly close to shapes the departure
+  return bestScore < 400 ? best : -1;
+}
+
+/**
+ * Fly-to path: a cubic arc that leaves the old world straight out along the
+ * camera's offset and comes down the destination's offset from outside, lifts
+ * out of the ecliptic and bows around the Sun and the destination. The arc
+ * parameter is eased in logit space, so departure and arrival are
+ * exponential: the distance to the world shrinks by the same factor every
+ * moment instead of crawling for most of the trip and then lurching in.
+ */
+const travelPathOut = new Float64Array(3);
+function travelPath(destination, progress) {
+  const body = BODY[focus];
+  const pa = [body.pos[0] + travel.rel[0], body.pos[1] + travel.rel[1], body.pos[2] + travel.rel[2]];
+  const pb = destination;
+  const chord = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+  const distance = hypot(chord[0], chord[1], chord[2]);
+  if (distance < 1e-9) { travelPathOut.set(pb); return travelPathOut; }
+  const cd = [chord[0] / distance, chord[1] / distance, chord[2] / distance];
+  const reach = 0.32 * distance;
+  // leave: away from the old world, leaning toward the destination
+  let outA = cd;
+  let dA = distance;
+  if (travel.from >= 0) {
+    const a = BODY[travel.from];
+    const off = [pa[0] - a.pos[0], pa[1] - a.pos[1], pa[2] - a.pos[2]];
+    dA = max(hypot(off[0], off[1], off[2]), 1e-9);
+    outA = normalize3([off[0] / dA + cd[0] * 1.2, off[1] / dA + cd[1] * 1.2, off[2] / dA + cd[2] * 1.2]);
+  }
+  // arrive: down the destination's offset, from outside
+  const offB = [pb[0] - body.pos[0], pb[1] - body.pos[1], pb[2] - body.pos[2]];
+  const dB = max(hypot(offB[0], offB[1], offB[2]), 1e-9);
+  // (mostly along the offset, so the last stretch is a straight descent and
+  // the world does not swing across the view on arrival)
+  const outB = normalize3([offB[0] / dB - cd[0] * 0.6, offB[1] / dB - cd[1] * 0.6, offB[2] / dB - cd[2] * 0.6]);
+  const c1 = [pa[0] + outA[0] * reach, pa[1] + outA[1] * reach, pa[2] + outA[2] * reach + 0.08 * distance];
+  const c2 = [pb[0] + outB[0] * reach, pb[1] + outB[1] * reach, pb[2] + outB[2] * reach + 0.08 * distance];
+  // keep clear of the Sun and of the destination itself
+  const clear = (center, safe) => {
+    if (!(safe > 0)) return;
+    for (const bu of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      const bi = 1 - bu;
+      const w0 = bi * bi * bi, w1 = 3 * bi * bi * bu, w2 = 3 * bi * bu * bu, w3 = bu * bu * bu;
+      const dx = w0 * pa[0] + w1 * c1[0] + w2 * c2[0] + w3 * pb[0] - center[0];
+      const dy = w0 * pa[1] + w1 * c1[1] + w2 * c2[1] + w3 * pb[1] - center[1];
+      const dz = w0 * pa[2] + w1 * c1[2] + w2 * c2[2] + w3 * pb[2] - center[2];
+      const dp = hypot(dx, dy, dz);
+      if (dp >= safe) continue;
+      const away = normalize3([dx, dy, dz + safe * 0.6]);
+      const push = 1.4 * (safe - dp);
+      for (const c of [c1, c2]) { c[0] += away[0] * push; c[1] += away[1] * push; c[2] += away[2] * push; }
+    }
+  };
+  if (focus !== 0 && travel.from !== 0) {
+    const sun = BODY[0];
+    const fromA = hypot(pa[0] - sun.pos[0], pa[1] - sun.pos[1], pa[2] - sun.pos[2]);
+    const fromB = hypot(pb[0] - sun.pos[0], pb[1] - sun.pos[1], pb[2] - sun.pos[2]);
+    clear(sun.pos, min(sun.R * 6, 0.85 * fromA, 0.85 * fromB));
+  }
+  clear(body.pos, min(body.R * (body.ring ? 2.8 : 2.2), 0.85 * hypot(pa[0] - body.pos[0], pa[1] - body.pos[1], pa[2] - body.pos[2]), 0.85 * dB));
+  // Arrival: log-polar about the destination. Its distance shrinks by the same
+  // factor every moment and its bearing turns evenly, so the world ahead
+  // never swings across the view at cruise speed. The arc above owns the
+  // departure (it clears the old world and the Sun) and hands over to it.
+  const ra = hypot(travel.rel[0], travel.rel[1], travel.rel[2]);
+  const qa = [travel.rel[0] / ra, travel.rel[1] / ra, travel.rel[2] / ra];
+  const qb = [offB[0] / dB, offB[1] / dB, offB[2] / dB];
+  const bearing = slerp3(qa, qb, progress);
+  const lift = travel.lift * Math.sin(PI * progress);
+  const bz = normalize3([bearing[0], bearing[1], bearing[2] + lift]);
+  const radius = Math.exp(Math.log(ra) + (Math.log(dB) - Math.log(ra)) * progress);
+  const hand = smoothstep(0.04, 0.5, progress);
+  const u0 = clamp(0.4 * dA / distance, 1e-9, 0.25);
+  const u1 = 1 - clamp(0.4 * dB / distance, 1e-9, 0.25);
+  const logit = (x) => Math.log(x / (1 - x));
+  const l = logit(u0) + (logit(u1) - logit(u0)) * progress;
+  const u = clamp((1 / (1 + Math.exp(-l)) - u0) / (u1 - u0), 0, 1);
+  const iu = 1 - u;
+  const b0 = iu * iu * iu, b1 = 3 * iu * iu * u, b2 = 3 * iu * u * u, b3 = u * u * u;
+  // Hand over in log distance and direction about the destination, not in a
+  // straight mix: the arc's fast cruise then never shows up as a sideways
+  // sweep of the world ahead.
+  const rel = [0, 0, 0];
+  for (let k = 0; k < 3; k++) rel[k] = b0 * pa[k] + b1 * c1[k] + b2 * c2[k] + b3 * pb[k] - body.pos[k];
+  const rArc = max(hypot(rel[0], rel[1], rel[2]), 1e-9);
+  const dir = slerp3([rel[0] / rArc, rel[1] / rArc, rel[2] / rArc], bz, hand);
+  const r = Math.exp(Math.log(rArc) + (Math.log(radius) - Math.log(rArc)) * hand);
+  for (let k = 0; k < 3; k++) travelPathOut[k] = body.pos[k] + dir[k] * r;
+  return travelPathOut;
+}
+
+/** Great-circle interpolation between unit vectors (any axis when opposite). */
+function slerp3(a, b, t) {
+  const d = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1);
+  const th = Math.acos(d);
+  if (th < 1e-6) return [a[0], a[1], a[2]];
+  let c = [b[0] - a[0] * d, b[1] - a[1] * d, b[2] - a[2] * d];
+  let cl = hypot(c[0], c[1], c[2]);
+  if (cl < 1e-6) { c = cross3(a, abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]); cl = hypot(c[0], c[1], c[2]); }
+  const ca = cos(th * t), sa = sin(th * t);
+  return [a[0] * ca + c[0] / cl * sa, a[1] * ca + c[1] / cl * sa, a[2] * ca + c[2] / cl * sa];
+}
+
+/** Lift out of the ecliptic that keeps the log-polar leg clear of the Sun. */
+function travelLift(index) {
+  travel.lift = 0;
+  if (index === 0) return;
+  const sun = BODY[0];
+  const destination = eventViewPose(index, travel.view) || bodyPose(index, 0.82, 0.30);
+  const p = new Float64Array(3);
+  for (const lift of [0, 0.5, 1.0, 1.6]) {
+    travel.lift = lift;
+    let worst = Infinity;
+    for (let i = 1; i < 40; i++) {
+      p.set(travelPath(destination, i / 40));
+      worst = min(worst, hypot(p[0] - sun.pos[0], p[1] - sun.pos[1], p[2] - sun.pos[2]) / sun.R);
+    }
+    if (worst > 4) return;
+  }
 }
 
 /** Height of a point above a body's ring plane (Infinity outside the annulus). */
@@ -260,40 +414,55 @@ function updateTravelCamera(dt) {
 
   travel.t += dt;
   const progress = min(1, travel.t / travel.dur);
-  const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10); // smootherstep
+  // ease in and out of the logit ramp, so the exponential cruise starts and
+  // stops at rest, without a jerk
+  const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10);
   const destination = eventViewPose(focus, travel.view) || bodyPose(focus, 0.82, 0.30);
-
-  camera.x = travel.sx + (destination[0] - travel.sx) * eased;
-  camera.y = travel.sy + (destination[1] - travel.sy) * eased;
-  camera.z = travel.sz + (destination[2] - travel.sz) * eased;
+  const position = travelPath(destination, eased);
+  camera.x = position[0];
+  camera.y = position[1];
+  camera.z = position[2];
   pushCameraOutOfBodies(1.12, false);
 
   const body = BODY[travel.lookIndex >= 0 ? travel.lookIndex : focus];
   if (travel.fov1 !== travel.fov0) setFov(travel.fov0 * Math.pow(travel.fov1 / travel.fov0, smoothstep(0.4, 1, progress)));
-  const dx = body.pos[0] - camera.x;
-  const dy = body.pos[1] - camera.y;
-  const dz = body.pos[2] - camera.z;
-  const distance = hypot(dx, dy, dz) || 1;
-
-  // Blend the look direction from the old forward vector to the target.
-  const blend = smoothstep(0, 0.38, progress);
-  let lx = mix(travel.fx0, dx / distance, blend);
-  let ly = mix(travel.fy0, dy / distance, blend);
-  let lz = mix(travel.fz0, dz / distance, blend);
-  let length = hypot(lx, ly, lz);
-  if (length < 1e-4) {
-    lx = dx / distance; ly = dy / distance; lz = dz / distance; length = 1;
+  // Orientation: a quaternion slerp from the view at departure to the one
+  // that frames the destination (ecliptic north up, no roll), so a world
+  // behind the camera is reached by an even turn, never a whip through a
+  // degenerate direction.
+  const target = quatLook([body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z], [0, 0, 1]);
+  // q and -q are the same rotation: keep the target on one side for the whole
+  // trip (the first frame takes the short way), or the slerp jumps when the
+  // two orientations pass 180 degrees apart
+  const ref = travel.qt || travel.q0;
+  if (target[0] * ref[0] + target[1] * ref[1] + target[2] * ref[2] + target[3] * ref[3] < 0) {
+    target[0] = -target[0]; target[1] = -target[1]; target[2] = -target[2]; target[3] = -target[3];
   }
-  lx /= length; ly /= length; lz /= length;
-
-  camera.yaw = atan2(ly, lx);
-  camera.pitch = atan2(lz, hypot(lx, ly));
-  if (camera.roll) {
-    camera.roll *= exp(-dt * 6);
-    if (abs(camera.roll) < 1e-4) camera.roll = 0;
+  travel.qt = target;
+  const q = quatSlerp(travel.q0, target, smoothstep(0, TRAVEL_TURN, progress));
+  const back = quatRotate(q, [0, 0, 1]);
+  setCameraFromBasis([-back[0], -back[1], -back[2]], quatRotate(q, [0, 1, 0]));
+  if (progress >= 1) {
+    camera.roll = 0;
+    updateCameraBasis();
+    travel = null;
   }
-  if (progress >= 1) travel = null;
   return true;
+}
+
+/** Spherical interpolation between unit quaternions, as given (no sign flip). */
+function quatSlerp(a, b, t) {
+  let d = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], -1, 1);
+  const s = 1;
+  if (d > 0.9995) {
+    const out = [a[0] + (b[0] * s - a[0]) * t, a[1] + (b[1] * s - a[1]) * t, a[2] + (b[2] * s - a[2]) * t, a[3] + (b[3] * s - a[3]) * t];
+    const l = Math.hypot(out[0], out[1], out[2], out[3]) || 1;
+    return [out[0] / l, out[1] / l, out[2] / l, out[3] / l];
+  }
+  const th = Math.acos(d);
+  const sn = Math.sin(th);
+  const wa = Math.sin((1 - t) * th) / sn, wb = Math.sin(t * th) / sn * s;
+  return [a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb, a[3] * wa + b[3] * wb];
 }
 
 /** Slow cinematic orbit used by the menu and the Space command. */
@@ -494,7 +663,9 @@ function updateFreeFlightCamera(dt) {
 /** Update the camera for this frame. */
 function updateCamera(dt) {
   if (updateTourCamera(dt)) return;
+  if (tour || travel) cancelGlide();
   if (updateTravelCamera(dt)) return;
+  updateGlide(dt);
   if (cinematicOrbitTime || (menuOpen && !headlessMode && !experienceBegun)) {
     updateCinematicCamera(dt, BODY[focus]);
     return;
@@ -527,14 +698,31 @@ function projectTo(out, x, y, z) {
   return true;
 }
 
-/** Dolly toward the focused body's centre, or forward along view in Free View. */
-function zoomTowardFocus(fraction) {
+/**
+ * Dolly toward the focused body's centre, or forward along the view in Free
+ * View. With a cursor (`ndcX`, `ndcY` in -1..1) a zoom in moves along the ray
+ * under it instead, so the point under the cursor stays put, as on a map.
+ */
+function zoomTowardFocus(fraction, ndcX = null, ndcY = null) {
+  fraction = clamp(fraction, -0.35, 0.35);
+  let rayX = 0, rayY = 0, rayZ = 0;
+  const cursor = ndcX !== null && fraction > 0;
+  if (cursor) {
+    updateCameraBasis();
+    const tx = ndcX * tanHalfFov * (renderWidth / max(renderHeight, 1));
+    const ty = ndcY * tanHalfFov;
+    rayX = camera.forwardX + camera.rightX * tx + camera.upX * ty;
+    rayY = camera.forwardY + camera.rightY * tx + camera.upY * ty;
+    rayZ = camera.forwardZ + camera.rightZ * tx + camera.upZ * ty;
+    const l = hypot(rayX, rayY, rayZ);
+    rayX /= l; rayY /= l; rayZ /= l;
+  }
   if (freeView) {
     updateCameraBasis();
-    const step = clamp(fraction, -0.35, 0.35) * max(nearestSurface().distance, 0.05);
-    camera.x += camera.forwardX * step;
-    camera.y += camera.forwardY * step;
-    camera.z += camera.forwardZ * step;
+    const step = fraction * max(nearestSurface().distance, 0.05);
+    camera.x += (cursor ? rayX : camera.forwardX) * step;
+    camera.y += (cursor ? rayY : camera.forwardY) * step;
+    camera.z += (cursor ? rayZ : camera.forwardZ) * step;
     pushCameraOutOfBodies(1.035, false);
     travel = null;
     cinematicOrbitTime = 0;
@@ -546,11 +734,113 @@ function zoomTowardFocus(fraction) {
   const dz = body.pos[2] - camera.z;
   const inner = innerRadius(body);
   const distance = max(hypot(dx, dy, dz), inner * 1.05);
-  const step = clamp(fraction, -0.35, 0.35) * max(distance - inner, inner * 0.15);
+  if (cursor) {
+    // the ray under the cursor against the world's bounding sphere
+    const b = dx * rayX + dy * rayY + dz * rayZ;
+    const h = b * b - (dx * dx + dy * dy + dz * dz - body.R * body.R);
+    const hit = h > 0 ? b - Math.sqrt(h) : -1;
+    if (hit > 0) {
+      const step = fraction * hit;
+      camera.x += rayX * step;
+      camera.y += rayY * step;
+      camera.z += rayZ * step;
+      pushCameraOutOfBodies(1.035, false);
+      travel = null;
+      cinematicOrbitTime = 0;
+      return;
+    }
+  }
+  const step = fraction * max(distance - inner, inner * 0.15);
   camera.x += dx / distance * step;
   camera.y += dy / distance * step;
   camera.z += dz / distance * step;
   pushCameraOutOfBodies(1.035, false);
   travel = null;
   cinematicOrbitTime = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Glide: wheel zoom and drag orbit are queued and eased in over a few frames
+// instead of jumping per event, and an orbit flicked at release keeps
+// turning and slows to a stop.
+// ---------------------------------------------------------------------------
+const glide = {
+  zoom: 0,            // pending change of log(altitude)
+  cursor: false, ndcX: 0, ndcY: 0,
+  orbitX: 0, orbitY: 0, // pending orbit, pixels
+  vx: 0, vy: 0,       // orbit speed, pixels per second
+  dragging: false, coasting: false, lastMove: 0,
+};
+
+/** Queue a zoom step (`fraction` of the altitude, positive = closer). */
+function queueZoom(fraction, ndcX = null, ndcY = null) {
+  glide.zoom = clamp(glide.zoom + Math.log(1 - clamp(fraction, -0.35, 0.35)), -3, 3);
+  glide.cursor = ndcX !== null;
+  if (glide.cursor) { glide.ndcX = ndcX; glide.ndcY = ndcY; }
+  travel = null;
+  cinematicOrbitTime = 0;
+}
+
+/** Queue an orbit drag of (dx, dy) pixels. */
+function queueOrbit(dx, dy) {
+  glide.orbitX += dx;
+  glide.orbitY += dy;
+  glide.dragging = true;
+  glide.coasting = false;
+  glide.lastMove = performance.now();
+  travel = null;
+  cinematicOrbitTime = 0;
+}
+
+/** The orbit drag ended: coast on if the pointer was still moving. */
+function releaseOrbit() {
+  if (!glide.dragging) return;
+  glide.dragging = false;
+  glide.coasting = performance.now() - glide.lastMove < 90 && hypot(glide.vx, glide.vy) > 40;
+  if (!glide.coasting) glide.vx = glide.vy = 0;
+}
+
+/** Stop every queued zoom and orbit (a grab, a fly-to, the tour). */
+function cancelGlide() {
+  glide.zoom = glide.orbitX = glide.orbitY = glide.vx = glide.vy = 0;
+  glide.dragging = glide.coasting = false;
+}
+
+function updateGlide(dt) {
+  if (!dt) return;
+  if (abs(glide.zoom) > 1e-5) {
+    const part = glide.zoom * (1 - exp(-dt * 11));
+    glide.zoom -= part;
+    if (glide.cursor) zoomTowardFocus(1 - exp(part), glide.ndcX, glide.ndcY);
+    else zoomTowardFocus(1 - exp(part));
+  } else glide.zoom = 0;
+  if (glide.orbitX || glide.orbitY) {
+    const k = 1 - exp(-dt * 26);
+    let ax = glide.orbitX * k, ay = glide.orbitY * k;
+    if (abs(glide.orbitX) < 0.01 && abs(glide.orbitY) < 0.01) { ax = glide.orbitX; ay = glide.orbitY; }
+    glide.orbitX -= ax;
+    glide.orbitY -= ay;
+    orbitCameraBy(ax, ay);
+    const w = 1 - exp(-dt * 18);
+    glide.vx += (ax / dt - glide.vx) * w;
+    glide.vy += (ay / dt - glide.vy) * w;
+  } else if (glide.dragging) {
+    // holding still: the flick speed dies away
+    const w = 1 - exp(-dt * 18);
+    glide.vx -= glide.vx * w;
+    glide.vy -= glide.vy * w;
+  }
+  if (glide.coasting) {
+    const thrusting = movement.forward || movement.backward || movement.left
+      || movement.right || movement.rise || movement.sink || movement.up || movement.down;
+    if (thrusting || hypot(glide.vx, glide.vy) < 3) {
+      glide.coasting = false;
+      glide.vx = glide.vy = 0;
+    } else {
+      orbitCameraBy(glide.vx * dt, glide.vy * dt);
+      const decay = exp(-dt * 2.4);
+      glide.vx *= decay;
+      glide.vy *= decay;
+    }
+  }
 }
