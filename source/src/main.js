@@ -106,7 +106,32 @@ function updateSceneAudio() {
   const cameraSpeed = hypot(camera.velocityX, camera.velocityY, camera.velocityZ);
   const focusedKind = BODY[focus].kind;
   const isGiant = focusedKind >= 6 && focusedKind <= 9;
-  updateAmbience(sunProximity, clamp(cameraSpeed / 120, 0, 1), isGiant, !!movement.warp);
+  updateAmbience(sunProximity, clamp(cameraSpeed / 120, 0, 1), isGiant, !!movement.warp, sonificationWeights());
+}
+
+const sonicVoices = { sun: 0, earth: 0, jupiter: 0, saturn: 0, plasma: 0, io: 0 };
+const sonicIndex = {};
+/** 1 within ~15 radii of a world, fading out by ~1,500 radii. */
+function proximityWeight(id, near = 15, decades = 2) {
+  const i = sonicIndex[id] ?? (sonicIndex[id] = BODY.findIndex((b) => b.id === id));
+  if (i < 0) return 0;
+  const b = BODY[i];
+  const d = hypot(b.pos[0] - camera.x, b.pos[1] - camera.y, b.pos[2] - camera.z) / max(b.R, 1e-6);
+  return clamp(1 - Math.log10(max(d, near) / near) / decades, 0, 1);
+}
+function sonificationWeights() {
+  sonicVoices.sun = proximityWeight('sun', 3, 1.2);
+  sonicVoices.earth = proximityWeight('earth');
+  sonicVoices.jupiter = proximityWeight('jupiter');
+  sonicVoices.saturn = proximityWeight('saturn');
+  // Io-controlled decametric emission peaks near Io phases ~90 and ~240 deg
+  const io = BODY[sonicIndex.io ?? (sonicIndex.io = BODY.findIndex((b) => b.id === 'io'))];
+  const ioPhase = io ? (io.locked * 180 / PI + 360) % 360 : 0;
+  sonicVoices.io = max(Math.exp(-(((ioPhase - 90) / 25) ** 2)), Math.exp(-(((ioPhase - 240) / 25) ** 2)));
+  const r = hypot(camera.x, camera.y, camera.z);
+  const au = trueScale ? r / AU_IN_EARTH_RADII : (r / ORBIT_SCALE) ** (1 / ORBIT_EXPONENT);
+  sonicVoices.plasma = smoothstep(110, 160, au);
+  return sonicVoices;
 }
 
 /** Labels and the minimap do not need to run at 60 Hz. */

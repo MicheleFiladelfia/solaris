@@ -118,18 +118,20 @@ function ensureAudioStarted() {
 
     createDroneVoices(audioContext, master);
     createSolarWind(audioContext, master);
+    createSonification(audioContext, master);
     master.gain.linearRampToValueAtTime(muted ? 0 : 0.5, audioContext.currentTime + 4);
-    scheduleChime();
+    scheduleSonificationEvents();
   } catch (error) {
     console.warn('audio:', error.message);
   }
 }
 
 /** Adapt the drone/wind to the current scene. */
-function updateAmbience(sunProximity, speedNormalized, isGiant, warp) {
+function updateAmbience(sunProximity, speedNormalized, isGiant, warp, voices) {
   if (!audioContext || muted || audioContext.state !== 'running') return;
 
   const now = audioContext.currentTime;
+  if (voices) updateSonification(voices, now);
   const targetDrone = (isGiant ? 170 : 240) + sunProximity * 120 + (warp ? 180 : 0) + speedNormalized * 90;
   const targetWind = 380 + sunProximity * 460 + (warp ? 380 : 0) + speedNormalized * 240;
   const targetWindGain = 0.08 + sunProximity * 0.18 + (warp ? 0.12 : 0) + speedNormalized * 0.08;
@@ -137,49 +139,6 @@ function updateAmbience(sunProximity, speedNormalized, isGiant, warp) {
   droneFilter.frequency.setTargetAtTime(targetDrone, now, 0.35);
   windFilter.frequency.setTargetAtTime(targetWind, now, 0.35);
   windGain.gain.setTargetAtTime(targetWindGain, now, 0.35);
-}
-
-/** A rare, distant bell from a pentatonic scale. */
-function scheduleChime() {
-  clearTimeout(chimeTimer);
-  if (!audioContext || muted) return;
-
-  chimeTimer = setTimeout(() => {
-    if (!audioContext || muted) return;
-
-    const now = audioContext.currentTime;
-    const scale = [146.8, 174.6, 220, 261.6, 293.7, 392, 440, 523.3];
-    const frequency = scale[(Math.random() * scale.length) | 0] * (Math.random() < 0.3 ? 2 : 1);
-
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    const panner = audioContext.createStereoPanner();
-    oscillator.type = 'sine';
-    oscillator.frequency.value = frequency;
-
-    const overtone = audioContext.createOscillator();
-    const overtoneGain = audioContext.createGain();
-    overtone.type = 'sine';
-    overtone.frequency.value = frequency * 2.76;
-    overtoneGain.gain.value = 0.18;
-
-    panner.pan.value = Math.random() * 1.6 - 0.8;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.035, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 7);
-
-    oscillator.connect(gain);
-    overtone.connect(overtoneGain);
-    overtoneGain.connect(gain);
-    gain.connect(panner);
-    panner.connect(masterGain);
-
-    oscillator.start(now);
-    overtone.start(now);
-    oscillator.stop(now + 7.2);
-    overtone.stop(now + 7.2);
-    scheduleChime();
-  }, 9000 + Math.random() * 18000);
 }
 
 /** A short, quiet UI confirmation tick; only after the user has enabled sound. */
@@ -205,8 +164,150 @@ function toggleMute() {
   muted = !muted;
   saveSetting('solarisMuted', muted ? '1' : '0');
   if (muted) clearTimeout(chimeTimer);
-  else scheduleChime();
+  else scheduleSonificationEvents();
   if (masterGain && audioContext) {
     masterGain.gain.linearRampToValueAtTime(muted ? 0 : 0.5, audioContext.currentTime + 0.4);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Sonification. Space carries no sound, but spacecraft record plasma and radio
+// waves in the audio band, and helioseismology turns the Sun's oscillations
+// into tones. Each world gets the voice its data really has, fading in as the
+// camera approaches (weights from main.js):
+//   Sun      5-minute p-modes sped up ~42,000x: a beating hum near 130 Hz
+//   Earth    whistler-mode chorus (rising chirps) and descending whistlers
+//   Jupiter  decametric radio bursts, more frequent at Io's emission phases
+//   Saturn   kilometric radiation (SKR) pulsing with the planet's rotation
+//   Outside  the heliopause: Voyager's electron plasma tones near 2-3 kHz
+// ---------------------------------------------------------------------------
+const sonic = { sun: null, saturn: null, saturnTone: null, plasma: null, burst: null, weights: { sun: 0, earth: 0, jupiter: 0, saturn: 0, plasma: 0, io: 0 } };
+
+function createSonification(context, destination) {
+  // Sun: a cluster of p-mode tones whose slow beating is the solar "breath".
+  const sunGain = context.createGain();
+  sunGain.gain.value = 0;
+  sunGain.connect(destination);
+  [118.2, 124.9, 131.6, 135.1, 141.8, 148.4].forEach((frequency, i) => {
+    const osc = context.createOscillator();
+    const g = context.createGain();
+    osc.frequency.value = frequency;
+    g.gain.value = 0.05;
+    const lfo = context.createOscillator();
+    const lfoGain = context.createGain();
+    lfo.frequency.value = 0.031 + i * 0.017;
+    lfoGain.gain.value = 0.045;
+    lfo.connect(lfoGain); lfoGain.connect(g.gain);
+    osc.connect(g); g.connect(sunGain);
+    osc.start(); lfo.start();
+  });
+  sonic.sun = sunGain;
+
+  // Saturn: SKR, a gliding tone in a narrow band, pulsing with the rotation.
+  const skrGain = context.createGain();
+  skrGain.gain.value = 0;
+  const skrFilter = context.createBiquadFilter();
+  skrFilter.type = 'bandpass'; skrFilter.frequency.value = 700; skrFilter.Q.value = 6;
+  const skr = context.createOscillator();
+  skr.type = 'sawtooth'; skr.frequency.value = 420;
+  const glide = context.createOscillator();
+  const glideGain = context.createGain();
+  glide.frequency.value = 0.07; glideGain.gain.value = 160;
+  glide.connect(glideGain); glideGain.connect(skr.frequency);
+  const pulse = context.createOscillator();
+  const pulseGain = context.createGain();
+  pulse.frequency.value = 0.25; pulseGain.gain.value = 0.5;
+  const pulseBias = context.createGain();
+  pulse.connect(pulseGain); pulseGain.connect(pulseBias.gain);
+  skr.connect(skrFilter); skrFilter.connect(pulseBias); pulseBias.connect(skrGain); skrGain.connect(destination);
+  pulseBias.gain.value = 0.5;
+  skr.start(); glide.start(); pulse.start();
+  sonic.saturn = skrGain;
+
+  // Interstellar plasma: two faint, slowly drifting tones.
+  const plasmaGain = context.createGain();
+  plasmaGain.gain.value = 0;
+  plasmaGain.connect(destination);
+  [2180, 2650].forEach((frequency, i) => {
+    const osc = context.createOscillator();
+    osc.frequency.value = frequency;
+    const drift = context.createOscillator();
+    const driftGain = context.createGain();
+    drift.frequency.value = 0.011 + i * 0.007; driftGain.gain.value = 60;
+    drift.connect(driftGain); driftGain.connect(osc.frequency);
+    const g = context.createGain();
+    g.gain.value = 0.012;
+    osc.connect(g); g.connect(plasmaGain);
+    osc.start(); drift.start();
+  });
+  sonic.plasma = plasmaGain;
+
+  // shared noise buffer for radio bursts
+  const n = context.sampleRate;
+  const buffer = context.createBuffer(1, n, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+  sonic.burst = buffer;
+}
+
+function updateSonification(voices, now) {
+  Object.assign(sonic.weights, voices);
+  if (sonic.sun) sonic.sun.gain.setTargetAtTime(0.9 * voices.sun, now, 0.6);
+  if (sonic.saturn) sonic.saturn.gain.setTargetAtTime(0.10 * voices.saturn, now, 0.6);
+  if (sonic.plasma) sonic.plasma.gain.setTargetAtTime(voices.plasma, now, 1.2);
+}
+
+/** Short events: Earth's chorus and whistlers, Jupiter's radio bursts. */
+function scheduleSonificationEvents() {
+  clearTimeout(chimeTimer);
+  if (!audioContext || muted) return;
+  const w = sonic.weights;
+  const now = audioContext.currentTime;
+  if (audioContext.state === 'running') {
+    if (w.earth > 0.03) {
+      if (Math.random() < 0.85) playChirp(now, 1200 + Math.random() * 900, 2600 + Math.random() * 1600, 0.25 + Math.random() * 0.3, 0.010 * w.earth);
+      else playChirp(now, 5200, 900, 1.6, 0.008 * w.earth);
+    }
+    if (w.jupiter > 0.03 && Math.random() < 0.35 + 0.6 * w.io) playRadioBurst(now, 0.035 * w.jupiter);
+  }
+  const busy = max(w.earth, w.jupiter);
+  chimeTimer = setTimeout(scheduleSonificationEvents, busy > 0.03 ? 180 + Math.random() * 900 : 1500);
+}
+
+function playChirp(now, f0, f1, duration, volume) {
+  const osc = audioContext.createOscillator();
+  const env = audioContext.createGain();
+  const pan = audioContext.createStereoPanner();
+  osc.frequency.setValueAtTime(f0, now);
+  osc.frequency.exponentialRampToValueAtTime(f1, now + duration);
+  env.gain.setValueAtTime(0.0001, now);
+  env.gain.exponentialRampToValueAtTime(volume, now + duration * 0.3);
+  env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  pan.pan.value = Math.random() * 1.2 - 0.6;
+  osc.connect(env); env.connect(pan); pan.connect(masterGain);
+  osc.start(now); osc.stop(now + duration + 0.05);
+}
+
+function playRadioBurst(now, volume) {
+  // L-bursts swell over a second; S-bursts are trains of millisecond clicks.
+  const src = audioContext.createBufferSource();
+  src.buffer = sonic.burst;
+  const band = audioContext.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = 600 + Math.random() * 1800;
+  band.Q.value = 3;
+  const env = audioContext.createGain();
+  const dur = 0.4 + Math.random() * 1.4;
+  env.gain.setValueAtTime(0.0001, now);
+  if (Math.random() < 0.5) {
+    env.gain.exponentialRampToValueAtTime(volume, now + dur * 0.4);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  } else {
+    for (let t = 0; t < dur; t += 0.03 + Math.random() * 0.05) {
+      env.gain.setValueAtTime(volume * (0.4 + Math.random() * 0.6), now + t);
+      env.gain.setValueAtTime(0.0001, now + t + 0.008);
+    }
+  }
+  src.connect(band); band.connect(env); env.connect(masterGain);
+  src.start(now, Math.random() * 0.5, dur + 0.1);
 }
