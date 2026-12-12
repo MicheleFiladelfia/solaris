@@ -17,8 +17,27 @@ function announceSr(message) {
 /** Set the pressed state + class of a toolbar toggle button. */
 function setToggleState(id, active) {
   const element = $(id);
-  element.className = active ? 'tb on' : 'tb';
-  element.setAttribute('aria-pressed', String(!!active));
+  const className = active ? 'tb on' : 'tb';
+  const pressed = String(!!active);
+  if (element.className === className && element.getAttribute('aria-pressed') === pressed) return;
+  element.className = className;
+  element.setAttribute('aria-pressed', pressed);
+}
+
+/**
+ * Write text only when it changed: the HUD refreshes four times a second and
+ * an identical write still invalidates style and layout (and a live region
+ * may announce it again).
+ */
+function setText(element, text) {
+  if (element && element.textContent !== text) element.textContent = text;
+}
+
+function setHtml(element, html) {
+  if (element && element._html !== html) {
+    element._html = html;
+    element.innerHTML = html;
+  }
 }
 
 const regionScratch = new Float64Array(3);
@@ -83,7 +102,7 @@ function renderMoonLinks(body, bodyIndex = focus) {
   }
 
   if (moonIndices.length) {
-    $('cmlab').textContent = T('moons');
+    setText($('cmlab'), T('moons'));
     for (const moonIndex of moonIndices) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -97,7 +116,7 @@ function renderMoonLinks(body, bodyIndex = focus) {
   }
 
   if (body.parent > 0) {
-    $('cmlab').textContent = T('parent');
+    setText($('cmlab'), T('parent'));
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'cmp';
@@ -199,8 +218,8 @@ function updateInfoCard() {
     : focus;
   const body = BODY[infoIdx];
   const metadata = body.meta || ['World', '—', '—', '—', '—', '—'];
-  $('cn').textContent = body.name;
-  $('ct').textContent = (T('types') || {})[metadata[0]] || metadata[0];
+  setText($('cn'), body.name);
+  setText($('ct'), (T('types') || {})[metadata[0]] || metadata[0]);
 
   const cameraDistance = max(
     hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
@@ -208,7 +227,7 @@ function updateInfoCard() {
   );
   const cameraSpeed = hypot(camera.velocityX, camera.velocityY, camera.velocityZ);
   const rows = informationRows(body, bodyPhaseAngleFor(infoIdx), cameraDistance, cameraSpeed);
-  $('cg').innerHTML = rows.map(([key, value]) => `<div><label>${key}</label><span>${value}</span></div>`).join('');
+  setHtml($('cg'), rows.map(([key, value]) => `<div><label>${key}</label><span>${value}</span></div>`).join(''));
 
   if (lastCardBodyIndex === infoIdx && lastCardLanguage === lang) return;
   lastCardBodyIndex = infoIdx;
@@ -220,11 +239,11 @@ function updateInfoCard() {
 function applyLanguage() {
   document.documentElement.lang = lang;
   document.title = T('title');
-  $('lk').textContent = T('engine');
-  $('brand').textContent = T('brand');
+  setText($('lk'), T('engine'));
+  setText($('brand'), T('brand'));
   $('b').setAttribute('aria-label', T('loading'));
-  $('usub').textContent = T('sub');
-  $('ql').textContent = T('detail');
+  setText($('usub'), T('sub'));
+  setText($('ql'), T('detail'));
 
   const qualityButtons = $('q').querySelectorAll('button');
   if (qualityButtons.length >= 3) {
@@ -235,26 +254,26 @@ function applyLanguage() {
 
   $('d').innerHTML = `<span></span>${experienceBegun ? T('resume') : T('begin')}`;
   $('dtour').innerHTML = `<span></span>${T('beginTour')}`;
-  $('dh').textContent = T('exploreHint');
-  $('dth').textContent = T('tourHint');
-  $('bn').textContent = T('now');
-  $('bev').textContent = T('events');
-  $('to').textContent = T('orbits');
-  $('tl').textContent = T('labels');
-  $('tm').textContent = T('map');
-  $('ti').textContent = T('info');
-  $('tc').textContent = T('orbit');
-  $('tg').textContent = T('freeView');
-  $('tv').textContent = T('scale1');
-  $('tf').textContent = T('photo');
-  $('tk').textContent = T('snap');
+  setText($('dh'), T('exploreHint'));
+  setText($('dth'), T('tourHint'));
+  setText($('bn'), T('now'));
+  setText($('bev'), T('events'));
+  setText($('to'), T('orbits'));
+  setText($('tl'), T('labels'));
+  setText($('tm'), T('map'));
+  setText($('ti'), T('info'));
+  setText($('tc'), T('orbit'));
+  setText($('tg'), T('freeView'));
+  setText($('tv'), T('scale1'));
+  setText($('tf'), T('photo'));
+  setText($('tk'), T('snap'));
   if ($('texit')) $('texit').textContent = T('exit');
   if ($('photohint')) $('photohint').textContent = T('photoHint');
-  $('tshare').textContent = T('share');
-  $('ts').textContent = T('sound');
-  $('tu').textContent = T('menu');
+  setText($('tshare'), T('share'));
+  setText($('ts'), T('sound'));
+  setText($('tu'), T('menu'));
   $('pks').placeholder = T('search').replace(/\b(43|64|66)\b/, String(BODY.length));
-  $('sp').textContent = SPEED_LABELS[speedIndex];
+  setText($('sp'), SPEED_LABELS[speedIndex]);
   $('pks').setAttribute('aria-label', T('searchLabel'));
   $('map').setAttribute('aria-label', T('mapLabel'));
   $('keys').innerHTML = (T(touchDevice ? 'keysTouch' : 'keys') || []).map(([key, value]) => `<b>${key}</b><div>${value}</div>`).join('');
@@ -276,14 +295,15 @@ function applyLanguage() {
 /** Refresh the top and bottom telemetry bars. */
 function updateHud() {
   const date = formatDate(clock.simDays);
-  $('dt').textContent = date + '  ' + formatTime(clock.simDays);
+  setText($('dt'), date + '  ' + formatTime(clock.simDays));
   if (document.activeElement !== $('dp') && $('dp').value !== date) $('dp').value = date;
-  $('sp').textContent = SPEED_LABELS[speedIndex];
-  $('bpause').textContent = speedIndex === PAUSE_INDEX ? '▶' : '❚❚';
+  setText($('sp'), SPEED_LABELS[speedIndex]);
+  setText($('bpause'), speedIndex === PAUSE_INDEX ? '▶' : '❚❚');
 
   const body = BODY[focus];
   const displayName = freeView ? T('freeView') : body.name;
-  canvas.setAttribute('aria-label', T('canvasLabel').replace('{name}', displayName));
+  const canvasLabel = T('canvasLabel').replace('{name}', displayName);
+  if (canvas.getAttribute('aria-label') !== canvasLabel) canvas.setAttribute('aria-label', canvasLabel);
   const a11yState = `${freeView ? 'free' : focus}|${speedIndex}|${trueScale}|${lang}`;
   if (a11yState !== lastA11yState) {
     lastA11yState = a11yState;
@@ -295,9 +315,9 @@ function updateHud() {
     $('sr').textContent = srOverride;
     srOverride = '';
   }
-  $('fo').textContent = displayName;
-  $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;
-  $('scalet').textContent = trueScale ? T('scaleTrue') : T('scaleCompressed');
+  setText($('fo'), displayName);
+  setText($('fovt'), `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`);
+  setText($('scalet'), trueScale ? T('scaleTrue') : T('scaleCompressed'));
   $('scalet').title = trueScale ? T('scaleTrueTip') : T('scaleCompressedTip');
 
   const refIdx = freeView ? max(0, proximityBodyState().nearIdx) : focus;
@@ -310,7 +330,7 @@ function updateHud() {
     ? `${T('traveling')} ${Math.min(99, round(100 * travel.t / travel.dur))}%`
     : formatDistance(cameraDistance) + (heliosphereRegion() ? ` · ${heliosphereRegion()}` : '');
 
-  mapCanvas.className = minimapVisible ? 'on' : '';
+  if (mapCanvas.className !== (minimapVisible ? 'on' : '')) mapCanvas.className = minimapVisible ? 'on' : '';
   mapCanvas.inert = menuOpen || !minimapVisible || photoMode;
   if ($('photobar')) $('photobar').inert = menuOpen || !photoMode;
 

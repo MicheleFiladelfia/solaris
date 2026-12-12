@@ -8,6 +8,10 @@ let renderWidth = 0;
 let renderHeight = 0;
 let displayWidth = 0;
 let displayHeight = 0;
+// CSS size of the canvas, cached on resize: reading clientWidth in the frame
+// loop after a DOM write forces a synchronous style/layout pass.
+let viewCssWidth = 0;
+let viewCssHeight = 0;
 let pixelBudget = headlessMode ? 1600 * 900 : qualityLevel > 1 ? 90e4 : 1600 * 900;
 
 let msaaTexture;
@@ -53,8 +57,10 @@ function deferredDestroy(textures) {
 /** Allocate a target and (re)build the pass descriptors that reference it. */
 function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   if (!forcedWidth && forcedRenderWidth) { forcedWidth = forcedRenderWidth; forcedHeight = forcedRenderHeight; }
-  displayWidth = forcedWidth || max(2, round((canvas.clientWidth || innerWidth) * min(devicePixelRatio || 1, DPRMAX)));
-  displayHeight = forcedHeight || max(2, round((canvas.clientHeight || innerHeight) * min(devicePixelRatio || 1, DPRMAX)));
+  viewCssWidth = canvas.clientWidth || innerWidth;
+  viewCssHeight = canvas.clientHeight || innerHeight;
+  displayWidth = forcedWidth || max(2, round(viewCssWidth * min(devicePixelRatio || 1, DPRMAX)));
+  displayHeight = forcedHeight || max(2, round(viewCssHeight * min(devicePixelRatio || 1, DPRMAX)));
 
   // Adaptive resolution: keep the pixel budget, but never go below PIXMIN.
   const scale = forcedWidth ? 1 : min(1, sqrt(pixelBudget / (displayWidth * displayHeight)));

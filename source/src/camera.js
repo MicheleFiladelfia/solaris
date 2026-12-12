@@ -501,23 +501,27 @@ function updateCamera(dt) {
 
 /** Project a world position to CSS pixels; null when behind the near plane. */
 function project(x, y, z) {
+  const out = [0, 0];
+  return projectTo(out, x, y, z) ? out : null;
+}
+
+/** Allocation-free projection into `out` (CSS pixels); false when behind the camera. */
+function projectTo(out, x, y, z) {
   const dx = x - camera.x;
   const dy = y - camera.y;
   const dz = z - camera.z;
   const forwardDistance = dx * camera.forwardX + dy * camera.forwardY + dz * camera.forwardZ;
-  if (forwardDistance <= NEAR) return null;
+  if (forwardDistance <= NEAR) return false;
 
-  const cssWidth = canvas.clientWidth;
-  const cssHeight = canvas.clientHeight;
+  const cssWidth = viewCssWidth || canvas.clientWidth;
+  const cssHeight = viewCssHeight || canvas.clientHeight;
   const screenX = (dx * camera.rightX + dy * camera.rightY + dz * camera.rightZ)
     / (forwardDistance * tanHalfFov * (renderWidth / renderHeight));
   const screenY = (dx * camera.upX + dy * camera.upY + dz * camera.upZ)
     / (forwardDistance * tanHalfFov);
-
-  return [
-    (screenX * 0.5 + 0.5) * cssWidth,
-    (0.5 - screenY * 0.5) * cssHeight,
-  ];
+  out[0] = (screenX * 0.5 + 0.5) * cssWidth;
+  out[1] = (0.5 - screenY * 0.5) * cssHeight;
+  return true;
 }
 
 /** Dolly toward the focused body's centre, or forward along view in Free View. */

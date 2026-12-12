@@ -2,17 +2,41 @@
 // labels.js — HTML labels that track worlds on screen.
 // Labels are collision-aware: the focused body wins, planets beat moons, and
 // a label hidden behind a nearer body (or another label) is removed.
+//
+// Placement runs every frame so a label stays glued to its moving world. It
+// is cheap by construction: each body is projected once into a typed array,
+// the DOM is never read inside the loop (no forced layout), and an element is
+// written only when its state or position actually changed.
 // ============================================================================
 
 const labelContainer = $('lab');
 const labelElements = [];
 const placedLabels = []; // flat [x, y, width] triples
+const labelCandidates = [];
+let labelScreen = new Float32Array(0); // projected x, y per body (CSS px)
+let labelProjected = new Uint8Array(0); // 1 when the body is in front of the camera
+let labelShown = new Uint8Array(0); // state written to the DOM
+let labelX = new Float32Array(0);
+let labelY = new Float32Array(0);
+let labelOpacity = new Float32Array(0);
+let labelWidth = new Float32Array(0);
+let labelPlaced = new Uint8Array(0); // placed this frame
+const labelPoint = [0, 0];
 
 /** Create one hidden button per body; the frame loop shows them as needed. */
 function initLabels() {
   labelContainer.replaceChildren();
   labelElements.length = 0;
-  for (let i = 0; i < BODY.length; i++) {
+  const n = BODY.length;
+  labelScreen = new Float32Array(n * 2);
+  labelProjected = new Uint8Array(n);
+  labelShown = new Uint8Array(n);
+  labelX = new Float32Array(n).fill(NaN);
+  labelY = new Float32Array(n).fill(NaN);
+  labelOpacity = new Float32Array(n);
+  labelWidth = new Float32Array(n);
+  labelPlaced = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = BODY[i].probe ? 'lb pr hide' : 'lb hide';
@@ -25,14 +49,53 @@ function initLabels() {
     };
     labelContainer.appendChild(element);
     labelElements.push(element);
+    labelWidth[i] = estimateLabelWidth(BODY[i].name);
   }
 }
 
-function hideLabelElement(element) {
+/** Monospace 10 px with 0.2 em tracking: ~6.6 px a glyph plus padding. */
+function estimateLabelWidth(text) {
+  return text.length * 6.6 + 14;
+}
+
+/** Rename a label (only the Sun changes, to "Solar System" from far away). */
+function setLabelText(index, text) {
+  const element = labelElements[index];
+  if (!element || element.textContent === text) return;
+  element.textContent = text;
+  labelWidth[index] = estimateLabelWidth(text);
+}
+
+function hideLabel(index) {
+  if (!labelShown[index]) return;
+  labelShown[index] = 0;
+  const element = labelElements[index];
   element.disabled = true;
   element.tabIndex = -1;
-  if (!element.classList.contains('hide')) element.classList.add('hide');
-  if (element.style.opacity) element.style.opacity = '0';
+  element.classList.add('hide');
+  element.style.opacity = '0';
+  labelOpacity[index] = 0;
+}
+
+function showLabel(index, x, y, opacity) {
+  const element = labelElements[index];
+  if (!labelShown[index]) {
+    labelShown[index] = 1;
+    element.disabled = false;
+    element.tabIndex = 0;
+    element.classList.remove('hide');
+    labelX[index] = NaN;
+  }
+  // Sub-pixel steps keep slow drifts smooth; skip writes that would not move it.
+  if (!(abs(x - labelX[index]) < 0.05 && abs(y - labelY[index]) < 0.05)) {
+    labelX[index] = x;
+    labelY[index] = y;
+    element.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) translate(0,-50%)`;
+  }
+  if (labelOpacity[index] !== opacity) {
+    labelOpacity[index] = opacity;
+    element.style.opacity = opacity === 1 ? '1' : '0.78';
+  }
 }
 
 /**
@@ -58,104 +121,107 @@ function shouldShowLabel(body, index, closeUp, sysFocus, solarSystemFar) {
   return true;
 }
 
+/** Screen radius (CSS px) of body `j` from its current distance. */
+function labelBodyRadiusPx(j, angularScale) {
+  return atan2(BODY[j].R, max(bodyDistances[j], BODY[j].R)) * angularScale;
+}
+
 /** True when a nearer body covers the label's anchor point. */
-function isLabelOccluded(index, screenPoint, angularScale) {
+function isLabelOccluded(index, x, y, angularScale) {
+  const distance = bodyDistances[index];
   for (let j = 0; j < BODY.length; j++) {
-    if (j === index || bodyDistances[j] >= bodyDistances[index]) continue;
-    const angularRadius = atan2(BODY[j].R, max(bodyDistances[j], BODY[j].R));
-    const otherPoint = project(BODY[j].pos[0], BODY[j].pos[1], BODY[j].pos[2]);
-    if (otherPoint
-      && angularRadius * angularScale > 3
-      && hypot(otherPoint[0] - screenPoint[0], otherPoint[1] - screenPoint[1]) < angularRadius * angularScale * 1.02) {
-      return true;
-    }
+    if (j === index || !labelProjected[j] || bodyDistances[j] >= distance) continue;
+    const radius = labelBodyRadiusPx(j, angularScale);
+    if (radius > 3 && hypot(labelScreen[2 * j] - x, labelScreen[2 * j + 1] - y) < radius * 1.02) return true;
   }
   return false;
 }
 
-/** True when the proposed label box overlaps one already placed this frame. */
-function overlapsPlacedLabel(x, centerY, width) {
+/**
+ * True when the proposed label box overlaps one already placed this frame.
+ * A label that was visible last frame needs a smaller gap to stay: the
+ * hysteresis stops two labels at the edge of touching from flickering.
+ */
+function overlapsPlacedLabel(x, centerY, width, gap) {
   for (let i = 0; i < placedLabels.length; i += 3) {
     const placedX = placedLabels[i];
     const placedY = placedLabels[i + 1];
     const placedWidth = placedLabels[i + 2];
-    if (x < placedX + placedWidth + 6
-      && placedX < x + width + 6
-      && abs(placedY - centerY) < 14) {
+    if (x < placedX + placedWidth + gap
+      && placedX < x + width + gap
+      && abs(placedY - centerY) < 14 - (6 - gap)) {
       return true;
     }
   }
   return false;
 }
 
-/** Reposition every label. Called at most every other frame. */
+let labelSortFocus = -1;
+function compareLabelPriority(a, b) {
+  if (a === labelSortFocus) return -1;
+  if (b === labelSortFocus) return 1;
+  return BODY[a].kind - BODY[b].kind || a - b;
+}
+
+/** Reposition every label. Runs every frame; touches the DOM only on change. */
 function updateLabels() {
-  const cssWidth = canvas.clientWidth;
-  const cssHeight = canvas.clientHeight;
+  const n = BODY.length;
+  if (labelShown.length !== n) return;
+  const cssWidth = viewCssWidth;
+  const cssHeight = viewCssHeight;
   const angularScale = (cssHeight * 0.5) / tanHalfFov;
   const sysFocus = freeView ? activeSystemFocus() : focus;
   const closeUp = sysFocus >= 0 && atan2(BODY[sysFocus].R, max(bodyDistances[sysFocus], BODY[sysFocus].R)) > 0.1;
   const outerOrbitRadius = compressHeliocentricRadius(30.1);
   const outerSpanPx = (outerOrbitRadius / max(bodyDistances[0], 1)) * angularScale;
   const solarSystemFar = !tour && !closeUp && bodyDistances[0] > outerOrbitRadius * 2.5 && outerSpanPx < 72;
-  if (labelElements[0]) {
-    const sunLabel = solarSystemFar ? T('solarSystem') : BODY[0].name;
-    if (labelElements[0].textContent !== sunLabel) labelElements[0].textContent = sunLabel;
+  setLabelText(0, solarSystemFar ? T('solarSystem') : BODY[0].name);
+
+  // One projection per body, shared by placement, occlusion and merging.
+  for (let i = 0; i < n; i++) {
+    const p = BODY[i].pos;
+    labelProjected[i] = projectTo(labelPoint, p[0], p[1], p[2]) ? 1 : 0;
+    labelScreen[2 * i] = labelPoint[0];
+    labelScreen[2 * i + 1] = labelPoint[1];
   }
 
-  for (const element of labelElements) hideLabelElement(element);
-
-  const candidates = [];
-  for (let i = 0; i < BODY.length; i++) {
-    if (!BODY[i].unlaunched && shouldShowLabel(BODY[i], i, closeUp, sysFocus, solarSystemFar)) candidates.push(i);
+  labelCandidates.length = 0;
+  for (let i = 0; i < n; i++) {
+    if (!BODY[i].unlaunched && shouldShowLabel(BODY[i], i, closeUp, sysFocus, solarSystemFar)) labelCandidates.push(i);
   }
   // Focus first, then the Sun, planets, then the rest: important labels win the space.
-  candidates.sort((a, b) => (a === sysFocus ? -1 : b === sysFocus ? 1 : BODY[a].kind - BODY[b].kind));
-  const sunPoint = project(BODY[0].pos[0], BODY[0].pos[1], BODY[0].pos[2]);
+  labelSortFocus = sysFocus;
+  labelCandidates.sort(compareLabelPriority);
 
   placedLabels.length = 0;
-  for (const index of candidates) {
+  labelPlaced.fill(0);
+  for (let c = 0; c < labelCandidates.length; c++) {
+    const index = labelCandidates[c];
     const body = BODY[index];
-    const element = labelElements[index];
-    const point = project(body.pos[0], body.pos[1], body.pos[2]);
-    if (!point
-      || point[0] < -20 || point[1] < -20
-      || point[0] > cssWidth + 20 || point[1] > cssHeight + 20) {
-      hideLabelElement(element);
-      continue;
-    }
-
-    if (isLabelOccluded(index, point, angularScale)) {
-      hideLabelElement(element);
-      continue;
-    }
+    if (!labelProjected[index]) continue;
+    const x = labelScreen[2 * index];
+    const y = labelScreen[2 * index + 1];
+    if (x < -20 || y < -20 || x > cssWidth + 20 || y > cssHeight + 20) continue;
+    if (isLabelOccluded(index, x, y, angularScale)) continue;
 
     // A world that sits within a few pixels of its primary has merged into
     // it (Mercury on the Sun from 100 AU, a moon on its planet from afar):
     // its label would only mislabel the primary.
     if (index !== sysFocus && index !== 0) {
-      const primaryPoint = body.parent > 0
-        ? project(BODY[body.parent].pos[0], BODY[body.parent].pos[1], BODY[body.parent].pos[2])
-        : sunPoint;
-      if (primaryPoint && hypot(primaryPoint[0] - point[0], primaryPoint[1] - point[1]) < 12) {
-        hideLabelElement(element);
-        continue;
+      const primary = body.parent > 0 ? body.parent : 0;
+      if (labelProjected[primary]) {
+        const separation = hypot(labelScreen[2 * primary] - x, labelScreen[2 * primary + 1] - y);
+        if (separation < (labelShown[index] ? 10 : 12)) continue;
       }
     }
 
-    const angularRadius = atan2(body.R, max(bodyDistances[index], body.R)) * angularScale;
-    const labelX = point[0] + max(angularRadius, 0) + 12;
-    const labelWidth = element.textContent.length * 6.6 + 14;
-    if (overlapsPlacedLabel(labelX, point[1], labelWidth)) {
-      hideLabelElement(element);
-      continue;
-    }
+    const left = x + max(labelBodyRadiusPx(index, angularScale), 0) + 12;
+    const width = labelWidth[index];
+    if (overlapsPlacedLabel(left, y, width, labelShown[index] ? 2 : 6)) continue;
 
-    placedLabels.push(labelX, point[1], labelWidth);
-    element.disabled = false;
-    element.tabIndex = 0;
-    if (element.classList.contains('hide')) element.classList.remove('hide');
-    element.style.transform = `translate(${labelX.toFixed(1)}px,${point[1].toFixed(1)}px) translate(0,-50%)`;
-    element.style.opacity = (!freeView && index === focus) || solarSystemFar ? '1.0' : '0.78';
+    placedLabels.push(left, y, width);
+    labelPlaced[index] = 1;
+    showLabel(index, left, y, (!freeView && index === focus) || solarSystemFar ? 1 : 0.78);
   }
+  for (let i = 0; i < n; i++) if (!labelPlaced[i]) hideLabel(i);
 }

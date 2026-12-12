@@ -7,7 +7,6 @@
 // Frame loop
 // ---------------------------------------------------------------------------
 let lastFrameTime = 0;
-let lastLabelRefresh = -1;
 
 // Telemetry counters.
 let fps = 0;
@@ -134,14 +133,14 @@ function sonificationWeights() {
   return sonicVoices;
 }
 
-/** Labels and the minimap do not need to run at 60 Hz. */
+/**
+ * Labels follow their worlds every frame (a 30 Hz refresh made them trail a
+ * moving planet); the minimap does not need more than 15 Hz.
+ */
 function updatePeripheralUI() {
   if (menuOpen || photoMode || (tour && !tour.labels)) return;
   const now = performance.now();
-  if (lastLabelRefresh < 0 || now - lastLabelRefresh > 33) {
-    updateLabels();
-    lastLabelRefresh = now;
-  }
+  updateLabels();
   if (minimapVisible && (lastMinimapTime < 0 || now - lastMinimapTime > 66)) {
     drawMinimap();
   }

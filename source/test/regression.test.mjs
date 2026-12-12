@@ -826,7 +826,11 @@ test('surface bake covers only worlds whose surface depends on position alone', 
   // the bake runs the very same surf() the body pass uses, one mip per footprint
   assert.match(shader, /const W_BAKE = W_BODY \+/);
   assert.match(shader, /@compute @workgroup_size\(8, 8, 1\)\s*fn bake\(/);
-  assert.match(bake, /BAKE_TEXEL_FOOTPRINT \* \(1 << level\)/);
+  assert.match(bake, /BAKE_TEXEL_FOOTPRINT \* \(1 << job\.level\)/);
+  // every dispatch stays within the per-frame texel budget (no whole-face hitch)
+  assert.match(bake, /Math\.ceil\(size \* size \/ BAKE_TEXELS_PER_FRAME\)/);
+  assert.match(bake, /dispatchWorkgroups\(Math\.ceil\(job\.size \/ 8\), Math\.ceil\(job\.rows \/ 8\), 1\)/);
+  assert.match(shader, /texel\.y >= min\(size, u32\(BK\.b\.z \+ 0\.5\)\)/);
   // and the body pass only skips surf() once a pixel spans a full texel
   assert.match(shader, /if \(bakeW < 1\.0\) \{\s*s = surf\(/);
 });

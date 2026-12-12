@@ -16,6 +16,18 @@ const BAKE_TEXEL_FOOTPRINT = 2 / BAKE_SIZE;
 // change of focus never stalls the view.
 const BAKE_TEXELS_PER_FRAME = 1 << 18;
 const BAKE_PARAM_STRIDE = 256;
+// Static job layout: every (level, face) split into row bands of at most
+// BAKE_TEXELS_PER_FRAME texels, so no single dispatch exceeds the budget (a
+// whole 1024² face in one frame was a visible hitch on every change of focus).
+const BAKE_JOBS = [];
+for (let level = 0; level < BAKE_LEVELS; level++) {
+  const size = BAKE_SIZE >> level;
+  const bands = max(1, Math.ceil(size * size / BAKE_TEXELS_PER_FRAME));
+  const rows = size / bands;
+  for (let face = 0; face < 6; face++) {
+    for (let band = 0; band < bands; band++) BAKE_JOBS.push({ level, face, size, row0: band * rows, rows });
+  }
+}
 // Mercury, Moon, Pluto, the icy and rocky moons, dwarfs and asteroids. Titan's
 // surface is static too (its haze is drawn by the atmosphere pass).
 const BAKEABLE_KINDS = new Set([1, 4, 10, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33]);
@@ -44,10 +56,10 @@ function initSurfaceBakeTextures() {
   bakeMaterialView = bakeMaterialTexture.createView({ dimension: 'cube' });
   bakeSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
   bakeParamBuffer = device.createBuffer({
-    size: BAKE_PARAM_STRIDE * BAKE_LEVELS * 6,
+    size: BAKE_PARAM_STRIDE * BAKE_JOBS.length,
     usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST,
   });
-  bakeParamFloats = new Float32Array(BAKE_PARAM_STRIDE / 4 * BAKE_LEVELS * 6);
+  bakeParamFloats = new Float32Array(BAKE_PARAM_STRIDE / 4 * BAKE_JOBS.length);
 }
 
 /** The bake shares the body shader's surf(); compile it off the main thread. */
@@ -66,21 +78,20 @@ function initSurfaceBakePipeline() {
           { binding: 6, resource: landSampler },
         ],
       });
-      const groups = [];
+      const albedoLevels = [];
+      const materialLevels = [];
       for (let level = 0; level < BAKE_LEVELS; level++) {
-        const albedoLevel = bakeAlbedoTexture.createView({ dimension: '2d-array', baseMipLevel: level, mipLevelCount: 1 });
-        const materialLevel = bakeMaterialTexture.createView({ dimension: '2d-array', baseMipLevel: level, mipLevelCount: 1 });
-        for (let face = 0; face < 6; face++) {
-          groups.push(device.createBindGroup({
-            layout: layout1,
-            entries: [
-              { binding: 0, resource: { buffer: bakeParamBuffer, offset: (level * 6 + face) * BAKE_PARAM_STRIDE, size: 32 } },
-              { binding: 1, resource: albedoLevel },
-              { binding: 2, resource: materialLevel },
-            ],
-          }));
-        }
+        albedoLevels.push(bakeAlbedoTexture.createView({ dimension: '2d-array', baseMipLevel: level, mipLevelCount: 1 }));
+        materialLevels.push(bakeMaterialTexture.createView({ dimension: '2d-array', baseMipLevel: level, mipLevelCount: 1 }));
       }
+      const groups = BAKE_JOBS.map((job, j) => device.createBindGroup({
+        layout: layout1,
+        entries: [
+          { binding: 0, resource: { buffer: bakeParamBuffer, offset: j * BAKE_PARAM_STRIDE, size: 32 } },
+          { binding: 1, resource: albedoLevels[job.level] },
+          { binding: 2, resource: materialLevels[job.level] },
+        ],
+      }));
       bakeBindGroups = { shared, groups };
       bakePipeline = pipeline;
     })
@@ -95,17 +106,17 @@ function startSurfaceBake(bodyIndex) {
   surfaceBake.jobs.length = 0;
   surfaceBake.next = 0;
   const stride = BAKE_PARAM_STRIDE / 4;
-  for (let level = 0; level < BAKE_LEVELS; level++) {
-    const size = BAKE_SIZE >> level;
-    for (let face = 0; face < 6; face++) {
-      const o = (level * 6 + face) * stride;
-      bakeParamFloats[o] = size;
-      bakeParamFloats[o + 1] = BAKE_TEXEL_FOOTPRINT * (1 << level);
-      bakeParamFloats[o + 2] = face;
-      bakeParamFloats[o + 3] = body.kind;
-      bakeParamFloats[o + 4] = body.seed;
-      surfaceBake.jobs.push({ group: level * 6 + face, size });
-    }
+  for (let j = 0; j < BAKE_JOBS.length; j++) {
+    const job = BAKE_JOBS[j];
+    const o = j * stride;
+    bakeParamFloats[o] = job.size;
+    bakeParamFloats[o + 1] = BAKE_TEXEL_FOOTPRINT * (1 << job.level);
+    bakeParamFloats[o + 2] = job.face;
+    bakeParamFloats[o + 3] = body.kind;
+    bakeParamFloats[o + 4] = body.seed;
+    bakeParamFloats[o + 5] = job.row0;
+    bakeParamFloats[o + 6] = job.row0 + job.rows;
+    surfaceBake.jobs.push(j);
   }
   gpuQueue.writeBuffer(bakeParamBuffer, 0, bakeParamFloats);
 }
@@ -148,11 +159,11 @@ function updateSurfaceBake() {
   pass.setBindGroup(0, bakeBindGroups.shared);
   let budget = headlessMode ? Infinity : BAKE_TEXELS_PER_FRAME;
   while (surfaceBake.next < surfaceBake.jobs.length && budget > 0) {
-    const job = surfaceBake.jobs[surfaceBake.next++];
-    pass.setBindGroup(1, bakeBindGroups.groups[job.group]);
-    const groups = Math.ceil(job.size / 8);
-    pass.dispatchWorkgroups(groups, groups, 1);
-    budget -= job.size * job.size;
+    const j = surfaceBake.jobs[surfaceBake.next++];
+    const job = BAKE_JOBS[j];
+    pass.setBindGroup(1, bakeBindGroups.groups[j]);
+    pass.dispatchWorkgroups(Math.ceil(job.size / 8), Math.ceil(job.rows / 8), 1);
+    budget -= job.size * job.rows;
   }
   pass.end();
   gpuQueue.submit([encoder.finish()]);

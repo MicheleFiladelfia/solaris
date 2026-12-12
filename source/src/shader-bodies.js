@@ -3669,7 +3669,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 // surface bake: the same surf() evaluated once per cubemap texel
 // ---------------------------------------------------------------------------
 const W_BAKE = W_BODY + /*wgsl*/`
-struct BakeP { a: vec4f, b: vec4f }; // size, texel footprint, face, kind; seed
+struct BakeP { a: vec4f, b: vec4f }; // size, texel footprint, face, kind; seed, first row, end row
 @group(1) @binding(0) var<uniform> BK: BakeP;
 @group(1) @binding(1) var oAlb: texture_storage_2d_array<rgba8unorm, write>;
 @group(1) @binding(2) var oMat: texture_storage_2d_array<rgba16float, write>;
@@ -3686,9 +3686,10 @@ fn bakeFaceDir(uv: vec2f, face: u32) -> vec3f {
 @compute @workgroup_size(8, 8, 1)
 fn bake(@builtin(global_invocation_id) id: vec3u) {
   let size = u32(BK.a.x + 0.5);
-  if (id.x >= size || id.y >= size) { return; }
+  let texel = vec2u(id.x, id.y + u32(BK.b.y + 0.5));
+  if (texel.x >= size || texel.y >= min(size, u32(BK.b.z + 0.5))) { return; }
   let face = u32(BK.a.z + 0.5);
-  let uv = (vec2f(id.xy) + 0.5) / f32(size) * 2.0 - 1.0;
+  let uv = (vec2f(texel) + 0.5) / f32(size) * 2.0 - 1.0;
   let d = bakeFaceDir(uv, face);
   let fp = BK.a.y;
   // the same octave budget the body pass would spend at this footprint
@@ -3696,8 +3697,8 @@ fn bake(@builtin(global_invocation_id) id: vec3u) {
   let oct0 = i32(clamp(f32(max(i32(U.misc.y), 2)) + 3.0 * closeDetail, 2.0, 8.0));
   let s = surf(d, d, vec3f(0.0, 0.0, 1.0), u32(BK.a.w + 0.5), BK.b.x, fp, max(oct0 - select(0, 2, fp > 0.02), 2));
   let alb = sqrt(clamp(s.alb, vec3f(0.0), vec3f(1.0)));
-  textureStore(oAlb, id.xy, face, vec4f(alb, clamp(s.ao, 0.0, 1.0)));
+  textureStore(oAlb, texel, face, vec4f(alb, clamp(s.ao, 0.0, 1.0)));
   let packed = floor(s.spec * 100.0 + 0.5) + clamp(s.rough, 0.0, 1.0) * 0.98;
-  textureStore(oMat, id.xy, face, vec4f(s.bump, packed));
+  textureStore(oMat, texel, face, vec4f(s.bump, packed));
 }
 `;

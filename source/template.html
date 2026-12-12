@@ -142,7 +142,8 @@ body.g #lab{opacity:1}
 #lab .lb:before{content:"";position:absolute;left:-7px;top:50%;width:7px;height:1px;background:#ffffff70}
 #lab .lb:hover{color:#ffb765}
 #lab .lb:focus-visible{outline:2px solid #ffb765;outline-offset:2px}
-#lab .lb.hide{opacity:0;pointer-events:none}
+#lab .lb.hide{opacity:0;pointer-events:none;visibility:hidden}
+#lab .lb:not(.hide){will-change:transform}
 #w{display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;width:min(420px,90vw);
   font:400 13px/1.6 ui-sans-serif,-apple-system,sans-serif;color:#b8b1a7;border:1px solid #ffffff1a;padding:26px 28px;
   background:rgba(8,9,12,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:2px;box-shadow:0 32px 96px #000c}
