@@ -658,7 +658,11 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     // dark ochre belts (NEB, SEB, NTB, STB, NNTB, SSTB) separated by bright
     // cream zones (EZ, NTrZ, STrZ). Each band is a Gaussian in planetographic
     // latitude, so the morphology stays recognisable at any phase.
-    let lonF = lon - 0.00086 * t; // the GRS drifts westward relative to System III
+    // The GRS drifts westward in System III: JUPOS puts it at System II
+    // 79 W in Dec 2025, moving +15.5 deg/yr, and System III runs 0.266 deg/day
+    // ahead of System II, so ~0.31 deg/day (Simon et al. 2024: 0.32). The band
+    // pattern is carried with it; the GRS sits at lonF = -0.68.
+    let lonF = lon + fract((0.0053833 * t - 1.82372) / TAU) * TAU;
     let neb = bandW(latW, 0.210, 0.088);   // North Equatorial Belt, 12 N
     let seb = bandW(latW, -0.230, 0.092);  // South Equatorial Belt, 13 S
     let ntb = bandW(latW, 0.405, 0.055);   // North Temperate Belt, 23 N

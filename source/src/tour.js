@@ -32,7 +32,7 @@ const TOUR_SMOOTH = [[-0.36, 0.05], [-0.24, 0.12], [-0.12, 0.2], [0, 0.26], [0.1
 const TOUR_FEATURES = {
   africa: () => [0.30, 0.30],
   valles: () => [-1.22, -0.17], // 70 W, 10 S: the middle of the canyon
-  grs: (day) => [-0.68 + 0.00086 * day, -0.385],
+  grs: (day) => [1.14372 - 0.0053833 * day, -0.385], // must match lonF in surf()
   heart: () => [2.97, 0.28], // Sputnik Planitia, 170 E, 16 N
 };
 

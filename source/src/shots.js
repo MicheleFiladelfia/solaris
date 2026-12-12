@@ -193,7 +193,7 @@ function featureAimFor(name) {
   if (name === 'mars') return [2.45, -0.02, 0.5];            // Syrtis / Valles Marineris
   if (name === 'charon') return [0.0, 1.05, 0.55];           // Mordor Macula north cap
   if (name === 'neptunegds') return [-1.85 + 0.0004 * t, -0.32, 0.45];
-  if (name === 'jupitergrs') return [-0.68 + 0.00086 * t, -0.385, 0.5];
+  if (name === 'jupitergrs') return [...TOUR_FEATURES.grs(t), 0.5];
   return null;
 }
 
