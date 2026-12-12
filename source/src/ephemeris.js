@@ -18,15 +18,18 @@ function updateSunRadius() {
 }
 
 /** Heliocentric planets, dwarf planets, asteroids, and Halley. */
-function updateHeliocentricBodies(days, centuriesSinceJ2000) {
+function updateHeliocentricBodies(days) {
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
     if (!body.el) continue;
 
-    const vsop = vsop87Position(body.id, days, tmpPosition);
+    const bodyDays = days - lightDelay[i];
+    const vsop = vsop87Position(body.id, bodyDays, tmpPosition);
     const distanceAU = vsop
       ? vsop.radius
-      : heliocentricPosition(body.el, centuriesSinceJ2000, tmpPosition);
+      : heliocentricPosition(body.el, bodyDays / JULIAN_CENTURY_DAYS, tmpPosition);
+    if (!body.au) body.au = new Float64Array(3);
+    body.au[0] = tmpPosition[0]; body.au[1] = tmpPosition[1]; body.au[2] = tmpPosition[2];
     const displayRadius = compressHeliocentricRadius(distanceAU);
     const eclipticRadius = hypot(tmpPosition[0], tmpPosition[1], tmpPosition[2]) || 1;
 
@@ -49,9 +52,10 @@ function updateHeliocentricBodies(days, centuriesSinceJ2000) {
  */
 function updateMoonBodies(days) {
   let charon = null;
-  const lunar = lunarGeocentricPosition(days);
-  const galileanOffsets = galileanParentOffsets(days);
-  const saturnianOffsets = saturnianParentOffsets(days);
+  // each system is seen as it was when its light left (lightDelay, days)
+  const lunar = lunarGeocentricPosition(days - lightDelay[EARTH_INDEX]);
+  const galileanOffsets = galileanParentOffsets(days - lightDelay[JUPITER_INDEX]);
+  const saturnianOffsets = saturnianParentOffsets(days - lightDelay[SATURN_INDEX]);
 
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
@@ -104,7 +108,7 @@ function updateMoonBodies(days) {
       continue;
     }
 
-    const offset = moonOrbitOffset(body.orbit, parent.pole, days, moonMatrix, moonOffset);
+    const offset = moonOrbitOffset(body.orbit, parent.pole, days - lightDelay[body.parent], moonMatrix, moonOffset);
     body.pos[0] = parent.pos[0] + offset[0];
     body.pos[1] = parent.pos[1] + offset[1];
     body.pos[2] = parent.pos[2] + offset[2];
@@ -217,8 +221,10 @@ function updateSpacecraft(days) {
 const towardParent = new Float64Array(3);
 const ECLIPTIC_NORTH = [0, 0, 1];
 
-function updateBodyOrientations(days) {
-  for (const body of BODY) {
+function updateBodyOrientations(simDays) {
+  for (let i = 0; i < BODY.length; i++) {
+    const body = BODY[i];
+    const days = simDays - lightDelay[body.orbit ? body.parent : i];
     if (body.orbit) {
       const parent = BODY[body.parent];
       if (body.id === 'moon') {
@@ -269,11 +275,83 @@ function updateBodyOrientations(days) {
 
 const lunarPole = [0, 0, 1];
 
-/** Advance the whole system to a simulation day (days since J2000). */
-function updateWorld(days) {
+// ---------------------------------------------------------------------------
+// Light-time. We see a world where it was when its light left it: Jupiter
+// from Earth lags ~40 minutes (24 deg of its rotation, and the Romer delay of
+// its moons' eclipses). Each planet's system (its moons and its spin too) is
+// evaluated at t - d/c, with d the true distance from the camera.
+// ---------------------------------------------------------------------------
+const lightDelay = new Float64Array(128); // MAX_BODIES
+const observerAU = new Float64Array(3);
+const LIGHT_DAYS_PER_AU = 499.004784 / 86400;
+let lightTimeOn = !(typeof location !== 'undefined' && new URLSearchParams(location.search).has('nolighttime'));
+const lightObserver = { x: NaN, y: NaN, z: NaN };
+// BODY is built at boot, after this file is evaluated: resolve lazily.
+let EARTH_INDEX = 0, JUPITER_INDEX = 0, SATURN_INDEX = 0;
+function resolveSystemIndices() {
+  if (EARTH_INDEX) return;
+  EARTH_INDEX = BODY.findIndex((b) => b.id === 'earth');
+  JUPITER_INDEX = BODY.findIndex((b) => b.id === 'jupiter');
+  SATURN_INDEX = BODY.findIndex((b) => b.id === 'saturn');
+}
+
+/**
+ * Light-travel delay (days) from the camera to every heliocentric body. The
+ * camera's true position in AU comes from inverting the display compression,
+ * except inside a world's system, where the display is true to scale: there
+ * it is that world's AU position plus the real offset from it.
+ */
+function updateLightDelays(cam) {
+  const r = hypot(cam.x, cam.y, cam.z);
+  const rAU = trueScale ? r / AU_IN_EARTH_RADII : pow(r / ORBIT_SCALE, 1 / ORBIT_EXPONENT);
+  const k = r > 1e-9 ? rAU / r : 0;
+  observerAU[0] = cam.x * k; observerAU[1] = cam.y * k; observerAU[2] = cam.z * k;
+  let anchor = -1, anchorWeight = 0;
+  for (let i = 1; i < BODY.length; i++) {
+    const body = BODY[i];
+    if (!body.el || !body.au) continue;
+    const system = max(body.R * 80, 100);
+    const near = hypot(cam.x - body.pos[0], cam.y - body.pos[1], cam.z - body.pos[2]);
+    const w = 1 - smoothstep(0.5 * system, 2 * system, near);
+    if (w > anchorWeight) { anchorWeight = w; anchor = i; }
+  }
+  if (anchor > 0) {
+    const body = BODY[anchor];
+    for (let a = 0; a < 3; a++) {
+      const local = body.au[a] + ((a === 0 ? cam.x : a === 1 ? cam.y : cam.z) - body.pos[a]) / AU_IN_EARTH_RADII;
+      observerAU[a] += (local - observerAU[a]) * anchorWeight;
+    }
+  }
+  for (let i = 1; i < BODY.length; i++) {
+    const body = BODY[i];
+    lightDelay[i] = body.el && body.au
+      ? hypot(body.au[0] - observerAU[0], body.au[1] - observerAU[1], body.au[2] - observerAU[2]) * LIGHT_DAYS_PER_AU
+      : 0;
+  }
+  lightObserver.x = cam.x; lightObserver.y = cam.y; lightObserver.z = cam.z;
+}
+
+/** True when the camera moved enough to change what light-time shows. */
+function lightObserverMoved(cam) {
+  if (!lightTimeOn) return false;
+  const d = hypot(cam.x - lightObserver.x, cam.y - lightObserver.y, cam.z - lightObserver.z);
+  return !(d < 0.02 * hypot(cam.x, cam.y, cam.z) + 0.5);
+}
+
+/**
+ * Advance the whole system to a simulation day (days since J2000). With an
+ * observer, each system is shown light-time corrected for that position.
+ */
+function updateWorld(days, observer = null) {
   simDaysNow = days;
+  resolveSystemIndices();
   updateSunRadius();
-  updateHeliocentricBodies(days, days / JULIAN_CENTURY_DAYS);
+  lightDelay.fill(0);
+  updateHeliocentricBodies(days);
+  if (observer && lightTimeOn) {
+    updateLightDelays(observer);
+    updateHeliocentricBodies(days);
+  }
 
   const charon = updateMoonBodies(days);
   if (charon) applyPlutoCharonBarycenter(charon);

@@ -656,3 +656,11 @@ window.__day = (iso) => {
   renderFrame();
   return clock.simDays;
 };
+
+/** Light-time delays from the camera, in minutes: __light(). */
+window.__light = () => {
+  updateWorld(clock.simDays, camera);
+  const out = {};
+  for (let i = 1; i < BODY.length; i++) if (BODY[i].el) out[BODY[i].id] = +(lightDelay[i] * 1440).toFixed(2);
+  return JSON.stringify(out);
+};

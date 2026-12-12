@@ -41,8 +41,8 @@ function refreshOrbitEpochIfNeeded() {
 /** Recompute the world only when the simulation clock actually moved. */
 function updateWorldIfNeeded() {
   refreshOrbitEpochIfNeeded();
-  if (!worldNeedsUpdate && clock.simDays === lastSimulatedDay) return;
-  updateWorld(clock.simDays);
+  if (!worldNeedsUpdate && clock.simDays === lastSimulatedDay && !lightObserverMoved(camera)) return;
+  updateWorld(clock.simDays, camera);
   lastSimulatedDay = clock.simDays;
   worldNeedsUpdate = false;
 }

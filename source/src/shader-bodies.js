@@ -2102,7 +2102,7 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     col += s.alb * vec3f(0.90, 0.92, 0.96) * b.s.x * (face * ringLit * 0.26 + shadowFill * 0.085);
   }
   if (kind == 3u || kind == 6u || kind == 7u || kind == 9u || kind == 11u) {
-    col += s.emis * (1.0 - smoothstep(-0.08, 0.12, ndl)) * (1.0 - s.cloud * 0.75) * b.s.x;
+    col += s.emis * (1.0 - smoothstep(-0.12, 0.0, ndl)) * (1.0 - s.cloud * 0.75) * b.s.x;
   }
   if (kind == 2u) {
     // Venus' night side is not black. The O2(a1Dg) airglow at 1.27 um and the
