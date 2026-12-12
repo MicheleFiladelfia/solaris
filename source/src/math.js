@@ -240,3 +240,30 @@ function mipChainSize(base, level) {
 function hiZLevelCount(width, height) {
   return 1 + Math.floor(Math.log2(Math.max(1, Math.max(width, height))));
 }
+
+// Geometric albedos (V) for apparent magnitudes of unresolved worlds.
+const GEOMETRIC_ALBEDO = {
+  mercury: 0.142, venus: 0.689, earth: 0.434, moon: 0.12, mars: 0.17, jupiter: 0.538, saturn: 0.499,
+  uranus: 0.488, neptune: 0.442, pluto: 0.52, charon: 0.41, ceres: 0.09, vesta: 0.42, pallas: 0.16,
+  hygiea: 0.07, eris: 0.96, makemake: 0.82, haumea: 0.8, io: 0.63, europa: 0.67, ganymede: 0.43,
+  callisto: 0.22, titan: 0.22, rhea: 0.95, iapetus: 0.3, dione: 1.0, tethys: 1.23, enceladus: 1.38,
+  triton: 0.72, titania: 0.35, oberon: 0.31, ariel: 0.53, umbriel: 0.26, phobos: 0.07, deimos: 0.07,
+};
+/** Apparent visual magnitude of a body seen from an AU position. */
+function apparentMagnitude(body, at, observer) {
+  const r = max(hypot(at[0], at[1], at[2]), 1e-6);
+  const vx = observer[0] - at[0], vy = observer[1] - at[1], vz = observer[2] - at[2];
+  const delta = max(hypot(vx, vy, vz), 1e-9);
+  const cosAlpha = clamp(-(at[0] * vx + at[1] * vy + at[2] * vz) / (r * delta), -1, 1);
+  const alpha = acos(cosAlpha);
+  const phase = max((sin(alpha) + (PI - alpha) * cosAlpha) / PI, 1e-5);
+  const albedo = GEOMETRIC_ALBEDO[body.id] ?? 0.25;
+  const radiusAU = body.R * EARTH_RADIUS_KM / AU_KM;
+  let m = -26.74 - 2.5 * Math.log10(albedo * (radiusAU / delta) ** 2 * phase / (r * r));
+  if (body.id === 'saturn' && body.pole) {
+    // the rings add up to ~1.3 mag when wide open (Meeus ch. 41)
+    const sinB = abs(vx * body.pole[0] + vy * body.pole[1] + vz * body.pole[2]) / delta;
+    m += -2.6 * sinB + 1.25 * sinB * sinB;
+  }
+  return m;
+}

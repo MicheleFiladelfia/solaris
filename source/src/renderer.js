@@ -38,7 +38,7 @@ function encodeSkyAndStars(pass) {
   if (!isDebugPassEnabled('nostars')) {
     pass.setPipeline(starPipeline);
     pass.setBindGroup(0, starBindGroup);
-    pass.draw(4, starCount, 0, 0);
+    pass.draw(4, starCount + PLANET_POINTS, 0, 0);
   }
 }
 

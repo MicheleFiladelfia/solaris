@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -922,4 +922,22 @@ test('free flight stays brisk near a planet and scales with altitude', () => {
   assert.equal(m.flightSpeed({ distance: 20, radius: earth }, 1), 6 * m.flightSpeed({ distance: 20, radius: earth }, 0));
   // tiny moons stay controllable
   assert.ok(m.flightSpeed({ distance: 0.001, radius: 0.002 }, 0) <= 0.005);
+});
+
+test('apparent magnitudes of unresolved worlds match the almanac', () => {
+  const R = (km) => km / 6371;
+  // Jupiter at opposition: 5.2 AU from the Sun, 4.2 AU from Earth -> -2.7
+  const jup = m.apparentMagnitude({ id: 'jupiter', R: R(69911) }, [5.2, 0, 0], [1, 0, 0]);
+  assert.ok(Math.abs(jup + 2.7) < 0.2, `Jupiter ${jup}`);
+  // Venus near greatest elongation: r 0.723, delta ~0.75 AU, alpha ~90 deg -> about -4.3
+  const ven = m.apparentMagnitude({ id: 'venus', R: R(6052) }, [0.723, 0, 0], [0.723, 0.69, 0]);
+  assert.ok(ven < -3.8 && ven > -4.8, `Venus ${ven}`);
+  // Saturn at opposition with the rings wide open is brighter than edge-on
+  const pole = [Math.sin(26.7 * Math.PI / 180), 0, Math.cos(26.7 * Math.PI / 180)];
+  const open = m.apparentMagnitude({ id: 'saturn', R: R(58232), pole }, [9.5, 0, 0], [1, 0, 0]);
+  const edge = m.apparentMagnitude({ id: 'saturn', R: R(58232), pole: [0, 1, 0] }, [9.5, 0, 0], [1, 0, 0]);
+  assert.ok(open < edge - 0.6 && Math.abs(open + 0.3) < 0.4, `Saturn open ${open} edge ${edge}`);
+  // Neptune ~7.8
+  const nep = m.apparentMagnitude({ id: 'neptune', R: R(24622) }, [30, 0, 0], [1, 0, 0]);
+  assert.ok(Math.abs(nep - 7.8) < 0.25, `Neptune ${nep}`);
 });

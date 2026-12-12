@@ -183,6 +183,52 @@ function markerColorFor(body) {
   return MARKER_COLORS[body.id] || [0.70, 0.69, 0.66];
 }
 
+// ---------------------------------------------------------------------------
+// Unresolved worlds as stars. A planet smaller than a couple of pixels is
+// written into the star buffer as a point at its true apparent magnitude
+// (geometric albedo, size, distances from the Sun and the camera, Lambert
+// phase law, Saturn's rings), on the same scale as the catalogue stars: from
+// Earth, Venus outshines Sirius, Jupiter's moons are faint dots beside it.
+// ---------------------------------------------------------------------------
+const PLANET_POINTS = 40;
+const pointAU = [0, 0, 0];
+const pointObserver = new Float64Array(3);
+
+function uploadPlanetPoints() {
+  if (!starBuffer || !planetPointData) return;
+  observerPositionAU(camera, pointObserver);
+  const pxPerRadian = renderHeight * 0.5 / tanHalfFov;
+  let n = 0;
+  planetPointData.fill(0);
+  for (let i = 1; i < BODY.length && n < PLANET_POINTS; i++) {
+    const body = BODY[i];
+    if (body.probe || body.comet || body.kind === 0) continue;
+    const dist = max(bodyDistances[i], 1e-6);
+    const radiusPx = body.R / dist * pxPerRadian;
+    const weight = 1 - smoothstep(0.7, 2.2, radiusPx);
+    if (weight <= 0) continue;
+    const home = body.orbit ? BODY[body.parent] : body;
+    if (!home.au) continue;
+    for (let a = 0; a < 3; a++) pointAU[a] = home.au[a] + (body.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
+    const m = apparentMagnitude(body, pointAU, pointObserver);
+    const flux = 0.03 * 10 ** (-0.4 * (m - 6)) * weight;
+    if (!(flux > 1e-4)) continue;
+    const o = n * 8;
+    planetPointData[o] = (body.pos[0] - camera.x) / dist;
+    planetPointData[o + 1] = (body.pos[1] - camera.y) / dist;
+    planetPointData[o + 2] = (body.pos[2] - camera.z) / dist;
+    planetPointData[o + 3] = flux;
+    const color = markerColorFor(body);
+    const peak = max(color[0], color[1], color[2]);
+    planetPointData[o + 4] = 0.55 + 0.45 * color[0] / peak;
+    planetPointData[o + 5] = 0.55 + 0.45 * color[1] / peak;
+    planetPointData[o + 6] = 0.55 + 0.45 * color[2] / peak;
+    planetPointData[o + 7] = 1.0;
+    n++;
+  }
+  gpuQueue.writeBuffer(starBuffer, starCount * 32, planetPointData);
+}
+
 /** Screen-space splats for sub-pixel worlds and tracked spacecraft. */
 function uploadMarkers() {
   let count = 0;
@@ -262,6 +308,7 @@ function fillSceneBuffers() {
   drawCounts.thickRing = thickRingCount;
 
   uploadMarkers();
+  uploadPlanetPoints();
   uploadShadowCasters(camX, camY, camZ);
   uploadVelocityBodies();
 }

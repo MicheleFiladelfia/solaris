@@ -302,10 +302,22 @@ function resolveSystemIndices() {
  * it is that world's AU position plus the real offset from it.
  */
 function updateLightDelays(cam) {
+  observerPositionAU(cam, observerAU);
+  for (let i = 1; i < BODY.length; i++) {
+    const body = BODY[i];
+    lightDelay[i] = body.el && body.au
+      ? hypot(body.au[0] - observerAU[0], body.au[1] - observerAU[1], body.au[2] - observerAU[2]) * LIGHT_DAYS_PER_AU
+      : 0;
+  }
+  lightObserver.x = cam.x; lightObserver.y = cam.y; lightObserver.z = cam.z;
+}
+
+/** The camera's true heliocentric position in AU. */
+function observerPositionAU(cam, out) {
   const r = hypot(cam.x, cam.y, cam.z);
   const rAU = trueScale ? r / AU_IN_EARTH_RADII : pow(r / ORBIT_SCALE, 1 / ORBIT_EXPONENT);
   const k = r > 1e-9 ? rAU / r : 0;
-  observerAU[0] = cam.x * k; observerAU[1] = cam.y * k; observerAU[2] = cam.z * k;
+  out[0] = cam.x * k; out[1] = cam.y * k; out[2] = cam.z * k;
   let anchor = -1, anchorWeight = 0;
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
@@ -319,16 +331,10 @@ function updateLightDelays(cam) {
     const body = BODY[anchor];
     for (let a = 0; a < 3; a++) {
       const local = body.au[a] + ((a === 0 ? cam.x : a === 1 ? cam.y : cam.z) - body.pos[a]) / AU_IN_EARTH_RADII;
-      observerAU[a] += (local - observerAU[a]) * anchorWeight;
+      out[a] += (local - out[a]) * anchorWeight;
     }
   }
-  for (let i = 1; i < BODY.length; i++) {
-    const body = BODY[i];
-    lightDelay[i] = body.el && body.au
-      ? hypot(body.au[0] - observerAU[0], body.au[1] - observerAU[1], body.au[2] - observerAU[2]) * LIGHT_DAYS_PER_AU
-      : 0;
-  }
-  lightObserver.x = cam.x; lightObserver.y = cam.y; lightObserver.z = cam.z;
+  return out;
 }
 
 /** True when the camera moved enough to change what light-time shows. */

@@ -23,6 +23,7 @@ let skyMipLevels;
 let starData;
 let starBuffer;
 let starCount;
+let planetPointData = null;
 
 /** Build all static textures and the star storage buffer. */
 function initGpuTextures() {
@@ -134,8 +135,10 @@ function initGpuTextures() {
   starCount = qualityLevel > 1 ? 12000 : qualityLevel ? 22000 : 36000;
   starData = buildStars(starCount, 47, clock.simDays);
   starEpochDays = clock.simDays;
+  // the buffer ends with slots for unresolved planets (scene-instances.js)
+  planetPointData = new Float32Array(40 * 8);
   starBuffer = device.createBuffer({
-    size: starData.byteLength,
+    size: starData.byteLength + planetPointData.byteLength,
     usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
   });
   gpuQueue.writeBuffer(starBuffer, 0, starData);

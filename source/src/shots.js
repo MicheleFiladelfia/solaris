@@ -664,3 +664,26 @@ window.__light = () => {
   for (let i = 1; i < BODY.length; i++) if (BODY[i].el) out[BODY[i].id] = +(lightDelay[i] * 1440).toFixed(2);
   return JSON.stringify(out);
 };
+
+/** Apparent magnitudes of the unresolved worlds from the camera: __mags(). */
+window.__mags = () => {
+  const obs = observerPositionAU(camera, new Float64Array(3));
+  const out = {};
+  const at = [0, 0, 0];
+  for (let i = 1; i < BODY.length; i++) {
+    const b = BODY[i];
+    if (b.probe || b.comet) continue;
+    const home = b.orbit ? BODY[b.parent] : b;
+    if (!home.au) continue;
+    for (let a = 0; a < 3; a++) at[a] = home.au[a] + (b.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
+    out[b.id] = +apparentMagnitude(b, at, obs).toFixed(2);
+  }
+  return JSON.stringify(out);
+};
+
+/** Look from the camera toward a world: __lookAt('jupiter', 20). */
+window.__lookAt = (id, fov = 30) => {
+  const b = BODY.find((x) => x.id === id);
+  const dx = b.pos[0] - camera.x, dy = b.pos[1] - camera.y, dz = b.pos[2] - camera.z;
+  return window.__look(atan2(dy, dx), atan2(dz, hypot(dx, dy)), fov);
+};
