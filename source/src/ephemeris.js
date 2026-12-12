@@ -285,9 +285,10 @@ function placeProbeAtEncounter(body, probe, days, x, y, z) {
     encounterIn[0] = next[0] - prev[0]; encounterIn[1] = next[1] - prev[1]; encounterIn[2] = next[2] - prev[2];
     const inv = 1 / max(hypot(encounterIn[0], encounterIn[1], encounterIn[2]), 1e-6);
     const ux = encounterIn[0] * inv, uy = encounterIn[1] * inv, uz = encounterIn[2] * inv;
-    // closest approach on the side away from the Sun, in the ecliptic
+    // closest approach in the ecliptic, on the sunlit side of the planet
     let px = uy, py = -ux;
     const pl = max(hypot(px, py), 1e-6); px /= pl; py /= pl;
+    if (px * p.km[0] + py * p.km[1] > 0) { px = -px; py = -py; }
     const along = 18 * 86400 * offset * KM_TO_EARTH_RADII; // ~18 km/s past the planet
     const miss = p.flyby * KM_TO_EARTH_RADII;
     const lx = planet.pos[0] + ux * along + px * miss;
