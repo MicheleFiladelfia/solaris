@@ -329,7 +329,13 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let polar = smoothstep(1.20, 1.34, alat + (n - 0.5) * 0.14);
   // the pack advances ~7 deg equatorward in winter (Hudson Bay, Okhotsk,
   // the Antarctic ring) and retreats in late summer
-  let iceLat = alat + 0.12 * winterHere + select(0.0, 0.05, lat < 0.0);
+  // Arctic decline (NSIDC): the September edge has retreated ~5 deg since
+  // 1979 (-40 % area) and keeps going toward nearly ice-free summers around
+  // mid-century; the winter pack shrinks far less, the Antarctic barely.
+  let iceYr = 2000.0 + U.misc.x / 365.25;
+  let arcticLoss = clamp((iceYr - 1979.0) / 41.0, 0.0, 1.0) * 0.085 + clamp((iceYr - 2020.0) / 40.0, 0.0, 1.0) * 0.10;
+  let iceLat = alat + 0.12 * winterHere + select(0.0, 0.05, lat < 0.0)
+    - select(0.0, arcticLoss * (0.25 + 0.75 * clamp01(0.5 - 0.5 * winterHere)), lat >= 0.0);
   let seaIce = smoothstep(1.28, 1.42, iceLat + (n - 0.5) * 0.14 + (n2 - 0.5) * 0.06);
   // Ocean: depth from the mask, a shelf ramp, sediment plumes near the coast and
   // a two-stage sea-ice cover (marginal ice with leads, then solid pack).
