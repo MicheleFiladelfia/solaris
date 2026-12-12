@@ -269,6 +269,13 @@ const IO_RINGS = array<vec4f, 7>(
   vec4f(18.0, -173.0, 5.0, 2.0),
   vec4f(39.0, -133.0, 7.0, 2.0));
 
+// Major meteor showers (IMO): solar longitude of peak (deg), ZHR, half-width
+// (deg of solar longitude). Quadrantids, Lyrids, eta Aquariids, Perseids,
+// Orionids, Leonids, Geminids, Ursids.
+const METEOR_SHOWERS = array<vec3f, 8>(
+  vec3f(283.15, 110.0, 0.45), vec3f(32.32, 18.0, 0.8), vec3f(45.5, 50.0, 3.0), vec3f(140.0, 100.0, 2.0),
+  vec3f(208.0, 20.0, 3.0), vec3f(235.27, 15.0, 1.0), vec3f(262.2, 150.0, 1.2), vec3f(270.7, 10.0, 0.5)
+);
 fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   var s: Surf;
   s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.16; s.ao = 1.0;
@@ -557,7 +564,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   if (onNight && s.cloud > 0.15) {
     let itcz = -0.13 * winterN;
     let tropic = exp(-pow((lat - itcz) / 0.30, 2.0)) + 0.35 * exp(-pow((alat - 0.62) / 0.16, 2.0)) * (1.0 - winterHere) * 0.5;
-    let cellUV = vec2f(lon, lat) / 0.045;
+    let cellUV = vec2f(lon * max(cos(lat), 0.05), lat) / 0.045;
     let cell = floor(cellUV);
     let epoch = floor(U.cam.w / 150.0 + hash13(vec3f(cell, 3.0)));
     let storm = step(hash13(vec3f(cell, epoch)), tropic * mix(0.05, 0.22, land));
@@ -568,11 +575,54 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
       let beat = fract(U.cam.w * (0.35 + 0.5 * h) + h * 11.0);
       let flash = exp(-beat * 30.0) + 0.6 * exp(-abs(beat - 0.12) * 45.0);
       // the cloud deck diffuses the flash into a soft glow
-      boltEmit = vec3f(0.80, 0.86, 1.0) * flash * exp(-d * d * 5.0) * 1.6
+      // a lit cloud patch ~40 km across, well inside its 290 km cell, so the
+      // glow never reaches the cell edge
+      boltEmit = vec3f(0.80, 0.86, 1.0) * flash * exp(-d * d * 45.0) * 2.4
         * smoothstep(0.15, 0.75, s.cloud) / max(1.0 - 0.75 * s.cloud, 0.25);
     }
   }
-  s.emis = lightTint * cityLights + aurEmit + boltEmit;
+  // Meteors at ~100 km, above the clouds. The rate follows the IMO shower
+  // calendar by solar longitude (sporadic background ZHR ~8) and is highest
+  // on the morning side, which faces the apex of Earth's orbital motion.
+  var meteorEmit = vec3f(0.0);
+  if (onNight) {
+    let mAnom = radians(357.529 + 0.98560028 * U.misc.x);
+    let solLon = fract((280.46 + 0.9856474 * U.misc.x + 1.915 * sin(mAnom) + 0.020 * sin(2.0 * mAnom)) / 360.0) * 360.0;
+    var zhr = 8.0;
+    for (var i = 0; i < 8; i++) {
+      let sh = METEOR_SHOWERS[i];
+      let dl = (fract((solLon - sh.x) / 360.0 + 0.5) - 0.5) * 360.0;
+      zhr += sh.y * exp(-pow(dl / sh.z, 2.0));
+    }
+    let apex = normalize(cross(sunObj, vec3f(0.0, 0.0, 1.0)));
+    let morning = 0.30 + 0.70 * smoothstep(-0.6, 0.8, dot(p, apex));
+    let mUV = vec2f(lon * max(cos(lat), 0.05), lat) / 0.03;
+    let mCell = floor(mUV);
+    let mOff = hash13(vec3f(mCell, 11.0));
+    let mClock = U.cam.w * 1.2 + mOff;
+    let mEpoch = floor(mClock);
+    if (hash13(vec3f(mCell, mEpoch + 31.0)) < zhr * 2.0e-5 * morning) {
+      let h = hash33(vec3f(mCell, mEpoch));
+      let prog = fract(mClock) * 2.5;
+      if (prog < 1.0) {
+        let start = mCell + 0.2 + 0.6 * h.xy;
+        let ang = h.z * TAU;
+        let dirM = vec2f(cos(ang), sin(ang));
+        let len = 0.30 * prog;
+        let rel = mUV - start;
+        let along = clamp(dot(rel, dirM), 0.0, len);
+        let pix = fp / 0.03;
+        let w = max(0.012, pix * 0.8);
+        let dm = length(rel - dirM * along);
+        let head = exp(-pow(length(rel - dirM * len) / w, 2.0));
+        let trail = exp(-pow(dm / w, 2.0)) * smoothstep(0.0, len + 1e-4, along);
+        let fade = (1.0 - prog) * smoothstep(0.0, 0.08, prog);
+        meteorEmit = vec3f(0.75, 1.0, 0.80) * (head * 1.6 + trail * 0.6) * fade * (0.012 / w) * 2.5
+          / max(1.0 - 0.75 * s.cloud, 0.25);
+      }
+    }
+  }
+  s.emis = lightTint * cityLights + aurEmit + boltEmit + meteorEmit;
   if ((i32(U.origin.w + 0.5) & 2) != 0) { s.cloud = 0.0; }
   return s;
 }
