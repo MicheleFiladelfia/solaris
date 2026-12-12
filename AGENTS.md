@@ -597,7 +597,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 ## Note 2026-12-12 (quarta parte)
 
 - Fenomeni datati: tabelle WGSL costanti in `shader-bodies.js` (`GWS_TABLE` Saturno, `NDS_TABLE` Nettuno, `SEB_TABLE` e `SL9_TABLE` Giove) e in JS (`MARS_DUST_STORMS`/`globalDustStorm()` in `events.js`, `SOLAR_CYCLES`/`solarActivity()` in `math.js`). Giorni da J2000; fuori dagli anni osservati, Nettuno usa epoche da hash e il Sole cicli medi.
-- WGSL: `pow(x, y)` con `x < 0` è indefinito; per un quadrato scrivi `q * q`. In `cycleShape` dava NaN e spegneva le macchie.
+- WGSL: `pow(x, y)` con `x < 0` è indefinito per specifica (con esponente costante 2.0 su Metal funziona, ma non contarci): nel codice nuovo scrivi `q * q`. Se poche macchie solari sembrano un bug, è statistica: i gruppi vivono 24 giorni e metà sono sul lato nascosto, confronta più date.
 - Lune retrograde (Tritone): l'asse del corpo è la normale all'orbita, quindi punta al sud IAU. In `surf()` Tritone usa `pI = (p.x, -p.y, -p.z)` per lat/lon IAU e riporta il gradiente con lo stesso segno.
 - `__pose` non aggiorna le label DOM: nelle shot headless possono restare quelle della posa precedente.
 - Pose: `jupitersl9` (1994-07-25) e `neptunegds` (sorvolo Voyager 1989) hanno una data propria.
