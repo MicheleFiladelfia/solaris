@@ -586,25 +586,28 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   // on the morning side, which faces the apex of Earth's orbital motion.
   var meteorEmit = vec3f(0.0);
   if (onNight) {
-    let mAnom = radians(357.529 + 0.98560028 * U.misc.x);
-    let solLon = fract((280.46 + 0.9856474 * U.misc.x + 1.915 * sin(mAnom) + 0.020 * sin(2.0 * mAnom)) / 360.0) * 360.0;
-    var zhr = 8.0;
-    for (var i = 0; i < 8; i++) {
-      let sh = METEOR_SHOWERS[i];
-      let dl = (fract((solLon - sh.x) / 360.0 + 0.5) - 0.5) * 360.0;
-      zhr += sh.y * exp(-pow(dl / sh.z, 2.0));
-    }
-    let apex = normalize(cross(sunObj, vec3f(0.0, 0.0, 1.0)));
-    let morning = 0.30 + 0.70 * smoothstep(-0.6, 0.8, dot(p, apex));
     let mUV = vec2f(lon * max(cos(lat), 0.05), lat) / 0.03;
     let mCell = floor(mUV);
     let mOff = hash13(vec3f(mCell, 11.0));
     let mClock = U.cam.w * 1.2 + mOff;
     let mEpoch = floor(mClock);
-    if (hash13(vec3f(mCell, mEpoch + 31.0)) < zhr * 2.0e-5 * morning) {
-      let h = hash33(vec3f(mCell, mEpoch));
-      let prog = fract(mClock) * 2.5;
-      if (prog < 1.0) {
+    let mRoll = hash13(vec3f(mCell, mEpoch + 31.0));
+    let prog = fract(mClock) * 2.5;
+    // cheap bound first (peak Geminid rate on the morning side): the shower
+    // calendar is only evaluated in the few cells that could host a meteor
+    if (prog < 1.0 && mRoll < 170.0 * 2.0e-5) {
+      let mAnom = radians(357.529 + 0.98560028 * U.misc.x);
+      let solLon = fract((280.46 + 0.9856474 * U.misc.x + 1.915 * sin(mAnom) + 0.020 * sin(2.0 * mAnom)) / 360.0) * 360.0;
+      var zhr = 8.0;
+      for (var i = 0; i < 8; i++) {
+        let sh = METEOR_SHOWERS[i];
+        let dl = (fract((solLon - sh.x) / 360.0 + 0.5) - 0.5) * 360.0;
+        zhr += sh.y * exp(-pow(dl / sh.z, 2.0));
+      }
+      let apex = normalize(cross(sunObj, vec3f(0.0, 0.0, 1.0)));
+      let morning = 0.30 + 0.70 * smoothstep(-0.6, 0.8, dot(p, apex));
+      if (mRoll < zhr * 2.0e-5 * morning) {
+        let h = hash33(vec3f(mCell, mEpoch));
         let start = mCell + 0.2 + 0.6 * h.xy;
         let ang = h.z * TAU;
         let dirM = vec2f(cos(ang), sin(ang));
