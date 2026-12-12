@@ -2643,7 +2643,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let rdo = w2b(b, rd) / b.e.xyz;
   let rdl = length(rdo);
   let rdn = rdo / rdl;
-  let shell = select(select(select(select(1.0 + b.g.x * 1.35, 1.0 + b.g.x * 0.90, kind == 2u), 1.30, kind == 16u), 1.22, kind == 11u), 1.23, kind == 15u);
+  let shell = select(select(select(select(select(1.0 + b.g.x * 1.35, 1.0 + b.g.x * 0.90, kind == 2u), 1.30, kind == 16u), 1.22, kind == 11u), 1.23, kind == 15u), 1.16, kind == 10u);
   let hitA = raySphere(ro, rdn, shell);
   if (hitA.y <= 0.0) { discard; }
   let s0 = max(hitA.x, 0.0);
@@ -2721,6 +2721,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     }
     // Titan's detached haze (Cassini ISS): a thin, blue-scattering shell of
     // fine aerosols ~500 km up, separated from the orange main haze by a gap.
+    if (kind == 10u && h > b.g.x * 1.35) { continue; }
     if (kind == 15u && h > b.g.x * 1.35) {
       let up = local / r;
       let lit = smoothstep(-0.25, 0.10, dot(up, sunDirB));
@@ -2768,6 +2769,23 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       let polar = smoothstep(0.80, 0.86, abs(upN.z)) * (1.0 - smoothstep(0.95, 0.975, abs(upN.z)));
       let billow = smoothstep(0.30, 0.75, fbm(upN * vec3f(45.0, 45.0, 70.0) + vec3f(U.cam.w * 0.002, 0.0, 0.0), 3));
       acc += vec3f(0.42, 0.68, 1.0) * path * twilight * summer * polar * billow * 7.0;
+    }
+  }
+  // Pluto's haze (New Horizons): some twenty thin layers up to ~200 km of
+  // tiny tholin particles that scatter blue and glow hardest backlit. Six
+  // representative layers, each found analytically like the NLC shell.
+  if (kind == 10u) {
+    for (var k = 0; k < 6; k++) {
+      let hk = 0.012 + f32(k) * 0.022;
+      let hitK = raySphere(ro, rdn, 1.0 + hk);
+      for (var j = 0; j < 2; j++) {
+        let sK = select(hitK.x, hitK.y, j == 1);
+        if (hitK.y <= 0.0 || sK <= 0.0 || (hitP.y > 0.0 && sK > max(hitP.x, 0.0))) { continue; }
+        let upK = (ro + rdn * sK) / (1.0 + hk);
+        let pathK = 0.0025 / max(abs(dot(upK, rdn)), 0.04);
+        let litK = smoothstep(-0.15, 0.10, dot(upK, sunDirB));
+        acc += vec3f(0.45, 0.65, 1.0) * pathK * litK * exp(-hk / 0.06) * (0.3 + 0.7 * phM) * 1.5;
+      }
     }
   }
   // faint night-side airglow so the limb never goes perfectly black
