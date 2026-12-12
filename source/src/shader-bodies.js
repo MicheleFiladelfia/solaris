@@ -46,6 +46,23 @@ fn geoSegment(p: vec3f, a: vec3f, b: vec3f) -> f32 {
   let h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
   return length(p - normalize(a + ab * h));
 }
+// A named impact basin at its IAU coordinates: bowl, raised rim and an
+// optional central peak, returned as a bump gradient (xyz) and the floor mask
+// (w). depth is relative to the basin radius.
+fn namedBasin(p: vec3f, latD: f32, lonD: f32, radD: f32, depth: f32, peak: f32) -> vec4f {
+  let cc = geoDir(latD, lonD);
+  let R = radians(radD);
+  let v = p - cc;
+  let d = length(v);
+  if (d > R * 1.6) { return vec4f(0.0); }
+  let dir = v / max(d, 1e-5);
+  let w = R * 0.16;
+  let bowl = select(0.0, 2.0 * d / (R * R) * depth * R * 0.6, d < R);
+  let rim = -2.0 * (d - R) / (w * w) * exp(-pow((d - R) / w, 2.0)) * depth * R * 0.06;
+  let pw = R * 0.12;
+  let cpk = -2.0 * d / (pw * pw) * exp(-pow(d / pw, 2.0)) * peak * R * 0.05;
+  return vec4f(dir * (bowl + rim + cpk), smoothstep(R, R * 0.8, d));
+}
 // Bright ejecta ray system around a young crater.
 fn rayCrater(p: vec3f, c: vec3f, radius: f32, reach: f32, seed: f32, fp: f32) -> f32 {
   let d = length(p - c);
@@ -1632,17 +1649,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
         vec4f(-42.6, 293.5, 15.9, 0.30), vec4f(5.8, 10.8, 2.1, 0.5));
       for (var i = 0; i < 5; i++) {
         let bd = basins[i];
-        let cc = geoDir(bd.x, bd.y);
-        let R = radians(bd.z);
-        let v = p - cc;
-        let d = length(v);
-        if (d < R * 1.6) {
-          let dir = v / max(d, 1e-5);
-          let w = R * 0.16;
-          let bowl = select(0.0, 2.0 * d / (R * R) * bd.w * R * 0.6, d < R);
-          let rim = -2.0 * (d - R) / (w * w) * exp(-pow((d - R) / w, 2.0)) * bd.w * R * 0.06;
-          bump += dir * (bowl + rim) * smoothstep(0.004, 0.0, fp * 0.02 / max(R, 0.01));
-        }
+        bump += namedBasin(p, bd.x, bd.y, bd.z, bd.w, 0.0).xyz;
       }
       // Haulani: bright, bluish ejecta (fresh material)
       alb += vec3f(0.12, 0.14, 0.17) * clamp01(rayCrater(p, geoDir(5.8, 10.8), radians(2.1), 0.30, 3.0, fp));
@@ -1760,6 +1767,32 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   alb *= 0.88 + 0.22 * regolith;
   alb *= 0.82 + 0.34 * mottle;
   alb += vec3f(0.05) * c.a;
+  if (kind == 28u && abs(seed - 5.1) < 0.05) {
+    // Phobos: Stickney, 9 km across on an 11 km moon (1 S, 49 W), with its
+    // fresher, bluer floor, and the families of parallel grooves that wrap
+    // the body (drawn as small circles about the leading apex, 0 N 90 W).
+    let st = namedBasin(p, -1.0, -49.0, 23.0, 0.9, 0.0);
+    s.bump += st.xyz;
+    let ax = geoDir(0.0, -90.0);
+    let gl = asin(clamp(dot(p, ax), -1.0, 1.0)) + 0.06 * (fbmL(p * 3.0 + 7.0, 2, fp * 3.0) - 0.5);
+    let gFade = 1.0 - smoothstep(0.012, 0.035, fp);
+    let gWave = sin(gl * 38.0);
+    // each groove is a broken chain of pits, not a continuous ring
+    let e1 = normalize(cross(ax, vec3f(0.0, 0.0, 1.0)));
+    let az = atan2(dot(p, cross(ax, e1)), dot(p, e1));
+    let seg = smoothstep(0.50, 0.72, fbmL(vec3f(az * 9.0, gl * 38.0, 2.0), 2, fp * 9.0));
+    let gr = smoothstep(0.90, 0.99, abs(gWave)) * gFade * seg * (1.0 - st.w);
+    s.bump += (ax - p * dot(ax, p)) * (38.0 * cos(gl * 38.0) * sign(gWave)) * 0.0012 * gr;
+    alb *= 1.0 - 0.10 * gr;
+    alb = mix(alb, alb * vec3f(0.97, 1.02, 1.14) * 1.12, st.w);
+  }
+  if (kind == 28u && abs(seed - 2.8) < 0.05) {
+    // Mimas: Herschel, 139 km wide on a 198 km moon (1.7 N, 112 W), with
+    // its 6 km central peak: the Death Star look
+    let hs = namedBasin(p, 1.66, -111.8, 20.1, 0.85, 1.0);
+    s.bump += hs.xyz;
+    alb *= 1.0 - 0.08 * hs.w;
+  }
   // Oberon's signature: dark crater floors, as if each bowl is floored with
   // the dark ejecta that blankets its ancient terrain.
   if (kind == 24u) {
