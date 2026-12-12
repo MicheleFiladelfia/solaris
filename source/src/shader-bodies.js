@@ -1411,12 +1411,59 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     return s;
   }
   if (kind == 17u) {
-    let n = fbmL(p * 7.0 + seed, oct, fp);
-    s.alb = mix(vec3f(0.68, 0.60, 0.57), vec3f(0.93, 0.88, 0.84), n);
-    let cant = fbmL(p * 22.0 + 4.0, 4, fp * 12.0);
-    s.alb *= 0.9 + 0.2 * smoothstep(0.4, 0.8, cant);
-    s.alb = mix(s.alb, vec3f(0.33, 0.26, 0.25), smoothstep(0.72, 0.96, fbm(p * 3.0 + 12.0, 3)) * 0.5);
-    s.alb = mix(s.alb, vec3f(0.52, 0.65, 0.76), smoothstep(0.86, 1.0, abs(p.z)) * 0.5);
+    // Triton as Voyager 2 saw it in 1989: a vast pinkish southern cap of
+    // nitrogen and methane ice with a ragged edge near 15-30 S, streaked by
+    // dark plume deposits blown north-east; the bluish-grey equatorial band;
+    // and the dimpled "cantaloupe" terrain of Bubembe Regio (~20 N, 330 E).
+    // Triton orbits retrograde, so its body axis (the orbit normal) points to
+    // IAU south; half a turn about the planet-facing axis gives IAU lat/lon.
+    let pI = vec3f(p.x, -p.y, -p.z);
+    let lat = asin(clamp(pI.z, -1.0, 1.0));
+    let lon = atan2(pI.y, pI.x);
+    let n = fbmL(pI * 7.0 + seed, oct, fp * 7.0);
+    let n2 = fbmL(pI * 3.0 + seed * 1.7, 4, fp * 3.0);
+    var alb = mix(vec3f(0.58, 0.63, 0.68), vec3f(0.76, 0.80, 0.84), n);
+    // cantaloupe terrain: interlocking dimples 30-40 km across
+    let cantW = smoothstep(1.25, 0.70, geoDist(pI, 20.0, -30.0, 40.0) + (n2 - 0.5) * 0.5);
+    let wC = lod(fp, 40.0) * cantW;
+    if (wC > 0.0) {
+      let pit = spongePits(warpP(pI, 9.0, 0.02), 40.0, seed + 3.0, 0.10);
+      s.bump = vec3f(pit.x, -pit.y, -pit.z) * wC;
+      alb *= 1.0 + (smoothstep(0.55, 0.95, pit.w) - 0.5) * 0.18 * wC;
+    }
+    alb = mix(alb, vec3f(0.58, 0.60, 0.62), cantW * 0.35);
+    // southern cap, its edge lobed by the noise
+    let capEdge = radians(-22.0) + (n2 - 0.5) * 0.30 + (n - 0.5) * 0.08;
+    let cap = smoothstep(capEdge + 0.03, capEdge - 0.05, lat);
+    alb = mix(alb, vec3f(0.93, 0.80, 0.74) * (0.90 + 0.16 * n), cap);
+    // the darker rim at the cap edge (Voyager's "collar")
+    alb *= 1.0 - 0.10 * exp(-pow((lat - capEdge) / 0.04, 2.0));
+    // dark wind streaks: ~50 deposits, 50-150 km long, trailing north-east
+    var streak = 0.0;
+    if (lat < 0.0 && lat > -1.2) {
+      let q = vec2f(lon * cos(lat), lat) / 0.10;
+      let base = floor(q);
+      for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+          let id = base + vec2f(f32(x), f32(y));
+          let h = hash33(vec3f(id, seed + 7.0));
+          if (h.z > 0.32) { continue; }
+          let o = id + h.xy;
+          let ang = radians(40.0 + (fract(h.x * 7.3) - 0.5) * 40.0);
+          let dir = vec2f(cos(ang), sin(ang));
+          let d = q - o;
+          let along = dot(d, dir);
+          let len = 0.7 + 1.8 * h.y;
+          let across = abs(d.x * dir.y - d.y * dir.x);
+          let t = clamp(along / len, 0.0, 1.0);
+          let wide = len * (0.06 + 0.22 * t);
+          let fade = smoothstep(-0.04, 0.06, along) * (1.0 - t * t);
+          streak = max(streak, fade * exp(-pow(across / wide, 2.0)) * (0.45 + 0.55 * h.z / 0.32));
+        }
+      }
+    }
+    alb = mix(alb, vec3f(0.30, 0.26, 0.25), clamp01(streak * 1.3) * cap * (0.60 + 0.30 * n2));
+    s.alb = alb;
     return s;
   }
   if (kind == 15u) {
