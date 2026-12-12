@@ -665,6 +665,12 @@ fn saturnTint(a: f32) -> vec3f {
   return c * 0.80;
 }
 
+// Great White Spot outbreaks: day from J2000, planetocentric latitude (rad),
+// System longitude of the head (rad).
+const GWS_TABLE = array<vec3f, 6>(
+  vec3f(-44949.5, 0.03, 0.40), vec3f(-35264.5, 0.63, 2.10), vec3f(-24257.5, 0.04, 4.00),
+  vec3f(-14520.5, 1.01, 5.20), vec3f(-3386.5, 0.21, 0.90), vec3f(3990.5, 0.615, 1.55)
+);
 fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
@@ -721,14 +727,34 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
     let dv = length(vec2f(dl / 0.080, (latW + 0.390 + (h.y - 0.5) * 0.12) / 0.030));
     c = mix(c, vec3f(0.885, 0.868, 0.830), clamp01(exp(-dv * dv)) * 0.34 * smoothstep(0.45, 0.85, h.z) * aa);
   }
-  // The 2010 Great White Spot: a huge convective plume in the northern
-  // temperate belt (35 N) with a bright head and a westward turbulent wake.
-  let gwsD = length(vec2f(dlon(lonA, 1.55) / 0.085, (latW - 0.615) / 0.038));
-  let gwsHead = clamp01(exp(-gwsD * gwsD));
-  let gwsWake = exp(-pow((latW - 0.600) / 0.048, 2.0))
-    * smoothstep(0.10, 0.42, dlon(lonA, 1.62)) * (1.0 - smoothstep(0.45, 1.20, dlon(lonA, 1.62)));
-  c = mix(c, vec3f(0.930, 0.915, 0.870), gwsHead * 0.52 * aa);
-  c = mix(c, vec3f(0.870, 0.855, 0.810), clamp01(gwsWake * (0.35 + 0.65 * turb)) * 0.30 * aa);
+  // Great White Spots, Saturn's roughly 30-year storms (one per northern
+  // summer): 1876 and 1933 equatorial, 1903 at 36 N, 1960 at 58 N, 1990 at
+  // 12 N, 2010 at 35 N. Each erupts as a bright convective head, its wake is
+  // sheared east until it rings the planet (~55 days in 2010), the head dies
+  // after about eight months and the bright band it leaves fades over years.
+  var gwsAge = -1.0;
+  var gwsLat = 0.0;
+  var gwsLon = 0.0;
+  for (var k = 0; k < 6; k++) {
+    let e = GWS_TABLE[k];
+    if (t >= e.x) { gwsAge = t - e.x; gwsLat = e.y; gwsLon = e.z; }
+  }
+  if (gwsAge >= 0.0 && gwsAge < 2200.0) {
+    let aaB = clamp(1.0 - fpe * 10.0, 0.0, 1.0);
+    let headA = smoothstep(0.0, 8.0, gwsAge) * (1.0 - smoothstep(170.0, 250.0, gwsAge));
+    let gwsD = length(vec2f(dlon(lonA, gwsLon) / 0.085, (latW - gwsLat) / 0.038));
+    let gwsHead = clamp01(exp(-gwsD * gwsD));
+    let reach = min(gwsAge * 0.113, TAU);
+    let east = fract((lonA - gwsLon - 0.07) / TAU) * TAU;
+    let wakeLon = select(smoothstep(0.0, 0.30, east) * (1.0 - smoothstep(reach * 0.75, reach, east)), 1.0, reach >= TAU);
+    let wakeA = smoothstep(2.0, 15.0, gwsAge) * (1.0 - smoothstep(200.0, 320.0, gwsAge));
+    let gwsWake = exp(-pow((latW - gwsLat + 0.015) / 0.048, 2.0)) * wakeLon * wakeA;
+    let bandA = smoothstep(150.0, 260.0, gwsAge) * (1.0 - smoothstep(300.0, 2200.0, gwsAge));
+    let gwsBand = exp(-pow((latW - gwsLat) / 0.070, 2.0)) * bandA;
+    c = mix(c, vec3f(1.000, 0.990, 0.960), gwsHead * headA * 0.90 * aa);
+    c = mix(c, vec3f(0.965, 0.955, 0.920), clamp01(gwsWake * (0.25 + 1.10 * smoothstep(0.30, 0.70, turb))) * 0.70 * aaB);
+    c = mix(c, vec3f(0.930, 0.920, 0.890), gwsBand * 0.30 * aaB);
+  }
   // North polar hexagon (76 N): in true colour it is a faint change of hue and
   // a thin brighter jet, not a decal. The centre holds the polar hurricane.
   if (lat > 1.10) {
