@@ -57,6 +57,9 @@ const DWARFS = [
     el: [2.7675, 0.07582, 10.593, 168.6, 153.9, 80.305, 0, 0, 0, 7816.7, 0, 0],
     meta: ['Dwarf Planet', '9.38×10²⁰ kg', '0.28 m/s²', '-105 °C', '9.07 h', '4.60 y'] },
   { id: 'haumea', name: 'Haumea', kind: 27, r: 816, axes: [1050, 840, 537], flat: 0.36, pole: [282.6, 13.0], spin: 0.1631, seed: 5.9,
+    // ring discovered in the 2017 stellar occultation (Ortiz et al., Nature):
+    // radius 2,287 km (2.18 equatorial radii), ~70 km wide, optical depth ~0.5
+    ring: [2.10, 2.26, 1.0, 0.5],
     el: [43.13, 0.195, 28.19, 210.4, 360.8, 121.9, 0, 0, 0, 127.0, 0, 0],
     meta: ['Dwarf Planet', '4.01×10²¹ kg', '0.40 m/s²', '-241 °C', '3.92 h', '283.3 y'] },
   { id: 'makemake', name: 'Makemake', kind: 27, r: 715, pole: [265.0, 62.0], spin: 0.951, seed: 8.2,

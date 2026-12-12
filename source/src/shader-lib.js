@@ -332,6 +332,11 @@ fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
   if (q < 0.5) {
     return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 1, ang);
   }
+  if (q > 3.5) {
+    // Haumea: one narrow ring at 2,287 km, in its equator and in a 3:1
+    // spin-orbit resonance with the elongated body
+    return 0.5 * gauss(r, 2.178, max(0.017, fp * 0.7));
+  }
   if (q < 1.5) {
     let aa900 = clamp(1.0 - fp * 1200.0, 0.0, 1.0);
     let n = mix(0.5, fbm(vec3f(r * 900.0 + seed * 5.0, seed * 2.0, 4.0), 3), aa900);

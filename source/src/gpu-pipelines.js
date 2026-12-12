@@ -88,7 +88,7 @@ function initRingParticleGroups() {
   ringGroups.length = 0;
   for (let bodyIndex = 1; bodyIndex < BODY.length; bodyIndex++) {
     const body = BODY[bodyIndex];
-    if (!body.ring || body.ring[2] < 0.03) continue;
+    if (!body.ring || body.ring[2] < 0.03 || body.id === 'haumea') continue;
 
     // Saturn gets the detailed ring regions; the other giants share a sparse
     // sampling because their rings are much fainter.

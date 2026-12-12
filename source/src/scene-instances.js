@@ -68,7 +68,7 @@ function writeBodyRecord(offset, body, parentSlot = -1, originX = 0, originY = 0
   data[offset + 24] = tint[0];
   data[offset + 25] = tint[1];
   data[offset + 26] = tint[2];
-  data[offset + 27] = body.id === 'saturn' ? 0 : body.id === 'uranus' ? 1 : body.id === 'jupiter' ? 3 : 2;
+  data[offset + 27] = body.id === 'saturn' ? 0 : body.id === 'uranus' ? 1 : body.id === 'jupiter' ? 3 : body.id === 'haumea' ? 4 : 2;
   data[offset + 28] = body.flux;
   data[offset + 29] = body.atmo ? body.atmo[1] : 0;
   data[offset + 30] = body.plume != null ? body.plume : 1;

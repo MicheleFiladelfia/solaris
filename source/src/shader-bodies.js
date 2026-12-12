@@ -1618,11 +1618,71 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   }
   if (kind == 27u) {
     let n = fbmL(p * 5.0 + seed, oct, fp * 5.0);
+    if (abs(seed - 3.1) < 0.05) {
+      // Ceres (Dawn): a dark (geometric albedo 0.09), cratered, faintly
+      // bluish-grey world. Its named landmarks sit at their IAU coordinates:
+      // Occator with the sodium-carbonate Cerealia and Vinalia Faculae, the
+      // lone cryovolcano Ahuna Mons, the old Kerwan, Urvara and Yalode basins,
+      // and the young blue-rayed crater Haulani.
+      let c = craters3(warpP(p, 6.0, 0.035), seed, fp, 1.0, 0.55, 0.28);
+      var bump = c.g * 0.85;
+      var alb = mix(vec3f(0.150, 0.150, 0.155), vec3f(0.235, 0.232, 0.238), n) * (0.86 + 0.24 * c.h);
+      let basins = array<vec4f, 5>(
+        vec4f(19.82, 239.33, 5.6, 0.55), vec4f(-10.8, 124.0, 17.3, 0.25), vec4f(-46.0, 249.0, 10.4, 0.35),
+        vec4f(-42.6, 293.5, 15.9, 0.30), vec4f(5.8, 10.8, 2.1, 0.5));
+      for (var i = 0; i < 5; i++) {
+        let bd = basins[i];
+        let cc = geoDir(bd.x, bd.y);
+        let R = radians(bd.z);
+        let v = p - cc;
+        let d = length(v);
+        if (d < R * 1.6) {
+          let dir = v / max(d, 1e-5);
+          let w = R * 0.16;
+          let bowl = select(0.0, 2.0 * d / (R * R) * bd.w * R * 0.6, d < R);
+          let rim = -2.0 * (d - R) / (w * w) * exp(-pow((d - R) / w, 2.0)) * bd.w * R * 0.06;
+          bump += dir * (bowl + rim) * smoothstep(0.004, 0.0, fp * 0.02 / max(R, 0.01));
+        }
+      }
+      // Haulani: bright, bluish ejecta (fresh material)
+      alb += vec3f(0.12, 0.14, 0.17) * clamp01(rayCrater(p, geoDir(5.8, 10.8), radians(2.1), 0.30, 3.0, fp));
+      // Occator: Cerealia Facula in the central pit, Vinalia to the east
+      let cer = exp(-pow(geoDist(p, 19.9, 239.3, 0.85), 2.0));
+      let vin = exp(-pow(geoRegion(p, vec4f(20.4, 242.6, 1.6, 0.9)), 2.0)) * (0.55 + 0.45 * fbmL(p * 160.0, 3, fp * 160.0));
+      alb = mix(alb, vec3f(0.82, 0.82, 0.80), clamp01(cer * 1.3 + vin * 0.55));
+      // Ahuna Mons: a 4 km dome with bright salt streaks down its flanks
+      let ahD = geoDist(p, -10.48, 316.2, 0.55);
+      let ah = exp(-ahD * ahD);
+      bump += normalize(p - geoDir(-10.48, 316.2) + vec3f(1e-6)) * (2.0 * ahD * ah) * 0.25;
+      alb = mix(alb, vec3f(0.55, 0.55, 0.54), ah * smoothstep(0.45, 0.75, fbmL(p * 120.0 + 5.0, 3, fp * 120.0)) * 0.8);
+      // scattered small faculae (bright crater walls)
+      let salt = smoothstep(0.80, 0.95, fbm(p * 14.0 + seed * 3.0, 3)) * smoothstep(-0.08, -0.18, c.h);
+      alb = mix(alb, vec3f(0.52, 0.52, 0.52), salt * 0.5);
+      s.bump = bump;
+      s.alb = alb;
+      return s;
+    }
+    if (abs(seed - 4.7) < 0.05) {
+      // Eris: the most reflective world known (geometric albedo 0.96), a
+      // uniform frost of methane and nitrogen ice.
+      s.alb = vec3f(0.93, 0.92, 0.90) * (0.94 + 0.08 * n);
+      s.bump = vec3f(0.0);
+      return s;
+    }
+    if (abs(seed - 8.2) < 0.05) {
+      // Makemake: bright (0.82) with a reddish-tan tholin cast and methane
+      // ice; the darker patches follow the 2016-17 dark-spot detections.
+      let n2 = fbmL(p * 3.0 + 9.0, 4, fp * 3.0);
+      s.alb = mix(vec3f(0.88, 0.74, 0.60), vec3f(0.62, 0.46, 0.34), smoothstep(0.55, 0.80, n2) * 0.7) * (0.92 + 0.12 * n);
+      s.bump = vec3f(0.0);
+      return s;
+    }
+    // Haumea: crystalline water ice (0.7) with the dark-red spot of
+    // Lellis-Lacerda 2008 on one face of the elongated body.
     let c = craters3(warpP(p, 6.0, 0.035), seed, fp, 1.0, 0.55, 0.28);
-    let salt = smoothstep(0.76, 0.94, fbm(p * 14.0 + seed * 3.0, 3)) * smoothstep(-0.08, -0.18, c.h);
-    s.bump = c.g * 0.85;
-    s.alb = mix(vec3f(0.26, 0.25, 0.24), vec3f(0.56, 0.54, 0.52), n) * (0.84 + 0.26 * c.h);
-    s.alb = mix(s.alb, vec3f(0.92, 0.94, 0.96), salt * 0.75);
+    s.bump = c.g * 0.45;
+    let spot = exp(-pow(geoRegion(p, vec4f(0.0, 90.0, 22.0, 18.0)), 2.0));
+    s.alb = mix(vec3f(0.86, 0.87, 0.89) * (0.92 + 0.1 * n), vec3f(0.52, 0.30, 0.24), spot * 0.75);
     return s;
   }
   if (kind == 33u) {
@@ -2550,6 +2610,7 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
   var planetAlbedo = 0.50;
   if (b.k.w >= 0.5 && b.k.w < 1.5) { tint = vec3f(0.72, 0.88, 1.0); planetAlbedo = 0.45; }
   else if (b.k.w >= 1.5 && b.k.w < 2.5) { tint = vec3f(0.55, 0.72, 1.0); planetAlbedo = 0.40; }
+  else if (b.k.w >= 3.5) { tint = vec3f(0.86, 0.86, 0.86); planetAlbedo = 0.70; }
   else if (b.k.w >= 2.5) { tint = vec3f(0.95, 0.85, 0.72); planetAlbedo = 0.45; }
   return tint * (planetAlbedo * (omega / PI) * illum * 0.10);
 }

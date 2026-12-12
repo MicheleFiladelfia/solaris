@@ -18,7 +18,7 @@ const SHOT_POSES = {
   mercury: ['mercury', 0.8, 0.2], sun: ['sun', 0.7, 0.15], uranus: ['uranus', 1.4, 0.25],
   neptune: ['neptune', 0.8, 0.2], pluto: ['pluto', 0.9, 0.2], io: ['io', 0.9, 0.15],
   europa: ['europa', 0.9, 0.15], titan: ['titan', 0.9, 0.1], saturnlit: ['saturn', 0.28, 0.5],
-  halley: ['halley', 1.1, 0.25], ceres: ['ceres', 0.8, 0.2], eris: ['eris', 0.8, 0.2],
+  halley: ['halley', 1.1, 0.25], ceres: ['ceres', 0.8, 0.2], ceresoccator: ['ceres', 0.8, 0.2, 0.75], eris: ['eris', 0.8, 0.2],
   vesta: ['vesta', 0.8, 0.2], pallas: ['pallas', 0.8, 0.2], hygiea: ['hygiea', 0.8, 0.2],
   phobos: ['phobos', 0.9, 0.15, 0.8], deimos: ['deimos', 0.9, 0.15, 0.8],
   ganymede: ['ganymede', 0.9, 0.15, 0.8], callisto: ['callisto', 0.9, 0.15, 0.8],
@@ -194,6 +194,8 @@ function featureAimFor(name) {
   if (name === 'charon') return [0.0, 1.05, 0.55];           // Mordor Macula north cap
   if (name === 'neptunegds') return [-1.85 + 0.0004 * t, -0.32, 0.45];
   if (name === 'jupitergrs') return [...TOUR_FEATURES.grs(t), 0.5];
+  if (name === 'ceresoccator') return [239.3 * DEG, 19.8 * DEG, 0.45]; // Cerealia Facula
+  if (name === 'haumea') return [90 * DEG, 0.0, 0.5];          // dark red spot
   return null;
 }
 
