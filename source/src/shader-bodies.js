@@ -876,9 +876,17 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     // Great Red Spot: an anticyclone at 22 S with a sharp edge, a pale high-cloud
     // collar, a crimson spiral of aerosol inside it and a turbulent wake that
     // trails west. The longitude still carries the measured westward drift.
+    // It has been shrinking for 150 years (Simon et al. 2018, JUPOS): ~40 000
+    // km long in the 1880s, 23 300 km at Voyager (1979), 16 350 km in 2017 and
+    // ~14 000 km in 2024, while its north-south extent changed little, so it
+    // is turning from an oval into a circle.
     let gdx = dlon(lonF, -0.68);
     let gdy = latW + 0.385;
-    let ge = length(vec2f(gdx / 0.162, gdy / 0.092));
+    // beyond the last measurement (2025) the size is held, not extrapolated
+    let yr = min(2000.0 + t / 365.25, 2025.0);
+    let grsW = min(select(16350.0 - 335.0 * (yr - 2017.0), 16350.0 + 183.0 * (2017.0 - yr), yr < 2017.0), 42000.0);
+    let grsH = min(select(10600.0 - 60.0 * (yr - 2017.0), 10600.0 + 45.0 * (2017.0 - yr), yr < 2017.0), 17000.0);
+    let ge = length(vec2f(gdx / (grsW / 132580.0), gdy / (grsH / 136000.0)));
     let grs = smoothstep(1.02, 0.86, ge);
     let collar = exp(-pow((ge - 1.16) / 0.20, 2.0)) * (1.0 - grs);
     let ang = atan2(gdy * 2.1, gdx) + 3.4 * exp(-ge * 1.05);
