@@ -1080,6 +1080,23 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let oval = exp(-pow((alat - 1.32) / 0.055, 2.0));
       let wave = smoothstep(0.42, 0.84, fbm(vec3f(lon * 3.5 + U.cam.w * 0.06, alat * 12.0, seed), 3));
       s.emis = vec3f(0.22, 0.56, 1.0) * oval * wave * 0.070;
+      // Lightning (Juno MWR/SRU): deep water-cloud storms flash mostly
+      // poleward of 40 deg, more often in the north, plus convective plumes
+      // in the belts; each cell glows through the overlying haze.
+      if (dot(p, sunObj) < 0.05) {
+        let lat = asin(clamp(p.z, -1.0, 1.0));
+        let zone = smoothstep(0.62, 0.85, alat) * select(0.55, 1.0, lat > 0.0) + 0.35 * exp(-pow((alat - 0.30) / 0.06, 2.0));
+        let cellUV = vec2f(lon * cos(lat), lat) / 0.035;
+        let cell = floor(cellUV);
+        let epoch = floor(U.cam.w / 90.0 + hash13(vec3f(cell, 5.0)));
+        if (hash13(vec3f(cell, epoch + 2.0)) < zone * 0.05) {
+          let h = hash13(vec3f(cell, epoch + 23.0));
+          let d = length(cellUV - (cell + 0.3 + 0.4 * vec2f(h, fract(h * 5.7))));
+          let beat = fract(U.cam.w * (0.25 + 0.4 * h) + h * 9.0);
+          let flash = exp(-beat * 22.0) + 0.5 * exp(-abs(beat - 0.15) * 40.0);
+          s.emis += vec3f(0.78, 0.86, 1.0) * flash * exp(-d * d * 4.0) * 0.6;
+        }
+      }
     }
     if (kind == 9u) {
       // Neptune's aurora (HST 2011) sits on the 55-70 deg ovals and is patchy
