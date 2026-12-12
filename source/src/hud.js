@@ -130,6 +130,7 @@ function informationRows(body, phase, cameraDistance, cameraSpeed) {
     [T('speed'), formatVelocity(cameraSpeed)],
     ...meteorRow(body),
     ...sunspotRow(body),
+    ...weatherRow(body),
     ...lunarPhaseRow(body),
     ...seasonRow(body),
   ];
@@ -168,6 +169,13 @@ function meteorRow(body) {
   const activity = meteorShowerActivity(clock.simDays);
   if (activity.zhr < 5) return [[T('meteors'), `${T('sporadic')} · ZHR ${SPORADIC_ZHR}`]];
   return [[T('meteors'), `${activity.name} · ZHR ${Math.round(activity.zhr)}`]];
+}
+
+/** Jupiter, Saturn, Neptune: the dated storms on view right now. */
+function weatherRow(body) {
+  const list = datedWeather(body.id, clock.simDays);
+  if (!list.length) return [];
+  return [[T('weather'), list.map(({ key, name }) => (name ? `${T(key)} ${name}` : T(key))).join(' · ')]];
 }
 
 /** Sun: smoothed sunspot number and where the current cycle stands. */

@@ -14,7 +14,15 @@
 const W_METEOR_TABLE = 'const METEOR_SHOWERS = array<vec3f, ' + METEOR_SHOWERS.length + '>('
   + METEOR_SHOWERS.map(([, peak, rate, width]) => 'vec3f(' + peak.toFixed(2) + ', ' + rate.toFixed(1) + ', ' + width.toFixed(2) + ')').join(', ')
   + ');\n';
-const W_BODY = W_LIB + W_RINGS + W_BIND + W_METEOR_TABLE + /*wgsl*/`
+// Dated weather tables (events.js), compiled into WGSL constants.
+const wgslNum = (n) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
+const wgslTable = (name, type, rows) => 'const ' + name + ' = array<' + type + ', ' + rows.length + '>('
+  + rows.map((r) => type + '(' + r.map(wgslNum).join(', ') + ')').join(', ') + ');\n';
+const W_DATED_TABLES = wgslTable('GWS_TABLE', 'vec3f', SATURN_STORMS.map((e) => e.slice(1)))
+  + wgslTable('NDS_TABLE', 'vec4f', NEPTUNE_SPOTS.flatMap((e) => [e.slice(1, 5), e.slice(5, 9)]))
+  + wgslTable('SEB_TABLE', 'vec4f', SEB_FADES)
+  + wgslTable('SL9_TABLE', 'vec3f', SL9_IMPACTS.map((e) => e.slice(1)));
+const W_BODY = W_LIB + W_RINGS + W_BIND + W_METEOR_TABLE + W_DATED_TABLES + /*wgsl*/`
 struct VS { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32 };
 struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 
@@ -671,35 +679,6 @@ fn saturnTint(a: f32) -> vec3f {
   return c * 0.80;
 }
 
-// Great White Spot outbreaks: day from J2000, planetocentric latitude (rad),
-// System longitude of the head (rad).
-const GWS_TABLE = array<vec3f, 6>(
-  vec3f(-44949.5, 0.03, 0.40), vec3f(-35264.5, 0.63, 2.10), vec3f(-24257.5, 0.04, 4.00),
-  vec3f(-14520.5, 1.01, 5.20), vec3f(-3386.5, 0.21, 0.90), vec3f(3990.5, 0.615, 1.55)
-);
-// Neptune's observed dark spots, two vec4 each: (first day, last day from
-// J2000, latitude rad, longitude at J2000 rad), (half-length rad, half-height
-// rad, westward drift rad/day, companion cloud strength).
-const NDS_TABLE = array<vec4f, 8>(
-  vec4f(-4383.5, -1979.5, -0.32, -1.85), vec4f(0.235, 0.100, 0.0004, 1.0),
-  vec4f(-1887.5, -1126.5, 0.56, 0.60), vec4f(0.170, 0.075, 0.0004, 1.0),
-  vec4f(5598.5, 6633.5, -0.79, 2.40), vec4f(0.090, 0.045, 0.0003, 0.6),
-  vec4f(6817.5, 8186.5, 0.40, -0.80), vec4f(0.170, 0.080, 0.0004, 1.0)
-);
-// Jupiter SEB fades: (fade starts, fully faded, revival outbreak) in days
-// from J2000, and the depth of the fade.
-const SEB_TABLE = array<vec4f, 3>(
-  vec4f(-3958.5, -3836.5, -3451.5, 1.0), vec4f(-2678.5, -2556.5, -2459.5, 0.6),
-  vec4f(3407.5, 3772.5, 3964.5, 1.0)
-);
-// Shoemaker-Levy 9 impacts on Jupiter: day from J2000, east longitude
-// (System III, rad), relative scar size (A, C, D, E, G, H, K, L, Q1, R, S, W).
-const SL9_TABLE = array<vec3f, 12>(
-  vec3f(-1994.659, 3.0543, 0.6), vec3f(-1994.200, 2.3562, 0.7), vec3f(-1994.004, -0.5760, 0.5),
-  vec3f(-1993.867, -2.6704, 0.8), vec3f(-1993.185, -0.4363, 1.0), vec3f(-1992.687, -1.7104, 0.8),
-  vec3f(-1992.069, 1.3963, 0.9), vec3f(-1991.572, 0.2618, 1.0), vec3f(-1990.658, -0.8203, 0.7),
-  vec3f(-1990.269, -0.6807, 0.6), vec3f(-1989.865, -0.5585, 0.7), vec3f(-1989.162, 1.3439, 0.6)
-);
 fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);

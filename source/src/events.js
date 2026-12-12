@@ -29,6 +29,59 @@ const EVENTS = [
 ];
 
 // ---------------------------------------------------------------------------
+// Dated weather on the giants (days from J2000; latitudes and longitudes in
+// radians, east positive). The shaders read these tables as WGSL constants.
+// Saturn's Great White Spots: name, eruption day, latitude, head longitude.
+const SATURN_STORMS = [
+  ['1876', -44949.5, 0.03, 0.40], ['1903', -35264.5, 0.63, 2.10], ['1933', -24257.5, 0.04, 4.00],
+  ['1960', -14520.5, 1.01, 5.20], ['1990', -3386.5, 0.21, 0.90], ['2010', 3990.5, 0.615, 1.55],
+];
+// Neptune's observed dark spots: name, first and last day, latitude,
+// longitude at J2000, half-length, half-height, westward drift (rad/day),
+// strength of the companion cirrus.
+const NEPTUNE_SPOTS = [
+  ['Great Dark Spot', -4383.5, -1979.5, -0.32, -1.85, 0.235, 0.100, 0.0004, 1.0],
+  ['NGDS-32', -1887.5, -1126.5, 0.56, 0.60, 0.170, 0.075, 0.0004, 1.0],
+  ['SDS-2015', 5598.5, 6633.5, -0.79, 2.40, 0.090, 0.045, 0.0003, 0.6],
+  ['NDS-2018', 6817.5, 8186.5, 0.40, -0.80, 0.170, 0.080, 0.0004, 1.0],
+];
+// Jupiter's South Equatorial Belt fades: fade starts, fully faded, revival
+// outbreak, depth of the fade.
+const SEB_FADES = [
+  [-3958.5, -3836.5, -3451.5, 1.0], [-2678.5, -2556.5, -2459.5, 0.6], [3407.5, 3772.5, 3964.5, 1.0],
+];
+// Shoemaker-Levy 9 fragments: name, impact day, System III east longitude,
+// relative scar size.
+const SL9_IMPACTS = [
+  ['A', -1994.659, 3.0543, 0.6], ['C', -1994.200, 2.3562, 0.7], ['D', -1994.004, -0.5760, 0.5],
+  ['E', -1993.867, -2.6704, 0.8], ['G', -1993.185, -0.4363, 1.0], ['H', -1992.687, -1.7104, 0.8],
+  ['K', -1992.069, 1.3963, 0.9], ['L', -1991.572, 0.2618, 1.0], ['Q1', -1990.658, -0.8203, 0.7],
+  ['R', -1990.269, -0.6807, 0.6], ['S', -1989.865, -0.5585, 0.7], ['W', -1989.162, 1.3439, 0.6],
+];
+
+/** The dated weather visible on a giant at `days`: [{ key, name }]. */
+function datedWeather(bodyId, days) {
+  const out = [];
+  if (bodyId === 'jupiter') {
+    const first = SL9_IMPACTS[0][1];
+    if (days >= first && days < first + 400) out.push({ key: 'sl9Scars', name: '' });
+    for (const [start, full, revival, depth] of SEB_FADES) {
+      if (days >= start && days < revival && depth > 0) out.push({ key: days < full ? 'sebFading' : 'sebFaded', name: '' });
+      else if (days >= revival && days < revival + 120) out.push({ key: 'sebRevival', name: '' });
+    }
+  } else if (bodyId === 'saturn') {
+    for (const [year, day] of SATURN_STORMS) {
+      if (days >= day && days < day + 250) out.push({ key: 'greatWhiteSpot', name: year });
+    }
+  } else if (bodyId === 'neptune') {
+    for (const [name, first, last] of NEPTUNE_SPOTS) {
+      if (days >= first && days < last) out.push({ key: 'darkSpot', name });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Planet-encircling dust storms on Mars (Mariner 9 arrived inside the 1971
 // one; the 2018 storm ended Opportunity): onset, fully global, cleared, in
 // days from J2000. The airborne dust peaks at ~6x the clear-season load.
