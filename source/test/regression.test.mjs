@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -497,6 +497,31 @@ test('heliocentric orbit paths are closed, epoch-aware, and sample every catalog
 
   const future = m.buildHeliocentricOrbitPaths(36525);
   assert.notDeepEqual(Array.from(paths.slice(0, 8)), Array.from(future.slice(0, 8)));
+});
+
+test('the Voyagers pass each planet on the encounter day', () => {
+  const out = new Float64Array(3), planet = new Float64Array(3);
+  for (const probe of m.PROBES.filter((p) => p.flybys)) {
+    for (const [id, iso] of probe.flybys) {
+      const day = (Date.parse(iso) - m.EPOCH) / 864e5;
+      m.flybyCruisePosition(probe, day, out);
+      m.vsop87Position(id, day, planet);
+      const gap = Math.hypot(out[0] / m.AU_KM - planet[0], out[1] / m.AU_KM - planet[1], out[2] / m.AU_KM - planet[2]);
+      assert.ok(gap < 1e-6, `${probe.id} at ${id}: ${gap} AU`);
+    }
+    // between encounters the cruise stays between the two orbits
+    const [j, s] = probe.flybys;
+    const mid = ((Date.parse(j[1]) + Date.parse(s[1])) / 2 - m.EPOCH) / 864e5;
+    m.flybyCruisePosition(probe, mid, out);
+    const r = Math.hypot(out[0], out[1], out[2]) / m.AU_KM;
+    assert.ok(r > 5.2 && r < 9.6, `${probe.id} cruise ${r}`);
+  }
+  // Voyager 1 at the Pale Blue Dot (1990-02-14) is about 40 AU out
+  const v1 = m.PROBES.find((p) => p.id === 'voyager1');
+  const pbd = (Date.parse('1990-02-14T04:48:00Z') - m.EPOCH) / 864e5;
+  const dt = (pbd - v1.epoch) * 86400;
+  const r = Math.hypot(...[0, 1, 2].map((k) => v1.state[k] + v1.state[k + 3] * dt)) / m.AU_KM;
+  assert.ok(r > 36 && r < 44, `Voyager 1 in 1990 ${r}`);
 });
 
 test('great comets reach their perihelion on the recorded day', () => {

@@ -189,11 +189,17 @@ const PROBES = [
   { id: 'jwst', launch: '2021-12-25', name: 'JWST', parent: 'earth', mode: 'l2', epoch: 9834,
     l2Distance: 1500000, l2Offset: [146004, 240282, -346459],
     meta: ['Spacecraft', '6.2 t', '—', '-233 °C', '—', 'Sun–Earth L2'] },
+  // Before the last planetary encounter the Voyagers follow their flyby
+  // sequence (planet, closest approach UTC, distance from the centre in km)
+  // instead of the straight interstellar track.
   { id: 'voyager1', launch: '1977-09-05', name: 'Voyager 1', parent: 'sun', mode: 'state', epoch: 9834,
+    flybys: [['jupiter', '1979-03-05T12:05:00Z', 348890], ['saturn', '1980-11-12T23:46:00Z', 184300]],
     state: [-4823053130.904042, -20544521780.26886, 14864265754.37829,
       -2.069205527375360, -13.61140425249139, 9.831322115029032],
     meta: ['Spacecraft', '722 kg', '—', '-270 °C', '—', 'Interstellar'] },
   { id: 'voyager2', launch: '1977-08-20', name: 'Voyager 2', parent: 'sun', mode: 'state', epoch: 9834,
+    flybys: [['jupiter', '1979-07-09T22:29:00Z', 721670], ['saturn', '1981-08-26T03:24:00Z', 161000],
+      ['uranus', '1986-01-24T17:59:00Z', 107000], ['neptune', '1989-08-25T03:56:00Z', 29240]],
     state: [5990924493.404827, -15829293096.54811, -13482488041.54243,
       4.203449748994037, -9.340151587184511, -11.31581507284281],
     meta: ['Spacecraft', '722 kg', '—', '-270 °C', '—', 'Interstellar'] },

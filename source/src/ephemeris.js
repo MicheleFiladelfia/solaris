@@ -240,11 +240,20 @@ function positionProbeAtLagrangePoint(body, probe, parent) {
  * Interstellar probes: linear propagation of the JPL heliocentric state.
  * Solar deceleration over 24 years is ~0.3–0.4 AU, below the display scale.
  */
+const cruiseKm = new Float64Array(3);
 function positionProbeOnStateTrack(body, probe, days) {
   const dt = (days - probe.epoch) * 86400;
-  const x = probe.state[0] + probe.state[3] * dt;
-  const y = probe.state[1] + probe.state[4] * dt;
-  const z = probe.state[2] + probe.state[5] * dt;
+  let x = probe.state[0] + probe.state[3] * dt;
+  let y = probe.state[1] + probe.state[4] * dt;
+  let z = probe.state[2] + probe.state[5] * dt;
+  if (probe.flybys) {
+    const points = flybyWaypoints(probe);
+    if (days < points[points.length - 1].day) {
+      flybyCruisePosition(probe, days, cruiseKm);
+      x = cruiseKm[0]; y = cruiseKm[1]; z = cruiseKm[2];
+      if (placeProbeAtEncounter(body, probe, days, x, y, z)) return;
+    }
+  }
   const distanceAU = hypot(x, y, z) / AU_KM;
   const displayRadius = compressHeliocentricRadius(distanceAU);
   const inv = displayRadius / max(hypot(x, y, z), 1e-6);
@@ -253,6 +262,49 @@ function positionProbeOnStateTrack(body, probe, days) {
   body.pos[2] = z * inv;
   body.rAU = distanceAU;
   body.flux = 1.0 / max(distanceAU * distanceAU, 1e-6);
+}
+
+/**
+ * Within a few weeks of a flyby the probe is drawn relative to the planet, at
+ * true distance, passing the closest-approach point on the encounter day;
+ * further out it blends back onto the heliocentric cruise. Returns true when
+ * it placed the body.
+ */
+const ENCOUNTER_DAYS = 40;
+const encounterIn = new Float64Array(3);
+function placeProbeAtEncounter(body, probe, days, x, y, z) {
+  const points = probe.waypoints;
+  for (let k = 1; k < points.length - 1; k++) {
+    const p = points[k];
+    const offset = days - p.day;
+    if (Math.abs(offset) >= ENCOUNTER_DAYS) continue;
+    const planet = BODY.find((b) => b.id === p.id);
+    if (!planet) return false;
+    // approach direction: from the previous waypoint toward the next one
+    const prev = points[k - 1].km, next = points[k + 1].km;
+    encounterIn[0] = next[0] - prev[0]; encounterIn[1] = next[1] - prev[1]; encounterIn[2] = next[2] - prev[2];
+    const inv = 1 / max(hypot(encounterIn[0], encounterIn[1], encounterIn[2]), 1e-6);
+    const ux = encounterIn[0] * inv, uy = encounterIn[1] * inv, uz = encounterIn[2] * inv;
+    // closest approach on the side away from the Sun, in the ecliptic
+    let px = uy, py = -ux;
+    const pl = max(hypot(px, py), 1e-6); px /= pl; py /= pl;
+    const along = 18 * 86400 * offset * KM_TO_EARTH_RADII; // ~18 km/s past the planet
+    const miss = p.flyby * KM_TO_EARTH_RADII;
+    const lx = planet.pos[0] + ux * along + px * miss;
+    const ly = planet.pos[1] + uy * along + py * miss;
+    const lz = planet.pos[2] + uz * along;
+    const distanceAU = hypot(x, y, z) / AU_KM;
+    const displayRadius = compressHeliocentricRadius(distanceAU);
+    const scale = displayRadius / max(hypot(x, y, z), 1e-6);
+    const w = smoothstep(ENCOUNTER_DAYS * 0.25, ENCOUNTER_DAYS, Math.abs(offset));
+    body.pos[0] = lx + (x * scale - lx) * w;
+    body.pos[1] = ly + (y * scale - ly) * w;
+    body.pos[2] = lz + (z * scale - lz) * w;
+    body.rAU = distanceAU;
+    body.flux = 1.0 / max(distanceAU * distanceAU, 1e-6);
+    return true;
+  }
+  return false;
 }
 
 function updateSpacecraft(days) {

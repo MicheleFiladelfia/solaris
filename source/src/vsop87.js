@@ -47,3 +47,47 @@ function vsop87Position(planetId, days, out) {
   }
   return { x, y, z, radius, longitude, latitude };
 }
+
+// Heliocentric waypoints of a flyby sequence, in km: Earth at launch, each
+// planet at closest approach, then the straight track four years after the
+// last encounter, where the outbound path is already nearly straight.
+const FLYBY_JOIN_DAYS = 1461;
+function flybyWaypoints(probe) {
+  if (probe.waypoints) return probe.waypoints;
+  const list = [['earth', probe.launch], ...probe.flybys];
+  const tmp = new Float64Array(3);
+  const points = list.map(([id, iso, flyby]) => {
+    const day = (Date.parse(iso) - EPOCH) / MS_PER_DAY;
+    vsop87Position(id, day, tmp);
+    return { day, id, flyby: flyby || 0, km: [tmp[0] * AU_KM, tmp[1] * AU_KM, tmp[2] * AU_KM] };
+  });
+  const joinDay = points[points.length - 1].day + FLYBY_JOIN_DAYS;
+  const dt = (joinDay - probe.epoch) * 86400;
+  points.push({ day: joinDay, id: null, km: [0, 1, 2].map((k) => probe.state[k] + probe.state[k + 3] * dt) });
+  probe.waypoints = points;
+  return points;
+}
+
+/**
+ * Heliocentric km of a probe between two waypoints: radius and direction are
+ * interpolated separately (a slerp about the Sun), so the cruise arcs around
+ * the Sun like a transfer orbit instead of cutting a chord through it.
+ */
+function flybyCruisePosition(probe, days, out) {
+  const points = flybyWaypoints(probe);
+  let k = 0;
+  while (k < points.length - 2 && days > points[k + 1].day) k++;
+  const a = points[k], b = points[k + 1];
+  const s = clamp((days - a.day) / (b.day - a.day), 0, 1);
+  const ra = hypot(a.km[0], a.km[1], a.km[2]), rb = hypot(b.km[0], b.km[1], b.km[2]);
+  const cosW = clamp((a.km[0] * b.km[0] + a.km[1] * b.km[1] + a.km[2] * b.km[2]) / (ra * rb), -1, 1);
+  const w = Math.acos(cosW);
+  const sw = max(sin(w), 1e-6);
+  const fa = w < 1e-4 ? 1 - s : sin((1 - s) * w) / sw;
+  const fb = w < 1e-4 ? s : sin(s * w) / sw;
+  const r = ra + (rb - ra) * s;
+  for (let i = 0; i < 3; i++) out[i] = (a.km[i] / ra * fa + b.km[i] / rb * fb) * r;
+  const len = hypot(out[0], out[1], out[2]);
+  for (let i = 0; i < 3; i++) out[i] *= r / max(len, 1e-6);
+  return k;
+}
