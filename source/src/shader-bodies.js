@@ -2404,8 +2404,13 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     let bt = s.bump - nObj * dot(s.bump, nObj);
     let bl = length(bt);
     let bClamped = select(bt, bt * (0.65 / bl), bl > 0.65);
+    // Near the terminator the bump would decide light or shadow for every
+    // facet over a band as wide as its tilt (~17 deg), a field of black and
+    // white worms; real slopes keep that chaos to a few degrees of longitude.
+    let ndlGeom = dot(nObj, normalize(sunObj));
+    let termRelief = mix(0.35, 1.0, smoothstep(0.03, 0.32, abs(ndlGeom)));
     let bumpStrength = select(0.38, 0.46, kind == 1u || kind == 4u || kind == 5u || kind == 10u
-      || (kind >= 12u && kind <= 33u));
+      || (kind >= 12u && kind <= 33u)) * termRelief;
     nObj = normalize(nObj - bClamped * bumpStrength);
     n = b2w(b, nObj);
   }
@@ -2456,7 +2461,10 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     let sinP = sqrt(max(1.0 - cosPhase * cosPhase, 0.0));
     let tanHalf = sinP / max(1.0 + cosPhase, 1e-3);
     let opp = 1.0 + 0.62 / (1.0 + tanHalf / 0.060);
-    let craterShadow = mix(s.ao, 1.0, smoothstep(0.02, 0.45, ndl));
+    // Crater floors fill with shadow at low Sun, but the ambient-occlusion
+    // field is a noise field too: at full strength it painted the whole band
+    // within 27 deg of the terminator with black blobs.
+    let craterShadow = mix(mix(1.0, s.ao, 0.15), 1.0, smoothstep(0.02, 0.45, ndl));
     brdf = mix(mu0, ls, 0.72) * mix(1.0, opp, smoothstep(-0.15, 0.92, cosPhase)) * craterShadow;
   } else if (kind == 5u) {
     // Oren-Nayar dusty regolith + chromatic Martian dust limb darkening.
