@@ -29,7 +29,7 @@ node ../tools/shoot.mjs \
 Regole d'oro:
 
 1. **Mai modificare `index.html` a mano.** È un artefatto generato da `source/build.mjs`.
-2. **Mai modificare `source/src/landmap.js` a mano.** È generato da `tools/land.mjs`.
+2. **Mai modificare `source/src/landmap.js` e `source/src/star-catalog.js` a mano.** Sono generati da `tools/land.mjs` e `tools/stars.mjs` (BSC5, `tools/data/bsc5.bin`).
 3. Dopo ogni modifica: `npm test && npm run build && npm run check`.
 4. L'interfaccia è solo in inglese: le stringhe UI vanno nel dizionario `en` di `source/src/i18n.js`.
 5. Se aggiungi un corpo, aggiorna catalogo, shader, pose, picker, README e test.
@@ -70,7 +70,7 @@ quality.js → constants.js → math.js → time.js → kepler.js → lunar.js �
 events.js → i18n.js → app-state.js → dom.js → gpu.js →
 landmap.js → shader-lib.js → shader-sky.js → shader-bodies.js →
 shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js →
-body-pose.js → orbits.js → belts.js → stars.js → rings.js → audio.js →
+body-pose.js → orbits.js → belts.js → star-catalog.js → stars.js → rings.js → audio.js →
 gpu-buffers.js → gpu-textures.js → surface-bake.js → gpu-bindings.js → gpu-pipelines.js →
 sky.js → camera.js → scene-instances.js → scene-uniforms.js →
 render-targets.js → renderer.js → labels.js → minimap.js → hud.js →
@@ -562,3 +562,12 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Superfici cotte: se aggiungi un `kind` statico, aggiungilo a `BAKEABLE_KINDS`; un `kind` che dipende da tempo, stagione, sole o vista (`U.cam.w`, `U.misc.x`, `sunObj`, `vObj`) non va cotto. Il bake usa la stessa `surf()`: non mettere derivate o `textureSample` dentro `surf()`.
 - `camera.roll` esiste solo per il tour (`level`); `stopTour()` lo azzera.
 - Tour: `window.__tourPlan(1/60)` restituisce la traccia [t, svolta °/s, zoom log/s, rotazione °/s] e le attese; dopo ogni modifica a `TOUR_KEYS` verifica che non ci siano scatti (rotazione < ~110 °/s, nessun salto tra campioni). Le coordinate di `TOUR_FEATURES` (lon/lat in radianti, est positive) devono coincidere con quelle di `surf()`. L'adattività di dettaglio/risoluzione cambia solo a metà dei voli (`tourAdaptWindow`), così non si vedono salti di qualità.
+
+## Note 2026-12-12
+
+- Stelle: Yale Bright Star Catalogue (`star-catalog.js`, generato da `tools/stars.mjs`); moto proprio applicato all'epoca, riscritto da `refreshStarEpoch()` ogni 182 giorni. La coda del buffer stelle (`PLANET_POINTS` = 40 slot) contiene i corpi non risolti scritti da `uploadPlanetPoints()` alla loro magnitudine apparente (`apparentMagnitude()` in `math.js`, testata).
+- Tempo luce: `updateWorld(days, camera)` valuta ogni sistema planetario a t − d/c (`lightDelay`, `observerPositionAU()` in `ephemeris.js`); senza osservatore è geometrico. `?nolighttime` lo disattiva. Un corpo visitato ha ritardo ~0.
+- Cometa: `perihelia` in `data.js` ancora l'anomalia media alle date reali; `updateCometState()` calcola attività (r⁻⁴), lunghezza della coda in unità display e direzione di moto, passata nei record negli slot degli anelli (21-22, codificati perché i test anello restino falsi) e 29-30.
+- GRS: la longitudine (`lonF` in `surf()`) e `TOUR_FEATURES.grs` devono restare la stessa formula.
+- Io: `IO_VENTS`/`IO_RINGS` (W_BODY) e `IO_PLUMES` (W_GLOW); in WGSL l'ultima riga di un array con commento `//` deve chiudere `);` su una riga nuova (il minificatore toglie i commenti fino a fine riga).
+- Hook di debug: `__look`, `__lookAt(id, fov, dyaw, dpitch)`, `__day(iso)`, `__light()`, `__mags()`, `__body(id)`.
