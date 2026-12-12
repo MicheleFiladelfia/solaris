@@ -647,3 +647,12 @@ window.__look = (yaw, pitch, fov = 50, x, y, z) => {
   renderFrame();
   return window.__info();
 };
+
+/** Set the simulation date for checks: __day('2026-07-15T12:00:00Z'). */
+window.__day = (iso) => {
+  clock.simDays = (Date.parse(iso) - EPOCH) / 864e5;
+  worldNeedsUpdate = true;
+  updateWorldIfNeeded();
+  renderFrame();
+  return clock.simDays;
+};

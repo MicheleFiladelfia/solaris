@@ -62,6 +62,158 @@ fn rayCrater(p: vec3f, c: vec3f, radius: f32, reach: f32, seed: f32, fp: f32) ->
   return body + halo + wall - floorD;
 }
 
+// City-light hubs: lat, lon (deg), radius (deg), weight ~ log(population).
+const CITY_HUBS = array<vec4f, 118>(
+  vec4f(51.5, -0.1, 1.9, 1.1),
+  vec4f(48.86, 2.35, 1.8, 1.1),
+  vec4f(51.4, 7.0, 1.8, 1.0),
+  vec4f(52.1, 4.6, 1.4, 0.9),
+  vec4f(50.85, 4.35, 1.1, 0.8),
+  vec4f(52.5, 13.4, 1.4, 0.9),
+  vec4f(53.55, 10.0, 1.1, 0.8),
+  vec4f(48.14, 11.58, 1.1, 0.8),
+  vec4f(50.1, 8.7, 1.1, 0.8),
+  vec4f(45.46, 9.19, 1.6, 1.0),
+  vec4f(41.9, 12.5, 1.2, 0.85),
+  vec4f(40.85, 14.27, 1.0, 0.8),
+  vec4f(40.42, -3.7, 1.4, 0.95),
+  vec4f(41.39, 2.17, 1.2, 0.85),
+  vec4f(38.72, -9.14, 1.0, 0.75),
+  vec4f(48.2, 16.37, 1.1, 0.8),
+  vec4f(47.5, 19.04, 1.0, 0.75),
+  vec4f(52.23, 21.0, 1.1, 0.75),
+  vec4f(50.08, 14.43, 0.9, 0.7),
+  vec4f(37.98, 23.73, 1.1, 0.8),
+  vec4f(41.0, 28.97, 1.7, 1.0),
+  vec4f(39.93, 32.86, 1.1, 0.75),
+  vec4f(55.75, 37.62, 2.0, 1.05),
+  vec4f(59.93, 30.3, 1.3, 0.8),
+  vec4f(50.45, 30.52, 1.1, 0.7),
+  vec4f(59.33, 18.07, 0.9, 0.65),
+  vec4f(53.48, -2.24, 1.3, 0.85),
+  vec4f(30.04, 31.24, 2.0, 1.1),
+  vec4f(35.7, 51.4, 1.8, 1.0),
+  vec4f(24.7, 46.7, 1.6, 0.95),
+  vec4f(25.2, 55.3, 1.5, 1.0),
+  vec4f(33.3, 44.4, 1.3, 0.8),
+  vec4f(32.08, 34.78, 1.2, 0.9),
+  vec4f(6.5, 3.4, 1.6, 0.8),
+  vec4f(-4.3, 15.3, 1.3, 0.45),
+  vec4f(-26.2, 28.05, 1.6, 0.9),
+  vec4f(-1.29, 36.82, 1.0, 0.5),
+  vec4f(33.57, -7.59, 1.1, 0.75),
+  vec4f(36.75, 3.06, 1.0, 0.7),
+  vec4f(9.03, 38.74, 0.9, 0.45),
+  vec4f(15.5, 32.56, 1.0, 0.5),
+  vec4f(24.86, 67.0, 1.5, 0.85),
+  vec4f(31.55, 74.34, 1.4, 0.85),
+  vec4f(28.6, 77.2, 2.1, 1.1),
+  vec4f(19.08, 72.88, 1.6, 1.0),
+  vec4f(22.57, 88.36, 1.6, 0.95),
+  vec4f(23.81, 90.41, 1.5, 0.85),
+  vec4f(12.97, 77.59, 1.4, 0.9),
+  vec4f(13.08, 80.27, 1.2, 0.85),
+  vec4f(17.39, 78.49, 1.3, 0.85),
+  vec4f(23.02, 72.57, 1.2, 0.8),
+  vec4f(18.52, 73.86, 1.1, 0.8),
+  vec4f(26.85, 80.95, 1.1, 0.7),
+  vec4f(39.9, 116.4, 2.1, 1.15),
+  vec4f(39.13, 117.2, 1.5, 1.0),
+  vec4f(31.23, 121.47, 2.2, 1.2),
+  vec4f(22.8, 113.6, 2.2, 1.2),
+  vec4f(22.32, 114.17, 1.0, 1.0),
+  vec4f(29.56, 106.55, 1.5, 0.9),
+  vec4f(30.66, 104.06, 1.5, 0.95),
+  vec4f(30.59, 114.3, 1.4, 0.95),
+  vec4f(34.34, 108.94, 1.3, 0.85),
+  vec4f(41.8, 123.43, 1.3, 0.85),
+  vec4f(32.06, 118.8, 1.3, 0.95),
+  vec4f(34.75, 113.62, 1.3, 0.85),
+  vec4f(25.03, 121.56, 1.3, 1.0),
+  vec4f(37.57, 126.98, 1.8, 1.15),
+  vec4f(35.18, 129.08, 1.1, 0.9),
+  vec4f(35.68, 139.69, 2.2, 1.25),
+  vec4f(34.69, 135.5, 1.7, 1.1),
+  vec4f(35.18, 136.9, 1.3, 1.0),
+  vec4f(33.59, 130.4, 1.0, 0.85),
+  vec4f(43.06, 141.35, 0.9, 0.75),
+  vec4f(-6.2, 106.85, 1.8, 1.0),
+  vec4f(-7.25, 112.75, 1.2, 0.85),
+  vec4f(13.75, 100.5, 1.7, 1.0),
+  vec4f(10.82, 106.63, 1.4, 0.9),
+  vec4f(21.03, 105.85, 1.2, 0.8),
+  vec4f(14.6, 120.98, 1.5, 0.9),
+  vec4f(3.14, 101.69, 1.3, 0.9),
+  vec4f(1.35, 103.82, 0.9, 1.0),
+  vec4f(-33.87, 151.21, 1.4, 0.95),
+  vec4f(-37.81, 144.96, 1.4, 0.9),
+  vec4f(-27.47, 153.03, 1.0, 0.75),
+  vec4f(-31.95, 115.86, 1.0, 0.75),
+  vec4f(-36.85, 174.76, 0.8, 0.7),
+  vec4f(40.71, -74.0, 2.2, 1.25),
+  vec4f(42.36, -71.06, 1.4, 1.0),
+  vec4f(39.95, -75.17, 1.3, 0.95),
+  vec4f(38.9, -77.04, 1.3, 0.95),
+  vec4f(41.88, -87.63, 1.8, 1.1),
+  vec4f(42.33, -83.05, 1.3, 0.9),
+  vec4f(43.65, -79.38, 1.4, 0.95),
+  vec4f(45.5, -73.57, 1.2, 0.85),
+  vec4f(33.75, -84.39, 1.5, 0.95),
+  vec4f(25.76, -80.19, 1.4, 1.0),
+  vec4f(29.76, -95.37, 1.6, 1.0),
+  vec4f(32.78, -96.8, 1.6, 1.0),
+  vec4f(34.05, -118.24, 2.0, 1.15),
+  vec4f(37.77, -122.42, 1.4, 1.0),
+  vec4f(47.61, -122.33, 1.2, 0.9),
+  vec4f(33.45, -112.07, 1.3, 0.9),
+  vec4f(39.74, -104.99, 1.1, 0.85),
+  vec4f(44.98, -93.27, 1.1, 0.8),
+  vec4f(38.63, -90.2, 1.1, 0.8),
+  vec4f(19.43, -99.13, 1.8, 1.05),
+  vec4f(20.67, -103.35, 1.2, 0.85),
+  vec4f(25.69, -100.32, 1.2, 0.85),
+  vec4f(4.71, -74.07, 1.3, 0.8),
+  vec4f(-12.05, -77.04, 1.3, 0.8),
+  vec4f(-33.45, -70.67, 1.3, 0.85),
+  vec4f(-34.6, -58.38, 1.7, 1.0),
+  vec4f(-23.55, -46.63, 2.0, 1.1),
+  vec4f(-22.9, -43.17, 1.6, 1.0),
+  vec4f(-19.92, -43.94, 1.2, 0.8),
+  vec4f(-15.8, -47.88, 1.0, 0.75),
+  vec4f(10.48, -66.9, 1.1, 0.75),
+  vec4f(23.11, -82.37, 0.9, 0.55));
+// Densely settled regions: lat, lon, half-width E-W, N-S (deg) + density.
+const LIT_REGIONS = array<vec4f, 28>(
+  vec4f(49, 8, 13, 7),
+  vec4f(45, 10, 4, 2),
+  vec4f(53, -1.5, 3, 3),
+  vec4f(39, -80, 10, 6),
+  vec4f(41, -88, 7, 4),
+  vec4f(31, -95, 6, 4),
+  vec4f(28, -81.5, 2, 3),
+  vec4f(35.5, -119.5, 3, 4),
+  vec4f(26, 82, 10, 3.5),
+  vec4f(32, 116, 9, 8),
+  vec4f(35.5, 137, 4, 2.5),
+  vec4f(36.5, 127.5, 1.8, 2),
+  vec4f(-7.2, 110, 6, 1.2),
+  vec4f(27, 31.2, 0.7, 5),
+  vec4f(30.8, 31, 1.6, 1),
+  vec4f(31, 73.5, 4, 2),
+  vec4f(23.8, 90, 2, 2),
+  vec4f(-22.5, -46, 5, 3),
+  vec4f(20, -100, 4, 2),
+  vec4f(39.5, 30, 5, 2),
+  vec4f(7, 5, 4, 2),
+  vec4f(24, 121, 1, 1.5),
+  vec4f(26, 51, 5, 2),
+  vec4f(55.5, 38, 5, 3),
+  vec4f(50, 22, 8, 4),
+  vec4f(23, 113.5, 2, 1.5),
+  vec4f(10, 77, 6, 7),
+  vec4f(34, -6, 3, 2));
+const LIT_DENSITY = array<f32, 28>(0.55, 0.6, 0.6, 0.5, 0.4, 0.35, 0.5, 0.4, 0.5, 0.55, 0.7, 0.6, 0.6, 0.7, 0.8, 0.45, 0.5, 0.4, 0.4, 0.35, 0.3, 0.6, 0.4, 0.25, 0.3, 0.7, 0.35, 0.3);
+
 fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   var s: Surf;
   s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.16; s.ao = 1.0;
@@ -86,6 +238,10 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let n3 = fbmL(p * 85.0 + 3.7, max(oct - 2, 2), fp * 85.0);
   let ridge = ridged(p * 18.0 + 3.0, max(oct - 1, 2), fp * 18.0);
   let alat = abs(lat);
+  // Seasons from the date: snow cover and sea ice peak about six weeks after
+  // the winter solstice (early February in the north).
+  let winterN = cos(TAU * (U.misc.x - 34.0) / 365.2422);
+  let winterHere = winterN * select(-1.0, 1.0, lat >= 0.0);
   let tropical = 1.0 - smoothstep(0.12, 0.36, alat);
   let temperate = smoothstep(0.30, 0.50, alat) * (1.0 - smoothstep(0.86, 1.10, alat));
   // Real deserts, rainforests and highlands (lat, lon, half-width E-W, N-S).
@@ -111,7 +267,10 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     for (var i = 0; i < 9; i++) { plateau = max(plateau, smoothstep(1.30, 0.55, geoRegion(gp, highlands[i]))); }
   }
   let polar = smoothstep(1.20, 1.34, alat + (n - 0.5) * 0.14);
-  let seaIce = smoothstep(1.28, 1.42, alat + (n - 0.5) * 0.14 + (n2 - 0.5) * 0.06);
+  // the pack advances ~7 deg equatorward in winter (Hudson Bay, Okhotsk,
+  // the Antarctic ring) and retreats in late summer
+  let iceLat = alat + 0.12 * winterHere + select(0.0, 0.05, lat < 0.0);
+  let seaIce = smoothstep(1.28, 1.42, iceLat + (n - 0.5) * 0.14 + (n2 - 0.5) * 0.06);
   // Ocean: depth from the mask, a shelf ramp, sediment plumes near the coast and
   // a two-stage sea-ice cover (marginal ice with leads, then solid pack).
   let shelfMod = shelfDist * (0.65 + 0.7 * n);
@@ -123,7 +282,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   // tens of kilometres of the shore.
   let turbid = (1.0 - smoothstep(0.08, 0.52, shelfDist)) * (1.0 - land);
   sea = mix(sea, vec3f(0.032, 0.095, 0.115), turbid * 0.16 * (0.55 + 0.9 * n2));
-  let iceEdge = smoothstep(1.16, 1.31, alat + (n - 0.5) * 0.12);
+  let iceEdge = smoothstep(1.16, 1.31, iceLat + (n - 0.5) * 0.12);
   let leads = smoothstep(0.50, 0.80, n3);
   sea = mix(sea, vec3f(0.60, 0.70, 0.81), iceEdge * (1.0 - seaIce) * (0.32 + 0.60 * leads));
   sea = mix(sea, vec3f(0.74, 0.80, 0.87), seaIce * (0.86 + 0.14 * leads));
@@ -148,7 +307,23 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   ground = mix(ground, vec3f(0.66, 0.69, 0.74), smoothstep(0.60, 0.82, ridge * 0.6 + n3 * 0.4) * plateau * 0.60);
   // Alpine snow: high ground stays white well below the polar circle.
   let alpine = smoothstep(0.74, 0.95, relief * (0.55 + 0.45 * ridge)) * smoothstep(0.22, 0.55, alat);
+  // Seasonal vegetation: temperate forests and fields brown in winter and
+  // are deepest green in high summer; the savanna greens in its wet season.
+  let midLat = smoothstep(0.50, 0.72, alat) * (1.0 - smoothstep(1.05, 1.20, alat)) * (1.0 - desert) * (1.0 - rainforest);
+  let dormant = clamp(winterHere, 0.0, 1.0) * midLat;
+  ground = mix(ground, ground * vec3f(1.30, 1.02, 0.78) + vec3f(0.028, 0.014, 0.002), dormant * 0.65);
+  ground = mix(ground, ground * vec3f(0.80, 1.12, 0.74), clamp(-winterHere, 0.0, 1.0) * midLat * 0.45);
+  ground = mix(ground, ground * vec3f(0.78, 1.10, 0.70), savanna * tropical * clamp(-winterHere * 0.8 + 0.2, 0.0, 1.0) * 0.35);
   ground = mix(ground, vec3f(0.72, 0.76, 0.81), polar * 0.88 + alpine * 0.70);
+  // Seasonal snow: in late winter the continents are white down to ~45 deg
+  // (less on the mild Atlantic coasts); by August only the high Arctic is.
+  let snowLine = mix(1.24, 0.80, clamp(winterHere * 0.5 + 0.5, 0.0, 1.0));
+  let maritime = smoothstep(1.3, 0.6, geoRegion(gp, vec4f(50.0, 2.0, 14.0, 9.0))) * 0.10;
+  let seasonalSnow = smoothstep(snowLine - 0.02, snowLine + 0.07, alat - maritime + (n2 - 0.5) * 0.10 + relief * 0.22)
+    * (1.0 - desert * 0.85);
+  // snow under the boreal forest canopy reads grey, on tundra and fields white
+  let snowCol = mix(vec3f(0.76, 0.80, 0.85), vec3f(0.30, 0.33, 0.35), taiga * 0.75);
+  ground = mix(ground, snowCol, seasonalSnow * 0.88);
   ground = mix(ground, vec3f(0.78, 0.82, 0.86), smoothstep(1.34, 1.46, alat + (n - 0.5) * 0.10));
   // Permanent ice sheets: Greenland and Antarctica.
   let greenland = smoothstep(1.15, 0.85, geoRegion(gp, vec4f(74.0, -41.0, 23.0, 13.0)));
@@ -239,65 +414,55 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let bumpFade = smoothstep(0.06, 0.015, fp);
     s.bump = vec3f(rX - ridge, rY - ridge, rZ - ridge) * (relief * land * 0.056 * bumpFade / eps) * (1.0 - s.cloud * 0.85);
   }
-  // Night-side city lights: real-world metropolitan hubs with urban road webs
-  // and sparse regional towns, masked strictly to land and temperate latitudes.
-  let popLat = smoothstep(1.16, 0.66, alat) * smoothstep(0.02, 0.16, alat + 0.10);
+  // Night-side city lights, after NASA's Black Marble: light follows people.
+  // ~125 metropolitan areas weighted by population, the densely settled
+  // regions between them (Europe, the eastern US, the Ganges plain, eastern
+  // China, Japan, Java, the Nile), sparse towns elsewhere, and darkness over
+  // deserts, rainforest, taiga and ice. Old sodium lamps glow orange, newer
+  // LED districts whiter.
+  let popLat = smoothstep(1.25, 0.95, alat);
   let onNight = dot(p, sunObj) < 0.14;
   var cityLights = 0.0;
+  var lightTint = vec3f(1.0, 0.66, 0.30);
   if (onNight && land > 0.01 && popLat > 0.01) {
     let popP = warpP(p, 5.0, 0.060);
-    let hubs = array<vec4f, 28>(
-      vec4f(-0.002, 0.899, 0.036, 1.00), // London
-      vec4f( 0.041, 0.853, 0.036, 1.00), // Paris
-      vec4f( 0.119, 0.894, 0.042, 1.10), // Benelux / Ruhr
-      vec4f( 0.166, 0.789, 0.036, 0.95), // Po Valley
-      vec4f(-0.065, 0.705, 0.032, 0.85), // Madrid
-      vec4f( 0.506, 0.716, 0.034, 0.95), // Istanbul
-      vec4f( 0.656, 0.973, 0.042, 1.00), // Moscow
-      vec4f( 0.545, 0.527, 0.045, 1.15), // Cairo / Nile
-      vec4f( 0.965, 0.440, 0.038, 0.95), // Persian Gulf
-      vec4f( 0.059, 0.113, 0.034, 0.85), // Lagos
-      vec4f( 0.489,-0.457, 0.032, 0.85), // Johannesburg
-      vec4f( 0.897, 0.623, 0.036, 0.90), // Tehran
-      vec4f( 1.347, 0.499, 0.058, 1.15), // Delhi / Indo-Gangetic
-      vec4f( 1.272, 0.333, 0.044, 1.00), // Mumbai
-      vec4f( 2.032, 0.696, 0.055, 1.15), // Beijing / North China
-      vec4f( 2.121, 0.545, 0.055, 1.15), // Shanghai / Yangtze
-      vec4f( 1.977, 0.403, 0.045, 1.05), // Pearl River Delta
-      vec4f( 2.438, 0.623, 0.048, 1.20), // Tokyo
-      vec4f( 2.217, 0.656, 0.036, 1.05), // Seoul
-      vec4f( 1.864,-0.108, 0.042, 0.95), // Jakarta / Java
-      vec4f( 1.754, 0.240, 0.038, 0.90), // Bangkok
-      vec4f(-1.292, 0.710, 0.055, 1.20), // NYC / BosWash
-      vec4f(-1.529, 0.731, 0.048, 1.00), // Chicago / Great Lakes
-      vec4f(-2.063, 0.594, 0.042, 1.00), // Los Angeles
-      vec4f(-1.730, 0.339, 0.038, 0.95), // Mexico City
-      vec4f(-0.813,-0.410, 0.046, 1.05), // Sao Paulo / Rio
-      vec4f(-1.019,-0.604, 0.036, 0.90), // Buenos Aires
-      vec4f( 2.601,-0.611, 0.040, 0.85)  // Sydney / Melbourne
-    );
+    let latD = degrees(lat);
+    let lonD = degrees(lon);
+    let cosLat = max(cos(lat), 0.2);
     var hubSum = 0.0;
     var coreSum = 0.0;
-    for (var i = 0; i < 28; i++) {
-      let h = hubs[i];
-      let dx = dlon(lon, h.x) * max(cos(h.y), 0.25);
-      let dy = lat - h.y;
+    for (var i = 0; i < 118; i++) {
+      let h = CITY_HUBS[i];
+      var dx = lonD - h.y;
+      dx = dx - 360.0 * round(dx / 360.0);
+      dx *= cosLat;
+      let dy = latD - h.x;
       let d2 = (dx * dx + dy * dy) / (h.z * h.z);
-      if (d2 < 6.0) {
-        hubSum += exp(-d2) * h.w;
-        coreSum += exp(-d2 * 42.0) * h.w;
+      if (d2 < 9.0) {
+        hubSum += exp(-d2 * 1.4) * h.w;
+        coreSum += exp(-d2 * 9.0) * h.w;
       }
     }
-    let urbanWeb = smoothstep(0.54, 0.84, fbmL(p * 180.0 + 13.0, 3, fp * 180.0));
-    let urbanRoad = smoothstep(0.72, 0.93, ridged(p * 320.0 + 7.0, 2, fp * 320.0));
-    let urbanCluster = smoothstep(0.42, 0.82, fbmL(p * 260.0 + 3.1, 3, fp * 260.0));
-    let metro = clamp01(hubSum) * (0.75 * urbanWeb + 0.90 * urbanRoad)
-      + clamp01(coreSum) * (0.25 + 0.95 * urbanCluster);
-    let region = smoothstep(0.46, 0.76, fbmL(popP * 24.0 + 5.0, 3, fp * 24.0))
-      * (1.0 - desert * 0.88) * smoothstep(0.24, 0.58, moisture + 0.24);
-    let towns = smoothstep(0.72, 0.92, fbmL(popP * 240.0 + 41.0, 3, fp * 240.0)) * region;
-    let sparks = smoothstep(0.70, 0.92, fbmL(p * 460.0 + 17.0, 2, fp * 460.0)) * (clamp01(hubSum * 1.8) + region * 0.45);
-    cityLights = (metro * 1.25 + towns * 0.55 + sparks * 1.35) * land * popLat;
+    var settled = 0.0;
+    for (var i = 0; i < 28; i++) {
+      settled = max(settled, smoothstep(1.25, 0.55, geoRegion(popP, LIT_REGIONS[i])) * LIT_DENSITY[i]);
+    }
+    // A thresholded pattern smaller than a pixel must read as its average
+    // coverage, not as the threshold of its mean (which is zero): that is what
+    // turns Europe into a continuous glow when seen from afar.
+    let urbanWeb = mix(smoothstep(0.54, 0.84, fbmL(p * 180.0 + 13.0, 3, fp * 180.0)), 0.30, smoothstep(0.12, 0.5, fp * 180.0));
+    let urbanRoad = mix(smoothstep(0.72, 0.93, ridged(p * 320.0 + 7.0, 2, fp * 320.0)), 0.16, smoothstep(0.12, 0.5, fp * 320.0));
+    let urbanCluster = mix(smoothstep(0.40, 0.80, fbmL(p * 260.0 + 3.1, 3, fp * 260.0)), 0.42, smoothstep(0.12, 0.5, fp * 260.0));
+    let metro = clamp01(hubSum) * (0.55 + 0.45 * urbanWeb + 0.60 * urbanRoad)
+      + clamp01(coreSum) * (0.45 + 0.85 * urbanCluster);
+    // empty lands stay dark: deserts, rainforest, the boreal and polar north
+    let empty = max(max(desert * 0.92, rainforest * 0.85), smoothstep(0.95, 1.12, alat) * 0.85);
+    let towns = mix(smoothstep(0.66, 0.90, fbmL(popP * 240.0 + 41.0, 3, fp * 240.0)), 0.16, smoothstep(0.12, 0.5, fp * 240.0))
+      * (settled * 1.6 + 0.025 * smoothstep(0.30, 0.62, moisture));
+    let sparks = mix(smoothstep(0.70, 0.92, fbmL(p * 460.0 + 17.0, 2, fp * 460.0)), 0.12, smoothstep(0.12, 0.5, fp * 460.0)) * (clamp01(hubSum * 1.5) + settled);
+    cityLights = (metro * 1.15 + towns * 0.75 + sparks * 1.10) * land * popLat * (1.0 - empty);
+    let led = smoothstep(0.45, 0.75, fbmL(popP * 30.0 + 61.0, 2, fp * 30.0));
+    lightTint = mix(vec3f(1.0, 0.60, 0.24), vec3f(0.96, 0.86, 0.70), led * 0.6);
   }
   // Polar aurora: a frayed oval curtain a few degrees equatorward of the
   // geomagnetic pole. The green 557.7 nm edge sits below the red 630 nm fringe,
@@ -313,7 +478,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let aurView = clamp(dot(normalize(p), vObj) * 0.92 + 0.08, 0.0, 1.0);
     aurEmit = aurCol * aurEdge * aurRays * aurCurtain * 0.58 * aurView;
   }
-  s.emis = vec3f(1.0, 0.74, 0.36) * cityLights + aurEmit;
+  s.emis = lightTint * cityLights + aurEmit;
   if ((i32(U.origin.w + 0.5) & 2) != 0) { s.cloud = 0.0; }
   return s;
 }
