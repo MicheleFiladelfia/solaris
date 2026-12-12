@@ -2889,8 +2889,8 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
     // in forward scatter.
     let season = 1.0 - smoothstep(0.10, 0.26, abs(sd.z));
     if (season > 0.0) {
-      let magTurns = fract(U.misc.x * 2.2514);
-      let rot = ang - magTurns * TAU;
+      // the body frame already co-rotates with the magnetic field (System III)
+      let rot = ang;
       // Keplerian shear relative to synchronous orbit (1.86 Rs): age-scaled
       let shear = (pow(1.86 / r, 1.5) - 1.0) * 0.6;
       let a = rot - shear;
@@ -2965,7 +2965,7 @@ struct Body {
   k: vec4f,
   s: vec4f,
 };
-struct RP { v: vec4f }; // body slot, first particle, count, period at 1 R
+struct RP { v: vec4f, w: vec4f }; // body slot, wrapped time, count, period at 1 R; spin rad/day, spin sign, time wrapped at 64 d
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> B: array<Body>;
 @group(0) @binding(2) var<storage, read> P: array<vec4f>;
@@ -2996,7 +2996,6 @@ struct O {
   let q = P[src * 2u];
   let q1 = P[src * 2u + 1u];
   let r = q.x;
-  let nn = TAU / (max(RPU.v.w, 0.01) * pow(r, 1.5));
   // The compute cull pass has already written the updated Keplerian world
   // position for every boulder; the vertex stage only projects it.
   let wp = UPD[src].xyz;
@@ -3086,7 +3085,7 @@ struct O {
 // ---------------------------------------------------------------------------
 const W_RINGNEAR = W_LIB + /*wgsl*/`
 struct Body { c: vec4f, e: vec4f, m0: vec4f, m1: vec4f, m2: vec4f, g: vec4f, k: vec4f, s: vec4f };
-struct RP { v: vec4f }; // body slot, wrapped time in days, count, period at 1 R
+struct RP { v: vec4f, w: vec4f }; // body slot, wrapped time in days, count, period at 1 R; spin rad/day, spin sign, time wrapped at 64 d
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> B: array<Body>;
 @group(0) @binding(3) var<uniform> RPU: RP;
@@ -3143,7 +3142,7 @@ struct O {
   let half = i32(GRID / 2u);
   let lane = i32(floor(length(centre) / cell)) + i32(k / GRID) - half;
   let laneR = (f32(lane) + 0.5) * cell;
-  let turn = TAU / (max(RPU.v.w, 0.01) * pow(laneR, 1.5)) * RPU.v.y;
+  let turn = (RPU.w.y * TAU / (max(RPU.v.w, 0.01) * pow(laneR, 1.5)) - RPU.w.x) * RPU.v.y;
   let slot = i32(floor((atan2(centre.y, centre.x) - turn) * laneR / cell)) + i32(k % GRID) - half;
   let h = pcg3(vec3u(bitcast<u32>(lane), bitcast<u32>(slot), level));
   let h2 = pcg3(vec3u(bitcast<u32>(slot), level + 7u, bitcast<u32>(lane)));
@@ -3272,7 +3271,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 // ---------------------------------------------------------------------------
 const W_RINGPART_CULL = W_LIB + /*wgsl*/`
 struct Body { c: vec4f, e: vec4f, m0: vec4f, m1: vec4f, m2: vec4f, g: vec4f, k: vec4f, s: vec4f };
-struct RP { v: vec4f };
+struct RP { v: vec4f, w: vec4f };
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> B: array<Body>;
 @group(0) @binding(2) var<storage, read> P: array<vec4f>;
@@ -3290,8 +3289,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let b = B[u32(RPU.v.x)];
   let q = P[ii * 2u];
   let r = q.x;
-  let nn = TAU / (max(RPU.v.w, 0.01) * pow(r, 1.5));
-  let M = q.y + nn * U.misc.x;
+  // body-frame angular rate: Keplerian motion in the planet's sense of
+  // rotation, minus the frame's own spin
+  let nn = RPU.w.y * TAU / (max(RPU.v.w, 0.01) * pow(r, 1.5)) - RPU.w.x;
+  let M = q.y + nn * RPU.w.z;
   let local = vec3f(r * cos(M), r * sin(M), q.z) * b.e.x;
   let wp = b.c.xyz + b2w(b, local);
   UPD[ii] = vec4f(wp, 0.0);

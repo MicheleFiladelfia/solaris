@@ -10,7 +10,7 @@ const ringIndices = new Int32Array(MAX_BODIES);
 const casterIndices = new Int32Array(MAX_BODIES);
 const bodySlot = new Int32Array(MAX_BODIES);
 const bodyDistances = new Float64Array(MAX_BODIES);
-const ringParticleParams = new Float32Array(4);
+const ringParticleParams = new Float32Array(8);
 const RING_NEAR_INSTANCES = 5 * 56 * 56; // five grids, see W_RINGNEAR
 
 const drawCounts = { opaque: 0, glow: 0, ring: 0, thickRing: 0, caster: 0, marker: 0 };
@@ -142,6 +142,12 @@ function uploadRingParticleUniforms() {
     group.near = body.id === 'saturn' && ringAltitude(body, camera.x, camera.y, camera.z) < body.R * 0.125;
     ringParticleParams[2] = group.count;
     ringParticleParams[3] = group.period;
+    ringParticleParams[4] = group.spinRate;
+    ringParticleParams[5] = Math.sign(group.spinRate) || 1;
+    // A slower wrap for the far-field boulders: their body-frame phase stays
+    // well inside f32 precision for 64 days, and the pattern reshuffles only
+    // when it wraps.
+    ringParticleParams[6] = ((clock.simDays % 64) + 64) % 64;
     gpuQueue.writeBuffer(group.paramsBuffer, 0, ringParticleParams);
   }
 }

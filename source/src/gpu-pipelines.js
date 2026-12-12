@@ -103,7 +103,7 @@ function initRingParticleGroups() {
     });
     gpuQueue.writeBuffer(particleBuffer, 0, particleData);
 
-    const paramsBuffer = device.createBuffer({ size: 16, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+    const paramsBuffer = device.createBuffer({ size: 32, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
     const visibleBuffer = device.createBuffer({ size: count * 4, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
     const updateBuffer = device.createBuffer({ size: count * 16, usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST });
     const indirectBuffer = device.createBuffer({
@@ -148,6 +148,11 @@ function initRingParticleGroups() {
       updateBuffer,
       count,
       period: body.ring[3] || 0.16,
+      // The particles live in the body frame, which spins with the planet:
+      // their angle there advances at (orbital rate - spin rate). The rings
+      // orbit in the planet's own sense of rotation (retrograde about Uranus's
+      // IAU north pole).
+      spinRate: body.wdot != null ? body.wdot * DEG : TAU / body.spin,
     });
   }
 }

@@ -582,3 +582,9 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - `NEAR` non è più costante: `updateNearPlane()` (`scene-uniforms.js`) lo porta a una potenza di due sotto il 30% della distanza dalla superficie più vicina (max `NEAR_MAX` = 0.01). Tutti i pass leggono `U.upv.w`: non cablare 0.01 negli shader. Il margine di collisione in `pushCameraOutOfBodies` è `min(0.02, R·0.1)`.
 - Orbite iperboliche: per `el[1] >= 1` gli slot sono `[q, e, i, giorno del perielio da J2000, ϖ, Ω]` (`hyperbolicPosition` in `kepler.js`); i percorsi sono aperti fino a 60 AU e non vanno chiusi (`closeSampledLoop`).
 - Crateri con nome: `namedBasin(p, lat, lonE, raggio°, profondità, picco)` in `shader-bodies.js` (Ceres, Stickney, Herschel, Rheasilvia/Veneneia). I corpi che condividono un `kind` (27, 28, 31) si distinguono per `seed` (`abs(seed - x) < 0.05`): se cambi un seed in `data.js`, aggiorna lo shader.
+
+## Note 2026-12-12 (terza parte)
+
+- Particelle degli anelli: vivono nel frame del corpo, che ruota con il pianeta. L'angolo avanza a `segno(wdot)·n(r) − wdot` (`RPU.w.x` = spin rad/giorno, `RPU.w.y` = segno, `RPU.w.z` = tempo avvolto a 64 giorni). Anche `ang` in `W_RING`/`ringDensity` è nel frame del corpo: un fenomeno che co-ruota con il campo magnetico (spoke) usa `ang` così com'è; uno kepleriano (archi di Adams, 283,81 °/giorno relativi) sottrae `fract(U.misc.x · rate)`.
+- `ringDensity` è in `W_RINGS` (sempre incluso con `W_BIND`), quindi può leggere `U`.
+- Colori stagionali dei giganti: `sunObj.z` in `surf()` è il seno della latitudine subsolare (Saturno blu nell'emisfero d'inverno, cappuccio di Urano sul polo estivo).

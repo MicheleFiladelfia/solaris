@@ -328,6 +328,11 @@ fn saturnRingTau(r: f32, seed: f32, s: f32, detail: i32, ang: f32) -> f32 {
   return clamp(tau, 0.0, 4.5);
 }
 
+// Soft-edged arc of a ring: u in turns, centre and full width in degrees.
+fn arcBox(u: f32, centreDeg: f32, widthDeg: f32) -> f32 {
+  let d = abs((fract(u - centreDeg / 360.0 + 0.5) - 0.5) * 360.0);
+  return 1.0 - smoothstep(widthDeg * 0.5 - 0.4, widthDeg * 0.5 + 0.4, d);
+}
 fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
   if (q < 0.5) {
     return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 1, ang);
@@ -347,13 +352,30 @@ fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
     return rings * (0.72 + 0.28 * n) * 0.55;
   }
   if (q < 2.5) {
+    // Neptune (Voyager 2, 1989), radii in units of 24,764 km: the broad faint
+    // Galle ring (41,900 km), narrow Le Verrier (53,200 km), the Lassell
+    // plateau out to Arago (57,200 km) and the narrow Adams ring (62,930 km).
+    // Narrow rings keep their integrated depth once unresolved, so from afar
+    // they fade the way the real, tau ~ 1e-2 system does.
     let aa760 = clamp(1.0 - fp * 1000.0, 0.0, 1.0);
     let n = mix(0.5, fbm(vec3f(r * 760.0 + seed * 3.0, seed, 2.0), 3), aa760);
-    let sheet = smoothstep(1.70, 1.78, r) * (1.0 - smoothstep(2.45, 2.60, r)) * 0.16;
-    let arcs = 0.42 * gauss(r, 2.180, max(0.022, fp * 0.7)) * (0.55 + 0.45 * sin(ang * 5.0 + seed));
-    // Neptune's rings are far fainter than Saturn's: a thin dust sheet plus the
-    // Adams arcs, with a normal optical depth of order 1e-2.
-    return (sheet + arcs) * (0.65 + 0.35 * n) * 0.22;
+    let fw = fp * 0.7;
+    let galle = 0.10 * smoothstep(1.62, 1.67, r) * (1.0 - smoothstep(1.71, 1.76, r));
+    let lassell = 0.07 * smoothstep(2.15, 2.17, r) * (1.0 - smoothstep(2.29, 2.32, r));
+    let wl = max(0.0046, fw);
+    let wg = max(0.0030, fw);
+    let wa = max(0.0016, fw);
+    let leverrier = 0.55 * gauss(r, 2.148, wl) * 0.0046 / wl;
+    let arago = 0.12 * gauss(r, 2.310, wg) * 0.0030 / wg;
+    // The Adams ring's material is gathered into arcs held by a resonance
+    // with Galatea; they co-rotate at 820.1185 deg/day, i.e. 283.81 deg/day
+    // in the planet's frame. Fraternite (10 deg) and the two Egalite arcs
+    // persist; Liberte and Courage have faded since 2003 (Keck, de Pater).
+    let u = fract(ang / TAU - fract(U.misc.x * 0.78834903));
+    let arcs = arcBox(u, 252.0, 10.0) + 0.9 * arcBox(u, 261.0, 2.5) + 0.9 * arcBox(u, 264.8, 2.5)
+      + 0.30 * arcBox(u, 276.0, 4.0) + 0.25 * arcBox(u, 284.0, 1.2);
+    let adams = gauss(r, 2.541, wa) * 0.0016 / wa * (0.05 + 1.10 * arcs);
+    return (galle + lassell + leverrier + arago + adams) * (0.65 + 0.35 * n) * 0.40;
   }
   let aa520 = clamp(1.0 - fp * 700.0, 0.0, 1.0);
   let n = mix(0.5, fbm(vec3f(r * 520.0 + seed * 5.0, seed * 2.0, 7.0), 3), aa520);

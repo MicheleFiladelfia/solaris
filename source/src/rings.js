@@ -50,10 +50,13 @@ function sampleRingRadius(random, style) {
   if (style === 0) return pickWeightedRingRadius(random, SATURN_RING_REGIONS);
   if (style === 1) return pickWeightedRingRadius(random, URANUS_RING_REGIONS);
   if (style === 2) {
-    // Neptune: a broad dusty sheet plus the narrow Adams ring.
-    return random() < 0.24
-      ? 2.18 + (random() - 0.5) * 0.06
-      : 1.72 + 0.86 * Math.pow(random(), 0.6);
+    // Neptune: the narrow Le Verrier and Adams rings plus the dusty Galle
+    // ring and Lassell plateau.
+    const pick = random();
+    if (pick < 0.12) return 2.148 + (random() - 0.5) * 0.008;
+    if (pick < 0.24) return 2.541 + (random() - 0.5) * 0.003;
+    if (pick < 0.55) return 1.67 + 0.07 * random();
+    return 2.15 + 0.17 * random();
   }
   // Jupiter's faint gossamer rings.
   return 1.41 + 0.83 * random();
