@@ -686,6 +686,14 @@ const SEB_TABLE = array<vec4f, 3>(
   vec4f(-3958.5, -3836.5, -3451.5, 1.0), vec4f(-2678.5, -2556.5, -2459.5, 0.6),
   vec4f(3407.5, 3772.5, 3964.5, 1.0)
 );
+// Shoemaker-Levy 9 impacts on Jupiter: day from J2000, east longitude
+// (System III, rad), relative scar size (A, C, D, E, G, H, K, L, Q1, R, S, W).
+const SL9_TABLE = array<vec3f, 12>(
+  vec3f(-1994.659, 3.0543, 0.6), vec3f(-1994.200, 2.3562, 0.7), vec3f(-1994.004, -0.5760, 0.5),
+  vec3f(-1993.867, -2.6704, 0.8), vec3f(-1993.185, -0.4363, 1.0), vec3f(-1992.687, -1.7104, 0.8),
+  vec3f(-1992.069, 1.3963, 0.9), vec3f(-1991.572, 0.2618, 1.0), vec3f(-1990.658, -0.8203, 0.7),
+  vec3f(-1990.269, -0.6807, 0.6), vec3f(-1989.865, -0.5585, 0.7), vec3f(-1989.162, 1.3439, 0.6)
+);
 fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
@@ -920,6 +928,28 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let fringe = smoothstep(0.34, 0.70, 0.5 - abs(beltN - 0.5) + (turb - 0.5) * 0.55);
     c = mix(c, c * 0.90 + vec3f(0.050, 0.033, 0.019), fringe * 0.34);
     c = mix(c, c * 1.06 + vec3f(0.020, 0.016, 0.010), smoothstep(0.52, 0.80, turb2) * 0.20);
+    // Shoemaker-Levy 9 (July 1994): black impact scars at 44 S, each a dark
+    // core with a crescent of ejecta to the south-east, smeared by the zonal
+    // winds into a dark band that lasted well into 1995.
+    if (t > -1995.0 && t < -1300.0) {
+      var scar = 0.0;
+      for (var k = 0; k < 12; k++) {
+        let e = SL9_TABLE[k];
+        let age = t - e.x;
+        if (age < 0.0) { continue; }
+        let r0 = 0.045 * e.z;
+        let dl = dlon(lon, e.y - age * 0.0009);
+        let dy = (lat + 0.77) / r0;
+        let dx = dl * cos(lat) / (r0 * (1.0 + age * 0.06));
+        let rr = length(vec2f(dx, dy));
+        let core = exp(-rr * rr * 2.0);
+        let crescent = exp(-pow((rr - 1.9) / 0.45, 2.0)) * smoothstep(0.2, -0.8, dy) * smoothstep(-0.4, 0.6, dx);
+        scar = max(scar, (core + crescent * 0.6 * exp(-age / 12.0)) * exp(-age / 160.0) * smoothstep(0.0, 0.05, age));
+      }
+      let sl9Band = exp(-pow((lat + 0.77) / 0.040, 2.0)) * smoothstep(-1975.0, -1900.0, t) * (1.0 - smoothstep(-1700.0, -1350.0, t))
+        * (0.55 + 0.45 * smoothstep(0.3, 0.7, turb));
+      c = mix(c, vec3f(0.085, 0.060, 0.050), clamp01(scar * 1.2) * jb + sl9Band * 0.60 * jb);
+    }
     // revival outbreak: dark turbulent columns with bright convective plumes
     if (revFront > 0.0) {
       let rv = clamp01(sebRaw * 1.4) * revFront * jaa;

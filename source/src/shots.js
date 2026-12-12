@@ -58,6 +58,7 @@ const SHOT_POSES = {
   // night hemisphere where the HST aurora shows.
   neptuneclose: ['neptune', 0.8, 0.18, 0.62],
   neptunegds: ['neptune', 0.05, 0.10, 0.52, -3781.5], // Voyager 2 flyby
+  jupitersl9: ['jupiter', 0.9, 0.2, 0.55, -1985.5], // Shoemaker-Levy 9 scars, 1994-07-25
   neptunenight: ['neptune', 3.94, 0.18, 0.8],
   moonclose: ['moon', 0.9, 0.14, 0.28], jupiterclose: ['jupiter', 0.85, 0.20, 0.26], jupiterwide: ['jupiter', 0.85, 0.20, 0.72], marsclose: ['mars', 0.8, 0.18, 0.26],
   // Jupiter's polar caps: the circumpolar cyclones only read from high elevation.
@@ -195,6 +196,7 @@ function featureAimFor(name) {
   if (name === 'charon') return [0.0, 1.05, 0.55];           // Mordor Macula north cap
   if (name === 'neptunegds') return [-1.85 + 0.0004 * t, -0.32, 0.45];
   if (name === 'jupitergrs') return [...TOUR_FEATURES.grs(t), 0.5];
+  if (name === 'jupitersl9') return [-0.55, -0.70, 0.5];         // D, G, Q1, R, S scars
   if (name === 'phobosstickney') return [-49 * DEG, -1 * DEG, 0.5];
   if (name === 'mimasherschel') return [-111.8 * DEG, 1.7 * DEG, 0.5];
   if (name === 'vestarheasilvia') return [301 * DEG, -60 * DEG, 0.5];
