@@ -2700,14 +2700,29 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
     hue *= mix(vec3f(1.04, 0.93, 0.76), vec3f(1.0, 0.95, 0.86), smoothstep(1.95, 2.05, r));
     // The tenuous C ring and Cassini division stay visible as brown-grey veils.
     lane *= mix(1.8, 1.0, smoothstep(0.08, 0.45, tau));
-    // Transient radial spokes, strongest near a ring-plane crossing. The
-    // three-octave warp is skipped entirely when the Sun is well above the
-    // ring plane, where its geometric weight is zero anyway.
-    if (abs(sd.z) < 0.24) {
-      let orbitAng = ang - (TAU / (0.166 * pow(r, 1.5))) * U.misc.x * 0.18;
-      let spokeN = fbm(vec3f(cos(orbitAng) * r * 26.0, sin(orbitAng) * r * 26.0, r * 26.0), 3);
-      let spokes = smoothstep(0.62, 0.88, spokeN) * smoothstep(1.56, 1.64, r) * (1.0 - smoothstep(1.84, 1.90, r));
-      lane += 0.22 * spokes * max(1.0 - abs(sd.z) * 4.5, 0.0) * lod(fp, 40.0);
+    // Spokes (Voyager, Cassini): clouds of charged micron dust levitated
+    // over the B ring. They appear only within ~15 deg of equinox, when the
+    // ring is weakly lit; they form on the dawn ansa as the ring leaves the
+    // planet's shadow, co-rotate with the magnetic field (10.66 h) and shear
+    // into wedges as the dust settles back onto Keplerian orbits; they last
+    // a few hours. The fine dust darkens the ring in backscatter and glows
+    // in forward scatter.
+    let season = 1.0 - smoothstep(0.10, 0.26, abs(sd.z));
+    if (season > 0.0) {
+      let magTurns = fract(U.misc.x * 2.2514);
+      let rot = ang - magTurns * TAU;
+      // Keplerian shear relative to synchronous orbit (1.86 Rs): age-scaled
+      let shear = (pow(1.86 / r, 1.5) - 1.0) * 0.6;
+      let a = rot - shear;
+      let life = U.misc.x * 5.0;
+      let streak = fbm(vec3f(cos(a) * 46.0, sin(a) * 46.0, r * 3.2 + life * 0.08), 3);
+      let band = smoothstep(1.70, 1.76, r) * (1.0 - smoothstep(1.93, 1.98, r));
+      let sunAz = atan2(sd.y, sd.x);
+      // dawn ansa: 90 deg ahead of the anti-sun point in the sense of rotation
+      let dawn = 0.30 + 0.70 * smoothstep(-0.2, 0.9, cos(ang - (sunAz + PI + 0.5 * PI)));
+      let spk = smoothstep(0.50, 0.68, streak) * band * season * dawn * lod(fp, 46.0);
+      let fwd = smoothstep(-0.15, 0.55, cosT);
+      lane *= mix(1.0 - 0.42 * spk, 1.0 + 1.6 * spk, fwd);
     }
   }
   let slabOpacity = 1.0 - exp(-tau / muV);

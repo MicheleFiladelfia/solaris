@@ -221,7 +221,7 @@ function uploadPlanetPoints() {
     for (let a = 0; a < 3; a++) pointAU[a] = home.au[a] + (body.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
     // Brighter than Venus a point is a nearby moon about to resolve: cap it
     // there so it reads as a brilliant dot, not a flare larger than its disc.
-    const m = max(apparentMagnitude(body, pointAU, pointObserver), -4.5);
+    const m = max(apparentMagnitude(body, pointAU, pointObserver), -3.0);
     const flux = 0.03 * 10 ** (-0.4 * (m - 6)) * weight;
     if (!(flux > 1e-4)) continue;
     const o = n * 8;
