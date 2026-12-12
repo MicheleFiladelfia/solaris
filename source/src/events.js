@@ -16,7 +16,7 @@ const EVENTS = [
   ['venus12', '2012 Transit of Venus', '2012-06-06T01:29:00Z', 'earth', { look: 'sun', fov: 9 }],
   ['merc19', '2019 Transit of Mercury', '2019-11-11T15:20:00Z', 'earth', { look: 'sun', fov: 4 }],
   ['merc32', '2032 Transit of Mercury', '2032-11-13T08:54:00Z', 'earth', { look: 'sun', fov: 4 }],
-  ['align40', '2040 Planetary Alignment', '2040-09-08T12:00:00Z', 'sun'],
+  ['align40', '2040 Planetary Alignment', '2040-09-08T12:00:00Z', 'earth', { look: 'jupiter', fov: 35 }],
   ['halley10', '1910 Halley Perihelion', '1910-04-20T05:02:00Z', 'halley'],
   ['halley86', '1986 Halley Perihelion', '1986-02-09T11:02:00Z', 'halley'],
   ['halley61', '2061 Halley Perihelion', '2061-07-28T12:00:00Z', 'halley'],
