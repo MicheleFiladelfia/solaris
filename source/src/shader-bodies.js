@@ -1579,6 +1579,20 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let capRadS = 6.0 + 18.0 * max(season, 0.0);
     let capS = smoothstep(capRadS + 2.0, capRadS - 1.5, southD + (n2 - 0.5) * 9.0 + (n3 - 0.5) * 4.0);
     alb = mix(alb, vec3f(0.780, 0.745, 0.720) * (0.88 + 0.24 * n3), clamp01(capN + capS));
+    // Aphelion cloud belt (northern summer, Ls ~40-140): a thin water-ice haze
+    // from 10 S to 30 N, and afternoon orographic clouds over Olympus Mons and
+    // the Tharsis Montes (Viking, MGS MOC, MRO MARCI).
+    let aph = smoothstep(0.18, 0.34, sunObj.z);
+    if (aph > 0.0) {
+      let beltA = smoothstep(-0.26, -0.12, lat) * (1.0 - smoothstep(0.42, 0.58, lat));
+      let wispA = smoothstep(0.45, 0.80, fbmL(p * vec3f(5.0, 5.0, 12.0) + vec3f(U.misc.x * 0.05, 0.0, 0.0), 3, fp * 12.0));
+      let east = normalize(cross(vec3f(0.0, 0.0, 1.0), p) + vec3f(1e-5, 0.0, 0.0));
+      let afternoon = smoothstep(0.05, 0.40, -dot(east, sunObj)) * smoothstep(-0.05, 0.20, dot(p, sunObj));
+      let oro = exp(-pow(geoDist(p, 18.65, -133.8, 9.0), 2.0)) + exp(-pow(geoDist(p, 11.92, -104.08, 6.0), 2.0))
+        + exp(-pow(geoDist(p, 1.48, -112.96, 6.0), 2.0)) + exp(-pow(geoDist(p, -8.26, -121.15, 6.5), 2.0));
+      let tuft = 0.6 + 0.4 * fbmL(p * 22.0 + 5.0, 3, fp * 22.0);
+      alb = mix(alb, vec3f(0.90, 0.92, 0.95), clamp01(beltA * wispA * 0.32 + oro * afternoon * tuft * 0.75) * aph);
+    }
     s.alb = alb; return s;
   }
   if (kind == 4u) {
