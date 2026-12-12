@@ -11,7 +11,11 @@ const EVENTS = [
   ['rings25', 'Saturn Ring-Plane Crossing', '2025-03-23T16:00:00Z', 'saturn'],
   ['conj20', '2020 Great Conjunction', '2020-12-21T18:20:00Z', 'jupiter'],
   ['mars25', '2025 Mars Opposition', '2025-01-16T02:00:00Z', 'mars'],
-  ['merc32', '2032 Transit of Mercury', '2032-11-13T08:54:00Z', 'mercury'],
+  // transits: from Earth, facing the Sun through a narrow field
+  ['venus04', '2004 Transit of Venus', '2004-06-08T08:20:00Z', 'earth', { look: 'sun', fov: 9 }],
+  ['venus12', '2012 Transit of Venus', '2012-06-06T01:29:00Z', 'earth', { look: 'sun', fov: 9 }],
+  ['merc19', '2019 Transit of Mercury', '2019-11-11T15:20:00Z', 'earth', { look: 'sun', fov: 4 }],
+  ['merc32', '2032 Transit of Mercury', '2032-11-13T08:54:00Z', 'earth', { look: 'sun', fov: 4 }],
   ['align40', '2040 Planetary Alignment', '2040-09-08T12:00:00Z', 'sun'],
   ['halley10', '1910 Halley Perihelion', '1910-04-20T05:02:00Z', 'halley'],
   ['halley86', '1986 Halley Perihelion', '1986-02-09T11:02:00Z', 'halley'],
