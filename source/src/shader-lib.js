@@ -345,11 +345,17 @@ fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
   if (q < 1.5) {
     let aa900 = clamp(1.0 - fp * 1200.0, 0.0, 1.0);
     let n = mix(0.5, fbm(vec3f(r * 900.0 + seed * 5.0, seed * 2.0, 4.0), 3), aa900);
+    // The ten narrow rings at their measured radii (units of 25,559 km):
+    // 6, 5, 4, alpha, beta, eta, gamma, delta, lambda and the broad, dense
+    // epsilon ring. Each keeps its integrated optical depth once unresolved.
     let fw = max(fp * 0.7, 0.0);
-    let rings = 0.70 * gauss(r, 1.640, max(0.004, fw)) + 0.85 * gauss(r, 1.720, max(0.005, fw))
-      + 0.68 * gauss(r, 1.790, max(0.0035, fw)) + 0.95 * gauss(r, 1.860, max(0.005, fw))
-      + 0.62 * gauss(r, 1.950, max(0.010, fw)) + 0.50 * gauss(r, 2.000, max(0.007, fw));
-    return rings * (0.72 + 0.28 * n) * 0.55;
+    let wn = max(0.0004, fw);
+    let we = max(0.0023, fw);
+    let narrow = (0.25 * gauss(r, 1.637, wn) + 0.40 * gauss(r, 1.652, wn) + 0.30 * gauss(r, 1.666, wn)
+      + 0.35 * gauss(r, 1.750, wn) + 0.30 * gauss(r, 1.787, wn) + 0.15 * gauss(r, 1.846, wn)
+      + 0.50 * gauss(r, 1.863, wn) + 0.40 * gauss(r, 1.890, wn) + 0.10 * gauss(r, 1.957, wn)) * 0.0004 / wn;
+    let epsilon = gauss(r, 2.001, we) * 0.0023 / we;
+    return (narrow * 2.2 + epsilon * 1.6) * (0.72 + 0.28 * n) * 1.4;
   }
   if (q < 2.5) {
     // Neptune (Voyager 2, 1989), radii in units of 24,764 km: the broad faint
