@@ -604,6 +604,6 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 ## Note 2026-12-12 (quinta parte)
 
-- Eventi: `EVENTS` accetta un quinto campo opzionale `{ look, fov }`; `startTravel(index, instant, view)` lo applica sia nel volo animato sia nello snap con `prefers-reduced-motion` (Chrome headless e questo Mac lo hanno attivo: senza il ramo snap la vista verrebbe ignorata).
+- Eventi: `EVENTS` accetta un quinto campo opzionale `{ look, fov, limb, rise }` (`limb`/`rise`: camera bassa sulla superficie del corpo a fuoco, `eventViewPose()` in `camera.js`, usata da Earthrise); l'esposizione segue il corpo guardato finché resta nell'inquadratura (`exposureSubject()`); `startTravel(index, instant, view)` lo applica sia nel volo animato sia nello snap con `prefers-reduced-motion` (Chrome headless e questo Mac lo hanno attivo: senza il ramo snap la vista verrebbe ignorata).
 - Voyager: `flybys` in `data.js` (pianeta, istante del massimo avvicinamento, distanza dal centro in km). `flybyCruisePosition()` (`vsop87.js`, testata) interpola raggio e direzione tra i waypoint; `placeProbeAtEncounter()` (`ephemeris.js`) entro ±40 giorni disegna la sonda rispetto al pianeta, sul lato illuminato, alla distanza vera. Quattro anni dopo l'ultimo incontro riprende la traccia rettilinea.
 - Le shot headless con `?shot=1` non animano i voli: per provare un evento apri la pagina senza `shot=1`, clicca il pulsante e attendi.

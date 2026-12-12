@@ -28,6 +28,7 @@ const EVENTS = [
   ['atlas25', '3I/ATLAS Perihelion', '2025-10-29T11:30:00Z', 'atlas3i'],
   ['atlas26', '3I/ATLAS Passes Jupiter', '2026-03-16T12:00:00Z', 'atlas3i'],
   // weather and impacts the simulation draws on their real dates
+  ['earthrise68', 'Earthrise (Apollo 8)', '1968-12-24T16:40:00Z', 'moon', { look: 'earth', fov: 25, limb: 0.06, rise: -1.5 }],
   ['voyager79', 'Voyager 1 at Jupiter', '1979-03-05T12:05:00Z', 'voyager1', { look: 'jupiter', fov: 55 }],
   ['voyager80', 'Voyager 1 at Saturn', '1980-11-12T23:46:00Z', 'voyager1', { look: 'saturn', fov: 55 }],
   ['voyager86', 'Voyager 2 at Uranus', '1986-01-24T17:59:00Z', 'voyager2', { look: 'uranus', fov: 55 }],

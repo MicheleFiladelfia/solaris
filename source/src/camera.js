@@ -78,6 +78,37 @@ function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 
 }
 
 /** Start the eased fly-to animation toward body `index`. */
+/**
+ * Camera position for an event view with `limb` (altitude in radii of the
+ * focus body): low over its sunlit surface, with the looked-at body `rise`
+ * degrees above the horizon, as in Apollo 8's Earthrise. Null otherwise.
+ */
+const viewPoseOut = new Float64Array(3);
+function eventViewPose(index, view) {
+  if (!view || !view.limb) return null;
+  const body = BODY[index];
+  const target = BODY[BODY.findIndex((b) => b.id === view.look)];
+  let ex = target.pos[0] - body.pos[0], ey = target.pos[1] - body.pos[1], ez = target.pos[2] - body.pos[2];
+  const el = max(hypot(ex, ey, ez), 1e-9); ex /= el; ey /= el; ez /= el;
+  // perpendicular mostly toward ecliptic north, so the horizon is nearly
+  // level on screen (the camera's up is ecliptic north), tilted 25 deg toward
+  // the Sun so the ground is not lit at a bare grazing angle
+  let qx = -body.pos[0], qy = -body.pos[1], qz = -body.pos[2];
+  const ql = max(hypot(qx, qy, qz), 1e-9);
+  let sx = qx / ql * 0.42, sy = qy / ql * 0.42, sz = 0.91;
+  const sd = sx * ex + sy * ey + sz * ez;
+  sx -= sd * ex; sy -= sd * ey; sz -= sd * ez;
+  const sl = max(hypot(sx, sy, sz), 1e-9); sx /= sl; sy /= sl; sz /= sl;
+  const r = 1 + view.limb;
+  const dip = Math.acos(1 / r);
+  const a = PI / 2 + dip - (view.rise ?? 4) * DEG;
+  const radius = body.R * r;
+  viewPoseOut[0] = body.pos[0] + (cos(a) * ex + sin(a) * sx) * radius;
+  viewPoseOut[1] = body.pos[1] + (cos(a) * ey + sin(a) * sy) * radius;
+  viewPoseOut[2] = body.pos[2] + (cos(a) * ez + sin(a) * sz) * radius;
+  return viewPoseOut;
+}
+
 function startTravel(index, instant, view) {
   focus = index;
   eventLook = view ? BODY.findIndex((body) => body.id === view.look) : -1;
@@ -97,6 +128,8 @@ function startTravel(index, instant, view) {
     const lookIndex = view ? BODY.findIndex((body) => body.id === view.look) : -1;
     if (lookIndex >= 0) {
       const target = BODY[lookIndex];
+      const pose = eventViewPose(index, view);
+      if (pose) { camera.x = pose[0]; camera.y = pose[1]; camera.z = pose[2]; }
       lookAt(camera.x, camera.y, camera.z, target.pos[0], target.pos[1], target.pos[2]);
       setFov(view.fov);
       exposure = exposureTarget = computeExposureTarget();
@@ -118,6 +151,7 @@ function startTravel(index, instant, view) {
     fx0: cp * cy, fy0: cp * sy, fz0: sp,
     // an event can arrive looking at another body through a narrow field
     lookIndex: view ? BODY.findIndex((body) => body.id === view.look) : -1,
+    view: view || null,
     fov0: fovDegrees, fov1: view ? view.fov : fovDegrees,
   };
 }
@@ -219,7 +253,7 @@ function updateTravelCamera(dt) {
   travel.t += dt;
   const progress = min(1, travel.t / travel.dur);
   const eased = progress * progress * progress * (progress * (progress * 6 - 15) + 10); // smootherstep
-  const destination = bodyPose(focus, 0.82, 0.30);
+  const destination = eventViewPose(focus, travel.view) || bodyPose(focus, 0.82, 0.30);
 
   camera.x = travel.sx + (destination[0] - travel.sx) * eased;
   camera.y = travel.sy + (destination[1] - travel.sy) * eased;
