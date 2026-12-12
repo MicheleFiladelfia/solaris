@@ -19,8 +19,9 @@ function setMenuOpen(open) {
   $('hud').inert = open;
   $('tip').inert = open;
   $('touch').inert = open;
-  $('map').inert = open || !minimapVisible;
+  $('map').inert = open || !minimapVisible || photoMode;
   $('card').inert = open || !infoVisible;
+  if ($('photobar')) $('photobar').inert = open || !photoMode;
   $('tu').setAttribute('aria-expanded', String(open));
 
   if (open) {
@@ -64,7 +65,7 @@ function beginExperience() {
 }
 
 function bindMenu() {
-  for (const id of ['u', 'lab', 'pick', 'evp', 'card']) $(id).inert = true;
+  for (const id of ['u', 'lab', 'pick', 'evp', 'card', 'photobar']) if ($(id)) $(id).inert = true;
   $('d').onclick = beginExperience;
   $('dtour').onclick = beginTour;
   $('u').addEventListener('click', (event) => {
@@ -88,7 +89,9 @@ function bindMenu() {
 
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
-    if (!headlessMode && hadPointerLock && !locked && !menuOpen && !activePopover) setMenuOpen(true);
+    if (!headlessMode && hadPointerLock && !locked && !menuOpen && !activePopover && !tour && !photoMode) {
+      showToast(T('toastCursorFree'), 2800);
+    }
     hadPointerLock = locked;
   });
 

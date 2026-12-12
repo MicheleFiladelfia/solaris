@@ -121,7 +121,7 @@ function fillJupiterTrojans(pushInstance, count, random) {
     const perihelion = perihelionAtJ2000 + (random() - 0.5) * 0.16;
 
     pushInstance(
-      5.203 + (random() - 0.5) * 0.16,
+      5.202887 + (random() - 0.5) * 0.004,
       Math.min(0.22, rayleighSample(random, 0.042) + 0.008),
       Math.min(30 * DEG, rayleighSample(random, 9 * DEG)),
       node,
@@ -160,4 +160,43 @@ function buildBelt(count, aMin, aMax, maxInclination, seed, trojanCount = 0, mod
   if (trojanCount) fillJupiterTrojans(pushInstance, trojanCount, random);
 
   return data;
+}
+
+/**
+ * Local volume density [0, 1] of the three asteroid swarms at heliocentric
+ * (rAU, sinLat, lon) given Jupiter's current ecliptic longitude.
+ * Returns { kind, density }: 0=none, 1=main belt, 2=Trojans L4/L5, 3=Kuiper.
+ */
+function beltSwarmDensity(rAU, sinLat, lon, jupiterLon) {
+  let bestKind = 0;
+  let bestDensity = 0;
+
+  if (rAU >= 1.95 && rAU <= 3.45) {
+    const rad = smoothstep(1.95, 2.15, rAU) * (1 - smoothstep(3.25, 3.45, rAU));
+    const vert = exp(-pow(sinLat / 0.14, 2));
+    const d1 = rad * mainBeltDensity(rAU) * vert;
+    if (d1 > bestDensity) { bestKind = 1; bestDensity = d1; }
+  }
+
+  if (rAU >= 4.55 && rAU <= 5.85) {
+    const dL4 = ((((lon - (jupiterLon + PI / 3)) % TAU) + TAU + PI) % TAU) - PI;
+    const dL5 = ((((lon - (jupiterLon - PI / 3)) % TAU) + TAU + PI) % TAU) - PI;
+    const az = max(exp(-pow(dL4 / (18 * DEG), 2)), 0.85 * exp(-pow(dL5 / (18 * DEG), 2)));
+    const rad = exp(-pow((rAU - 5.203) / 0.35, 2));
+    const vert = exp(-pow(sinLat / 0.25, 2));
+    const d2 = az * rad * vert * 0.72;
+    if (d2 > bestDensity) { bestKind = 2; bestDensity = d2; }
+  }
+
+  if (rAU >= 29.5 && rAU <= 68.0) {
+    const cold = exp(-pow((rAU - 45.0) / 4.2, 2));
+    const plutino = 0.55 * exp(-pow((rAU - 39.4) / 2.2, 2));
+    const scattered = 0.30 * smoothstep(29.5, 35.0, rAU) * (1 - smoothstep(56.0, 68.0, rAU));
+    const rad = min(1, cold + plutino + scattered);
+    const vert = min(1, exp(-pow(sinLat / 0.18, 2)) + 0.35 * exp(-pow(sinLat / 0.35, 2)));
+    const d3 = rad * vert * 0.65;
+    if (d3 > bestDensity) { bestKind = 3; bestDensity = d3; }
+  }
+
+  return bestDensity <= 0.005 ? { kind: 0, density: 0 } : { kind: bestKind, density: bestDensity };
 }

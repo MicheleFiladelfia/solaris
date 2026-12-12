@@ -107,7 +107,7 @@ fn taaRay(uv: vec2f) -> vec3f {
     let velocity = textureSampleLevel(tVelocity, sSrc, in.uv, 0.0);
     if (velocity.b > 0.5) {
       // Moving body: use its own screen-space motion vector.
-      uvHistory = in.uv + velocity.rg;
+      uvHistory = in.uv - velocity.rg;
       edgeWeight = 1.0;
     } else {
       let rd = taaRay(in.uv);
@@ -124,7 +124,7 @@ fn taaRay(uv: vec2f) -> vec3f {
       edgeWeight = 1.0 - smoothstep(0.00004, 0.0006, depthEdge);
       if (d0 > 0.00001 && d0 < 0.9999) {
         let denom = max(d0 * dot(rd, U.fwd.xyz), 1e-6);
-        let world = U.cam.xyz + rd * (U.upv.w / denom);
+        let world = U.origin.xyz + rd * (U.upv.w / denom);
         let rel = world - U.prevCam.xyz;
         zf = dot(rel, U.prevFwd.xyz);
         if (zf > 1e-4) {
@@ -250,8 +250,9 @@ fn fxaa(uv: vec2f) -> vec3f {
   // C4 chromatic aberration: a sub-pixel radial channel split, photo only.
   if ((i32(U.origin.w + 0.5) & 8) != 0) {
     let ca = (uv - vec2f(0.5)) * 0.0022;
-    sceneCol.r = textureSampleLevel(tSrc, sSrc, uv + ca, 0.0).r;
-    sceneCol.b = textureSampleLevel(tSrc, sSrc, uv - ca, 0.0).b;
+    let baseCol = textureSampleLevel(tSrc, sSrc, uv, 0.0);
+    sceneCol.r += textureSampleLevel(tSrc, sSrc, uv + ca, 0.0).r - baseCol.r;
+    sceneCol.b += textureSampleLevel(tSrc, sSrc, uv - ca, 0.0).b - baseCol.b;
   }
   // Photo-mode motion blur: the velocity pass is evaluated even when TAA is
   // off, so the shutter can integrate the same per-pixel body/belt motion.

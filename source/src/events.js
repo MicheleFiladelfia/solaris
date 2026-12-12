@@ -26,8 +26,7 @@ const EVENTS = [
   ['neowise20e', 'NEOWISE Seen from Earth', '2020-07-17T00:00:00Z', 'earth', { look: 'neowise', fov: 30 }],
   ['oumuamua17', 'ʻOumuamua Perihelion', '2017-09-09T11:42:00Z', 'oumuamua'],
   ['atlas25', '3I/ATLAS Perihelion', '2025-10-29T11:30:00Z', 'atlas3i'],
-  ['atlas26', '3I/ATLAS Passes Jupiter', '2026-03-16T12:00:00Z', 'atlas3i'],
-  // weather and impacts the simulation draws on their real dates
+  // historic spacecraft views and Apollo 8 Earthrise
   ['earthrise68', 'Earthrise (Apollo 8)', '1968-12-24T16:40:00Z', 'moon', { look: 'earth', fov: 25, limb: 0.06, rise: -1.5 }],
   ['voyager79', 'Voyager 1 at Jupiter', '1979-03-05T12:05:00Z', 'voyager1', { look: 'jupiter', fov: 55 }],
   ['voyager80', 'Voyager 1 at Saturn', '1980-11-12T23:46:00Z', 'voyager1', { look: 'saturn', fov: 55 }],
@@ -35,12 +34,6 @@ const EVENTS = [
   ['voyager89', 'Voyager 2 at Neptune', '1989-08-24T18:00:00Z', 'voyager2', { look: 'neptune', fov: 12 }],
   // Voyager 1 turned round from 40 AU and photographed Earth 3.3 deg from the Sun
   ['palebluedot', 'Pale Blue Dot (Voyager 1)', '1990-02-14T04:48:00Z', 'voyager1', { look: 'earth', fov: 6 }],
-  ['sl9', 'Shoemaker-Levy 9 Hits Jupiter', '1994-07-18T10:00:00Z', 'jupiter'],
-  ['gws11', "Saturn's Great White Storm", '2011-01-15T12:00:00Z', 'saturn'],
-  ['dust18', '2018 Mars Global Dust Storm', '2018-07-01T12:00:00Z', 'mars'],
-  // meteor shower maxima: the instant the Sun reaches the IMO solar longitude
-  ['gem26', '2026 Geminid Meteor Shower Peak', '2026-12-14T13:45:00Z', 'earth'],
-  ['per27', '2027 Perseid Meteor Shower Peak', '2027-08-13T08:12:00Z', 'earth'],
 ];
 
 // ---------------------------------------------------------------------------

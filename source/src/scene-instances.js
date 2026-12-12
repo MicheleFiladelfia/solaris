@@ -12,6 +12,8 @@ const bodySlot = new Int32Array(MAX_BODIES);
 const bodyDistances = new Float64Array(MAX_BODIES);
 const ringParticleParams = new Float32Array(8);
 const RING_NEAR_INSTANCES = 5 * 56 * 56; // five grids, see W_RINGNEAR
+const BELT_NEAR_INSTANCES = 4 * 12 * 12 * 8; // four 3D grids, see W_BELTNEAR
+let beltNearActive = false;
 
 const drawCounts = { opaque: 0, glow: 0, ring: 0, thickRing: 0, caster: 0, marker: 0 };
 let visibleMoonOrbitCount = 0;
@@ -256,7 +258,7 @@ function uploadMarkers() {
     const distance = max(bodyDistances[i], 1e-6);
     const angularRadius = body.R / distance;
     if (!body.probe && angularRadius > 0.006) continue;
-    const isFocused = i === focus;
+    const isFocused = !freeView && i === focus;
     // A moon that cannot be told apart from its planet only adds clutter.
     if (body.orbit && !isFocused && body.orbit.a / distance < 0.012) continue;
 
@@ -301,6 +303,86 @@ function uploadShadowCasters(camX, camY, camZ) {
   drawCounts.caster = count;
 }
 
+/** Near-field 3D asteroid cascades when flying inside Main Belt, Trojans, or Kuiper Belt. */
+function uploadBeltNearUniforms(camX, camY, camZ) {
+  if (isDebugPassEnabled('nobelt') || !beltNearParamsBuffer) {
+    beltNearActive = false;
+    return;
+  }
+  const rDisp = hypot(camX, camY, camZ);
+  if (rDisp < 1e-4) {
+    beltNearActive = false;
+    return;
+  }
+  const rAU = trueScale ? rDisp / AU_IN_EARTH_RADII : pow(rDisp / ORBIT_SCALE, 1 / ORBIT_EXPONENT);
+  const sinLat = camZ / rDisp;
+  const lon = atan2(camY, camX);
+  const jup = JUPITER_INDEX >= 0 ? BODY[JUPITER_INDEX] : null;
+  const jupLon = jup ? atan2(jup.pos[1], jup.pos[0]) : 0;
+  const swarm = beltSwarmDensity(rAU, sinLat, lon, jupLon);
+  if (swarm.kind === 0 || swarm.density <= 0.005) {
+    beltNearActive = false;
+    return;
+  }
+  beltNearActive = true;
+
+  // Co-rotating ecliptic frame solved in Float64 so cell origins stay within
+  // +/- reach of the camera in Float32, preventing jitter even at 45 AU in 1:1 mode.
+  const refAU = swarm.kind === 1 ? 2.7 : swarm.kind === 2 ? 5.203 : 44.0;
+  const omega = 0.01720209895 / Math.pow(refAU, 1.5);
+  const angle = (((omega * clock.simDays) % TAU) + TAU) % TAU;
+  const cosA = cos(angle);
+  const sinA = sin(angle);
+  const rx = camX * cosA + camY * sinA;
+  const ry = -camX * sinA + camY * cosA;
+  const rz = camZ;
+  const fx = camera.forwardX * cosA + camera.forwardY * sinA;
+  const fy = -camera.forwardX * sinA + camera.forwardY * cosA;
+  const fz = camera.forwardZ;
+
+  // Exclude boulders inside the nearest tracked dwarf/asteroid/planet globe.
+  let exclBody = null;
+  for (let k = 0; k < BODY.length; k++) {
+    const idx = drawOrder[k];
+    const b = BODY[idx];
+    if (b.probe || b.kind === 0) continue;
+    if (bodyDistances[idx] < 500) exclBody = b;
+    break;
+  }
+  const baseCell = trueScale ? 2.0 : 0.45;
+  const densityScale = qualityLevel > 1 ? 0.050 : 0.070;
+  const out = beltNearParamsFloats;
+  out[0] = cosA; out[1] = sinA; out[2] = jupLon; out[3] = swarm.kind;
+  if (exclBody) {
+    out[4] = exclBody.pos[0] - camX;
+    out[5] = exclBody.pos[1] - camY;
+    out[6] = exclBody.pos[2] - camZ;
+    out[7] = max(exclBody.R * 6.0, 0.8);
+  } else {
+    out[4] = out[5] = out[6] = out[7] = 0;
+  }
+  out[8] = baseCell; out[9] = trueScale ? 1 : 0; out[10] = densityScale; out[11] = 0;
+
+  for (let L = 0; L < 4; L++) {
+    const cell = baseCell * Math.pow(3.6, L);
+    const reach = cell * 12 * 0.45;
+    const cx = rx + fx * reach * 0.48;
+    const cy = ry + fy * reach * 0.48;
+    const cz = rz + fz * reach * 0.48;
+    const ix0 = Math.floor(cx / cell);
+    const iy0 = Math.floor(cy / cell);
+    const iz0 = Math.floor(cz / cell);
+    const bi = 12 + L * 4;
+    const oi = 28 + L * 4;
+    out[bi] = ix0; out[bi + 1] = iy0; out[bi + 2] = iz0; out[bi + 3] = cell;
+    out[oi] = ix0 * cell - rx;
+    out[oi + 1] = iy0 * cell - ry;
+    out[oi + 2] = iz0 * cell - rz;
+    out[oi + 3] = reach;
+  }
+  gpuQueue.writeBuffer(beltNearParamsBuffer, 0, out);
+}
+
 /** Build all per-frame instance arrays and their draw counts. */
 function fillSceneBuffers() {
   const camX = camera.x;
@@ -308,6 +390,7 @@ function fillSceneBuffers() {
   const camZ = camera.z;
 
   sortBodiesByDistance(camX, camY, camZ);
+  uploadBeltNearUniforms(camX, camY, camZ);
   const opaqueCount = uploadOpaqueBodies(camX, camY, camZ);
   uploadRingParticleUniforms();
 

@@ -72,14 +72,14 @@ function phaseLabel(phaseDegrees) {
 }
 
 /** Rebuild the parent/moon navigation row under the info card. */
-function renderMoonLinks(body) {
+function renderMoonLinks(body, bodyIndex = focus) {
   const container = $('cmoons');
   const list = $('cmlist');
   list.replaceChildren();
 
   const moonIndices = [];
   for (let i = 1; i < BODY.length; i++) {
-    if (BODY[i].parent === focus && focus !== 0) moonIndices.push(i);
+    if (BODY[i].parent === bodyIndex && bodyIndex !== 0) moonIndices.push(i);
   }
 
   if (moonIndices.length) {
@@ -194,7 +194,10 @@ function updateInfoCard() {
   card.inert = menuOpen || !visible;
   if (!visible) return;
 
-  const body = BODY[focus];
+  const infoIdx = freeView
+    ? (activeSystemFocus() >= 0 ? activeSystemFocus() : max(0, proximityBodyState().nearIdx))
+    : focus;
+  const body = BODY[infoIdx];
   const metadata = body.meta || ['World', '—', '—', '—', '—', '—'];
   $('cn').textContent = body.name;
   $('ct').textContent = (T('types') || {})[metadata[0]] || metadata[0];
@@ -204,13 +207,13 @@ function updateInfoCard() {
     0,
   );
   const cameraSpeed = hypot(camera.velocityX, camera.velocityY, camera.velocityZ);
-  const rows = informationRows(body, bodyPhaseAngle(), cameraDistance, cameraSpeed);
+  const rows = informationRows(body, bodyPhaseAngleFor(infoIdx), cameraDistance, cameraSpeed);
   $('cg').innerHTML = rows.map(([key, value]) => `<div><label>${key}</label><span>${value}</span></div>`).join('');
 
-  if (lastCardBodyIndex === focus && lastCardLanguage === lang) return;
-  lastCardBodyIndex = focus;
+  if (lastCardBodyIndex === infoIdx && lastCardLanguage === lang) return;
+  lastCardBodyIndex = infoIdx;
   lastCardLanguage = lang;
-  renderMoonLinks(body);
+  renderMoonLinks(body, infoIdx);
 }
 
 /** Apply the current language to every static label and tooltip. */
@@ -245,10 +248,12 @@ function applyLanguage() {
   $('tv').textContent = T('scale1');
   $('tf').textContent = T('photo');
   $('tk').textContent = T('snap');
+  if ($('texit')) $('texit').textContent = T('exit');
+  if ($('photohint')) $('photohint').textContent = T('photoHint');
   $('tshare').textContent = T('share');
   $('ts').textContent = T('sound');
   $('tu').textContent = T('menu');
-  $('pks').placeholder = T('search').replace('43', String(BODY.length));
+  $('pks').placeholder = T('search').replace(/\b(43|64|66)\b/, String(BODY.length));
   $('sp').textContent = SPEED_LABELS[speedIndex];
   $('pks').setAttribute('aria-label', T('searchLabel'));
   $('map').setAttribute('aria-label', T('mapLabel'));
@@ -277,26 +282,28 @@ function updateHud() {
   $('bpause').textContent = speedIndex === PAUSE_INDEX ? '▶' : '❚❚';
 
   const body = BODY[focus];
-  canvas.setAttribute('aria-label', T('canvasLabel').replace('{name}', body.name));
-  const a11yState = `${focus}|${speedIndex}|${trueScale}|${lang}`;
+  const displayName = freeView ? T('freeView') : body.name;
+  canvas.setAttribute('aria-label', T('canvasLabel').replace('{name}', displayName));
+  const a11yState = `${freeView ? 'free' : focus}|${speedIndex}|${trueScale}|${lang}`;
   if (a11yState !== lastA11yState) {
     lastA11yState = a11yState;
     const speedLabel = SPEED_LABELS[speedIndex];
     const scaleLabel = trueScale ? T('scaleTrue') : T('scaleCompressed');
-    $('sr').textContent = `${T('srWorld').replace('{name}', body.name)} ${T('srTime').replace('{speed}', speedLabel)} ${T('srScale').replace('{scale}', scaleLabel)}`;
+    $('sr').textContent = `${T('srWorld').replace('{name}', displayName)} ${T('srTime').replace('{speed}', speedLabel)} ${T('srScale').replace('{scale}', scaleLabel)}`;
   }
   if (srOverride) {
     $('sr').textContent = srOverride;
     srOverride = '';
   }
-  $('fo').textContent = body.name;
+  $('fo').textContent = displayName;
   $('fovt').textContent = `${fovDegrees < 10 ? fovDegrees.toFixed(1) : round(fovDegrees)}°`;
   $('scalet').textContent = trueScale ? T('scaleTrue') : T('scaleCompressed');
   $('scalet').title = trueScale ? T('scaleTrueTip') : T('scaleCompressedTip');
-  $('evt').textContent = `${exposureBias > 0 ? '+' : ''}${exposureBias.toFixed(1)} EV`;
 
+  const refIdx = freeView ? max(0, proximityBodyState().nearIdx) : focus;
+  const refBody = BODY[refIdx];
   const cameraDistance = max(
-    hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
+    hypot(refBody.pos[0] - camera.x, refBody.pos[1] - camera.y, refBody.pos[2] - camera.z) - refBody.R,
     0,
   );
   $('distt').textContent = travel
@@ -305,6 +312,7 @@ function updateHud() {
 
   mapCanvas.className = minimapVisible ? 'on' : '';
   mapCanvas.inert = menuOpen || !minimapVisible || photoMode;
+  if ($('photobar')) $('photobar').inert = menuOpen || !photoMode;
 
   setToggleState('to', orbits);
   setToggleState('tl', labels);

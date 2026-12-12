@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -1091,4 +1091,109 @@ test('seasons follow the subsolar latitude', () => {
   m.heliocentricPosition(mercury.el, 0.26, out);
   assert.equal(m.planetSeason(m.iauPoleToEcliptic(mercury.pole[0], mercury.pole[1]), out, mercury.el[2], mercury.el[5]), null);
   for (const key of ['season', 'seasonNSpring', 'seasonNSummer', 'seasonNAutumn', 'seasonNWinter']) assert.ok(m.I18N.en[key], key);
+});
+
+test('Uranus rings remain visible while staying below depth-occlusion threshold', () => {
+  const uranus = m.PLANETS.find((p) => p.id === 'uranus');
+  assert.ok(uranus && uranus.ring);
+  assert.ok(uranus.ring[2] >= 0.30 && uranus.ring[2] < m.RING_OCCLUSION_OPACITY);
+});
+
+test('low-visibility astronomical bookmarks are omitted while dated weather tables remain', () => {
+  const removed = new Set(['dust18', 'gem26', 'per27', 'gws11', 'sl9', 'atlas26']);
+  for (const [id] of m.EVENTS) {
+    assert.ok(!removed.has(id), `removed event ${id} still in EVENTS`);
+  }
+  assert.ok(typeof m.globalDustStorm === 'function' && typeof m.datedWeather === 'function' && typeof m.meteorShowerActivity === 'function');
+});
+
+test('UX keys cover Solar System far label, unified photo bar, and no EV bias', () => {
+  for (const key of ['solarSystem', 'photoHint', 'toastCursorFree', 'exit']) {
+    assert.ok(m.I18N.en[key], `missing i18n key ${key}`);
+  }
+  assert.equal(m.I18N.en.exposure, undefined);
+  const appState = readFileSync(path.join(src, 'app-state.js'), 'utf8');
+  assert.doesNotMatch(appState, /exposureBias/);
+  const shaderBodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(shaderBodies, /fade <= 0\.01/);
+  assert.match(shaderBodies, /let cityLights =|cityGrid\(/);
+});
+
+test('tour Saturn run dives inside physical ring plane without sunFrame tilt', () => {
+  const tourSrc = readFileSync(path.join(src, 'tour.js'), 'utf8');
+  const saturnStart = tourSrc.indexOf("// --- Saturn:");
+  const uranusStart = tourSrc.indexOf("// --- Uranus");
+  assert.ok(saturnStart >= 0 && uranusStart > saturnStart);
+  const saturnBlock = tourSrc.slice(saturnStart, uranusStart);
+  assert.doesNotMatch(saturnBlock, /frame:\s*'sunFrame'/);
+  assert.match(saturnBlock, /el:\s*0\.000[1-9]/);
+});
+
+test('heliosphere and Oort navigation shells follow the Orbits toggle', () => {
+  const sky = readFileSync(path.join(src, 'shader-sky.js'), 'utf8');
+  const uniforms = readFileSync(path.join(src, 'scene-uniforms.js'), 'utf8');
+  assert.match(uniforms, /orbits && !isDebugPassEnabled\('noorbit'\) \? 16 : 0/);
+  assert.match(sky, /\(i32\(U\.origin\.w \+ 0\.5\) & 16\) == 0/);
+});
+
+test('paused clock freezes shader animSeconds and tour uses coordinate-free slerp', () => {
+  const mainSrc = readFileSync(path.join(src, 'main.js'), 'utf8');
+  assert.match(mainSrc, /if \(tour \|\| simulationSpeed !== 0\)\s*\{\s*clock\.animSeconds \+=/);
+  const tourSrc = readFileSync(path.join(src, 'tour.js'), 'utf8');
+  assert.match(tourSrc, /fn? tourTurnAxis|function tourTurnAxis\(/);
+  assert.doesNotMatch(tourSrc, /function tourRollOf\(/);
+  const instSrc = readFileSync(path.join(src, 'scene-instances.js'), 'utf8');
+  assert.match(instSrc, /const isFocused = !freeView && i === focus;/);
+});
+
+test('beltSwarmDensity activates strictly inside Main Belt, Trojans, and Kuiper Belt', () => {
+  const main = m.beltSwarmDensity(2.70, 0, 0.5, 0.0);
+  assert.equal(main.kind, 1);
+  assert.ok(main.density > 0.5, `main belt peak density ${main.density}`);
+  const kirkwood = m.beltSwarmDensity(2.50, 0, 0.5, 0.0);
+  assert.equal(kirkwood.kind, 1);
+  assert.ok(kirkwood.density < main.density * 0.25, 'Kirkwood 3:1 gap is much sparser');
+
+  const jupLon = 1.2;
+  const l4 = m.beltSwarmDensity(5.203, 0, jupLon + Math.PI / 3, jupLon);
+  const l5 = m.beltSwarmDensity(5.203, 0, jupLon - Math.PI / 3, jupLon);
+  assert.equal(l4.kind, 2);
+  assert.equal(l5.kind, 2);
+  assert.ok(l4.density > 0.3 && l5.density > 0.3);
+  assert.equal(m.beltSwarmDensity(5.203, 0, jupLon, jupLon).kind, 0, 'Jupiter itself has no Trojans');
+
+  const kuiper = m.beltSwarmDensity(44.5, 0, 2.0, jupLon);
+  assert.equal(kuiper.kind, 3);
+  assert.ok(kuiper.density > 0.3, `Kuiper density ${kuiper.density}`);
+
+  for (const rAU of [1.0, 4.02, 9.54]) {
+    const empty = m.beltSwarmDensity(rAU, 0, 0.5, jupLon);
+    assert.equal(empty.kind, 0, `expected empty space at ${rAU} AU`);
+  }
+});
+
+test('Jupiter Trojans stay locked in 1:1 mean-motion resonance without secular drift', () => {
+  const mainCount = 200;
+  const trojanCount = 80;
+  const data = m.buildBelt(mainCount, 2.06, 3.34, 11 * m.DEG, 3, trojanCount);
+  for (let i = 0; i < trojanCount; i++) {
+    const a = data[(mainCount + i) * 8];
+    assert.ok(Math.abs(a - 5.202887) <= 0.003, `Trojan ${i} drifted semimajor axis a=${a}`);
+  }
+});
+
+test('bug-fix and W_BELTNEAR shader/pipeline regressions stay intact', () => {
+  const bodiesShader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(bodiesShader, /smoothstep\(0\.30, 0\.12, d\)/);
+  assert.match(bodiesShader, /let pe = w2b\(b, wp - b\.c\.xyz\) \/ b\.e\.xyz;/);
+  assert.match(bodiesShader, /clamp\(b\.g\.w, 0\.0, 1\.0\)/);
+
+  const pipelinesSrc = readFileSync(path.join(src, 'gpu-pipelines.js'), 'utf8');
+  assert.match(pipelinesSrc, /body\.ring\[2\] < 0\.04/);
+  assert.match(pipelinesSrc, /beltNearPipeline = createScenePipeline\(W_BELTNEAR/);
+
+  const sceneShader = readFileSync(path.join(src, 'shader-scene.js'), 'utf8');
+  assert.match(sceneShader, /let ro = w2bv\(m0, m1, m2, U\.origin\.xyz - C\[base\]\.xyz\) \/ axes;/);
+  assert.match(sceneShader, /let a = AST\[VIS\[ii\]\];[\s\S]*beltPos\(a, U\.taa\.w\)/);
+  assert.match(sceneShader, /const W_BELTNEAR = W_LIB \+/);
 });

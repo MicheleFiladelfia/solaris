@@ -73,7 +73,7 @@ function saveSnapshot() {
 // the clock is not simply following real time, so reloading a live view
 // still opens at "now".
 // ---------------------------------------------------------------------------
-const VIEW_URL_KEYS = ['shot', 'dbg', 'date', 'cam', 'look', 'fov', 'speed', 'orbits', 'names', 'map', 'info', 'ev', 'tone', 'follow', 'scale'];
+const VIEW_URL_KEYS = ['shot', 'dbg', 'date', 'cam', 'look', 'fov', 'speed', 'orbits', 'names', 'map', 'info', 'tone', 'follow', 'scale'];
 const TONE_NAMES = ['aces', 'agx', 'pbr'];
 const speedSlug = (index) => SPEED_LABELS[index].replace(/\s+/g, '');
 let lastViewUrl = '';
@@ -105,7 +105,6 @@ function buildViewUrl() {
   if (!labels) params.set('names', '0');
   if (!minimapVisible) params.set('map', '0');
   if (infoVisible) params.set('info', '1');
-  if (exposureBias) params.set('ev', exposureBias.toFixed(1));
   if (toneMapper) params.set('tone', TONE_NAMES[toneMapper]);
   if (!followFocus) params.set('follow', '0');
   url.search = params.toString().replace(/%2C/g, ',');
@@ -133,9 +132,7 @@ function applyViewUrlSettings() {
   if (params.get('names') === '0') labels = false;
   if (params.get('map') === '0') minimapVisible = false;
   if (params.get('info') === '1') infoVisible = true;
-  if (params.get('follow') === '0') followFocus = false;
-  const ev = parseFloat(params.get('ev'));
-  if (Number.isFinite(ev)) exposureBias = clamp(round(ev * 2) / 2, -4, 4);
+  if (params.get('follow') === '0') { freeView = true; followFocus = false; }
   const fov = parseFloat(params.get('fov'));
   if (Number.isFinite(fov)) setFov(fov);
   const speed = params.get('speed');
@@ -194,12 +191,14 @@ function copyShareLink() {
   }
 }
 
-/** Photo mode hides the HUD; it also closes any popover. */
+/** Photo mode hides the HUD and reveals the capture prompt & controls. */
 function togglePhotoMode() {
   photoMode = !photoMode;
   if (photoMode) {
     openPopover(null);
+    document.exitPointerLock?.();
     showToast(T('toastPhoto'), 2800);
   }
+  if ($('photobar')) $('photobar').inert = menuOpen || !photoMode;
   applyBodyClass();
 }

@@ -111,6 +111,11 @@ function eventViewPose(index, view) {
 
 function startTravel(index, instant, view) {
   focus = index;
+  if (freeView) {
+    freeView = false;
+    followFocus = true;
+    applyBodyClass();
+  }
   eventLook = view ? BODY.findIndex((body) => body.id === view.look) : -1;
   camera.upside = 1;
   cinematicOrbitTime = 0;
@@ -280,6 +285,10 @@ function updateTravelCamera(dt) {
 
   camera.yaw = atan2(ly, lx);
   camera.pitch = atan2(lz, hypot(lx, ly));
+  if (camera.roll) {
+    camera.roll *= exp(-dt * 6);
+    if (abs(camera.roll) < 1e-4) camera.roll = 0;
+  }
   if (progress >= 1) travel = null;
   return true;
 }
@@ -299,9 +308,21 @@ function updateCinematicCamera(dt, body) {
   lookAt(position[0], position[1], position[2], body.pos[0], body.pos[1], body.pos[2]);
 }
 
-/** Right-drag orbit around the focused body, preserving the orbit radius. */
+/** Right-drag orbit around the focused (or approached in Free View) world. */
 function orbitCameraBy(dx, dy) {
-  const body = BODY[focus];
+  let targetIdx = focus;
+  if (freeView) {
+    const s = proximityBodyState();
+    if (s.nearIdx < 0 || s.nearAng <= 0.015) {
+      rotateCameraFree(-dx * 0.004, -dy * 0.004, 0);
+      travel = null;
+      cinematicOrbitTime = 0;
+      camera.velocityX = camera.velocityY = camera.velocityZ = 0;
+      return;
+    }
+    targetIdx = s.nearIdx;
+  }
+  const body = BODY[targetIdx];
   const pole = bodyPole(body);
   const [ax, ay, az, bx, by, bz] = eqBasis(pole);
   const ox = camera.x - body.pos[0];
@@ -484,7 +505,7 @@ function project(x, y, z) {
   const dy = y - camera.y;
   const dz = z - camera.z;
   const forwardDistance = dx * camera.forwardX + dy * camera.forwardY + dz * camera.forwardZ;
-  if (forwardDistance <= 0.05) return null;
+  if (forwardDistance <= NEAR) return null;
 
   const cssWidth = canvas.clientWidth;
   const cssHeight = canvas.clientHeight;
@@ -499,8 +520,19 @@ function project(x, y, z) {
   ];
 }
 
-/** Dolly toward the focused body's centre, not along the current view. */
+/** Dolly toward the focused body's centre, or forward along view in Free View. */
 function zoomTowardFocus(fraction) {
+  if (freeView) {
+    updateCameraBasis();
+    const step = clamp(fraction, -0.35, 0.35) * max(nearestSurface().distance, 0.05);
+    camera.x += camera.forwardX * step;
+    camera.y += camera.forwardY * step;
+    camera.z += camera.forwardZ * step;
+    pushCameraOutOfBodies(1.035, false);
+    travel = null;
+    cinematicOrbitTime = 0;
+    return;
+  }
   const body = BODY[focus];
   const dx = body.pos[0] - camera.x;
   const dy = body.pos[1] - camera.y;
@@ -511,6 +543,7 @@ function zoomTowardFocus(fraction) {
   camera.x += dx / distance * step;
   camera.y += dy / distance * step;
   camera.z += dz / distance * step;
+  pushCameraOutOfBodies(1.035, false);
   travel = null;
   cinematicOrbitTime = 0;
 }

@@ -130,14 +130,14 @@ function drawMinimap() {
 
   const focusedBody = BODY[focus];
   // Highlight the focused heliocentric world, or the parent of a moon/probe.
-  // A deep-space probe has the Sun as parent; plot it at its own position.
-  const hotBody = focusedBody.el ? focus : focusedBody.parent > 0 ? focusedBody.parent : focus;
+  // Free view clears any active planet highlight.
+  const hotBody = freeView ? -1 : (focusedBody.el ? focus : focusedBody.parent > 0 ? focusedBody.parent : focus);
 
   const mapBodies = [0];
   for (let i = 1; i < BODY.length; i++) {
     if (BODY[i].el) mapBodies.push(i);
   }
-  if (!mapBodies.includes(hotBody)) mapBodies.push(hotBody);
+  if (hotBody >= 0 && !mapBodies.includes(hotBody)) mapBodies.push(hotBody);
 
   const toMap = createMapProjection(cssSize);
   drawMapOrbits(context, mapBodies, hotBody, toMap);
@@ -147,7 +147,7 @@ function drawMinimap() {
   for (const bodyIndex of mapBodies) {
     const body = BODY[bodyIndex];
     const point = toMap(body.pos[0], body.pos[1]);
-    const isHot = bodyIndex === focus || (bodyIndex > 0 && bodyIndex === hotBody);
+    const isHot = !freeView && (bodyIndex === focus || (bodyIndex > 0 && bodyIndex === hotBody));
     mapPoints.push([point[0], point[1], bodyIndex]);
     drawMapBody(context, body, bodyIndex, point, isHot, half);
   }

@@ -74,6 +74,18 @@ fn sunVisibility(caster: f32, sun: f32, separation: f32) -> f32 {
 fn dlon(a: f32, b: f32) -> f32 { return atan2(sin(a - b), cos(a - b)); }
 fn hash13(p: vec3f) -> f32 { var p3 = fract(p * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 fn hash33(p: vec3f) -> vec3f { var p3 = fract(p * vec3f(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yxz + 33.33); return fract((p3.xxy + p3.yxx) * p3.zyx); }
+fn cityGrid(p: vec3f, scale: f32, fp: f32, threshold: f32, seed: f32) -> f32 {
+  let ps = p * scale;
+  let cell = floor(ps);
+  let rnd = hash33(cell + vec3f(seed));
+  if (rnd.x < threshold) { return 0.0; }
+  let center = cell + vec3f(0.22) + vec3f(0.56) * hash33(cell + vec3f(seed * 1.7 + 19.3));
+  let dist = length(ps - center);
+  let dotR = clamp(max(0.11, fp * scale * 0.75), 0.11, 0.34);
+  let falloff = exp(-(dist * dist) / max(dotR * dotR, 1e-4));
+  let energy = (0.11 / dotR) * (0.11 / dotR);
+  return falloff * (0.30 + 0.70 * rnd.y) * mix(energy, 1.0, 0.35);
+}
 
 struct Uni {
   cam: vec4f,   // xyz camera, w animation seconds
@@ -380,14 +392,15 @@ fn ringDensity(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
     // The ten narrow rings at their measured radii (units of 25,559 km):
     // 6, 5, 4, alpha, beta, eta, gamma, delta, lambda and the broad, dense
     // epsilon ring. Each keeps its integrated optical depth once unresolved.
-    let fw = max(fp * 0.7, 0.0);
-    let wn = max(0.0004, fw);
-    let we = max(0.0023, fw);
-    let narrow = (0.25 * gauss(r, 1.637, wn) + 0.40 * gauss(r, 1.652, wn) + 0.30 * gauss(r, 1.666, wn)
-      + 0.35 * gauss(r, 1.750, wn) + 0.30 * gauss(r, 1.787, wn) + 0.15 * gauss(r, 1.846, wn)
-      + 0.50 * gauss(r, 1.863, wn) + 0.40 * gauss(r, 1.890, wn) + 0.10 * gauss(r, 1.957, wn)) * 0.0004 / wn;
-    let epsilon = gauss(r, 2.001, we) * 0.0023 / we;
-    return (narrow * 2.2 + epsilon * 1.6) * (0.72 + 0.28 * n) * 1.4;
+    let fw = max(fp * 0.55, 0.0);
+    let wn = max(0.0011, fw);
+    let we = max(0.0042, fw);
+    let narrow = (0.30 * gauss(r, 1.637, wn) + 0.45 * gauss(r, 1.652, wn) + 0.35 * gauss(r, 1.666, wn)
+      + 0.42 * gauss(r, 1.750, wn) + 0.38 * gauss(r, 1.787, wn) + 0.25 * gauss(r, 1.846, wn)
+      + 0.55 * gauss(r, 1.863, wn) + 0.48 * gauss(r, 1.890, wn) + 0.18 * gauss(r, 1.957, wn)) * 0.0014 / wn;
+    let epsilon = gauss(r, 2.001, we) * 0.0042 / we;
+    let sheet = 0.06 * smoothstep(1.58, 1.66, r) * (1.0 - smoothstep(1.96, 2.06, r));
+    return (narrow * 1.9 + epsilon * 2.1 + sheet) * (0.76 + 0.24 * n) * 1.35;
   }
   if (q < 2.5) {
     // Neptune (Voyager 2, 1989), radii in units of 24,764 km: the broad faint

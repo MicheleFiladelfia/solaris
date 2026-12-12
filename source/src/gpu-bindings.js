@@ -39,6 +39,9 @@ let beltCullBindGroupLayout;
 let beltCullPipelineLayout;
 let beltCullBindGroup;
 let kuiperCullBindGroup;
+let beltNearBindGroupLayout;
+let beltNearPipelineLayout;
+let beltNearBindGroup;
 
 let taaBindGroupLayout;
 let taaPipelineLayout;
@@ -266,6 +269,21 @@ function initBeltBindings() {
       { binding: 1, resource: { buffer: kuiperBuffer } },
       { binding: 2, resource: { buffer: kuiperVisibleBuffer } },
       { binding: 3, resource: { buffer: kuiperIndirectBuffer } },
+    ],
+  });
+
+  beltNearBindGroupLayout = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VERTEX_FRAGMENT, buffer: {} },
+      { binding: 1, visibility: VERTEX_FRAGMENT, buffer: {} },
+    ],
+  });
+  beltNearPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [beltNearBindGroupLayout] });
+  beltNearBindGroup = device.createBindGroup({
+    layout: beltNearBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: beltNearParamsBuffer } },
     ],
   });
 }

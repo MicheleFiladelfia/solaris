@@ -16,6 +16,7 @@ let ringCullPipeline;
 let orbitPipeline;
 let orbitVelocityPipeline;
 let beltPipeline;
+let beltNearPipeline;
 let beltCullPipeline;
 let beltVelocityPipeline;
 let markerPipeline;
@@ -88,7 +89,7 @@ function initRingParticleGroups() {
   ringGroups.length = 0;
   for (let bodyIndex = 1; bodyIndex < BODY.length; bodyIndex++) {
     const body = BODY[bodyIndex];
-    if (!body.ring || body.ring[2] < 0.03 || body.id === 'haumea') continue;
+    if (!body.ring || body.ring[2] < 0.04 || body.id === 'haumea') continue;
 
     // Saturn gets the detailed ring regions; the other giants share a sparse
     // sampling because their rings are much fainter.
@@ -248,6 +249,9 @@ function initBeltPipelines() {
   beltCullPipeline = device.createComputePipeline({
     layout: beltCullPipelineLayout,
     compute: { module: createShaderModule(W_BELT_CULL), entryPoint: 'main' },
+  });
+  beltNearPipeline = createScenePipeline(W_BELTNEAR, 'vs', 'fs', {
+    layout: beltNearPipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
   });
 }
 

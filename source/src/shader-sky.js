@@ -86,6 +86,7 @@ fn auToDisplay(au: f32) -> f32 {
 // ~120 AU toward the nose, stretching into a long tail. The Oort cloud is a
 // faint haze from ~2,000 to 100,000 AU with density falling as r^-3.5.
 fn outerContext(dir: vec3f, jitter: f32) -> vec3f {
+  if ((i32(U.origin.w + 0.5) & 16) == 0) { return vec3f(0.0); }
   let sunRel = U.sun.xyz;
   let camAU = displayToAU(length(sunRel));
   var col = vec3f(0.0);

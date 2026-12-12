@@ -54,6 +54,8 @@ let kuiperVisibleBuffer;
 let kuiperIndirectBuffer;
 const beltIndirectValues = new Uint32Array([4, 0, 0, 0]);
 const kuiperIndirectValues = new Uint32Array([4, 0, 0, 0]);
+let beltNearParamsFloats;
+let beltNearParamsBuffer;
 
 // Sub-pixel world / probe markers.
 let markerFloats;
@@ -174,6 +176,12 @@ function initGpuBuffers() {
   kuiperIndirectBuffer = device.createBuffer({ size: 16, usage: indirectUsage });
   gpuQueue.writeBuffer(beltIndirectBuffer, 0, beltIndirectValues);
   gpuQueue.writeBuffer(kuiperIndirectBuffer, 0, kuiperIndirectValues);
+
+  beltNearParamsFloats = new Float32Array(44); // 11 vec4f = 176 bytes
+  beltNearParamsBuffer = device.createBuffer({
+    size: beltNearParamsFloats.byteLength,
+    usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST,
+  });
 
   histogramClear = new Uint32Array(256);
   histogramBuffer = device.createBuffer({

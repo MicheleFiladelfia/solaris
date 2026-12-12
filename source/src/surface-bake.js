@@ -110,15 +110,36 @@ function startSurfaceBake(bodyIndex) {
   gpuQueue.writeBuffer(bakeParamBuffer, 0, bakeParamFloats);
 }
 
+/** Pick which static world to keep baked: focus, or a close approached world. */
+function pickBakeTarget() {
+  let bestIdx = -1;
+  let bestAng = 0;
+  let focusAng = 0;
+  for (let i = 0; i < BODY.length; i++) {
+    const b = BODY[i];
+    const dist = bodyDistances[i];
+    const ang = atan2(b.R, max(dist, b.R));
+    if (i === focus) focusAng = ang;
+    if (BAKEABLE_KINDS.has(b.kind) && ang > bestAng) {
+      bestAng = ang;
+      bestIdx = i;
+    }
+  }
+  if (!freeView && BAKEABLE_KINDS.has(BODY[focus].kind)) {
+    return bestIdx >= 0 && bestIdx !== focus && bestAng > max(0.02, focusAng * 1.4) ? bestIdx : focus;
+  }
+  return bestIdx >= 0 && bestAng > 0.004 ? bestIdx : -1;
+}
+
 /**
- * Called once per frame before the scene is encoded: (re)bake when the focus
- * moves to a new static world, a slice of texels at a time.
+ * Called once per frame before the scene is encoded: (re)bake when the camera
+ * settles on or approaches a static world, a slice of texels at a time.
  */
 function updateSurfaceBake() {
   if (!bakePipeline || surfaceBakeDisabled()) return;
-  const body = BODY[focus];
-  if (!BAKEABLE_KINDS.has(body.kind)) return;
-  if (surfaceBake.body !== focus) startSurfaceBake(focus);
+  const target = pickBakeTarget();
+  if (target < 0) return;
+  if (surfaceBake.body !== target) startSurfaceBake(target);
   if (surfaceBake.ready) return;
 
   const encoder = device.createCommandEncoder();
@@ -140,7 +161,7 @@ function updateSurfaceBake() {
 
 /** Uniform slots 72..75: baked record slot + 1, texel footprint, last mip. */
 function writeSurfaceBakeUniforms(uniforms) {
-  const slot = surfaceBake.ready && surfaceBake.body === focus && !surfaceBakeDisabled() ? bodySlot[focus] : -1;
+  const slot = surfaceBake.ready && surfaceBake.body >= 0 && !surfaceBakeDisabled() ? bodySlot[surfaceBake.body] : -1;
   uniforms[72] = slot >= 0 ? slot + 1 : 0;
   uniforms[73] = BAKE_TEXEL_FOOTPRINT;
   uniforms[74] = BAKE_LEVELS - 1;

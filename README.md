@@ -94,17 +94,16 @@ Solaris requires **WebGPU**:
 | `G` | Free view: fly with no reference world, mouse turns about the camera's own axes |
 | `Y` | Start / stop the cinematic tour (one continuous journey; `←`/`→` jump between worlds, `Esc` or input ends it) |
 | Click label / minimap | Travel to clicked world |
-| `Space` | Toggle smooth cinematic orbit of focused world |
-| `,` / `.` / `P` / `T` | Reverse / speed up (up to 10 yr/s) / pause / jump to real-time Now |
+| `\` | Toggle smooth cinematic orbit of focused world |
+| `+` / `-` / `,` / `.` / `P` / `T` | Speed up / slow & reverse (up to 10 yr/s) / pause / jump to real-time Now |
 | `Z` / `X` / `C` (`Alt+Scroll`) | Telescopic FOV zoom in / out / reset 50° |
-| `+` / `-` | Exposure compensation in 0.5 EV steps |
 | `O` / `L` / `N` / `I` | Toggle orbits / names / orrery minimap / scientific info |
-| `F` / `K` / `U` / `J` / `V` | Photo Mode (hide HUD) / save PNG snapshot (4K, 8K with `?snap8k`) / cycle photo filter (Mono, Warm, Cool) / cycle tone mapping (ACES, AgX, PBR Neutral) / toggle 1:1 true scale |
+| `F` / `K` / `U` / `J` / `V` | Photo Mode (hide HUD & show capture bar; `K` saves 4K/8K PNG inside Photo Mode) / cycle photo filter / cycle tone mapping / toggle 1:1 true scale |
 | `Share` button | Copy a link that reproduces the view: world, camera position and direction, date, time rate, scale, FOV and toggles (the address bar also follows the view) |
 | `Ctrl` / `Cmd` + `K` | Open the searchable command palette (world picker) |
-| `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / open or close menu |
+| `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / 1st `Esc` unlocks cursor for HUD menus, 2nd `Esc` opens or resumes Title Screen |
 | URL hash (`#saturn`, `#vesta`) | Deep-link directly to any planet, dwarf planet, asteroid, comet, moon, or probe |
-| URL query | `?date=2026-08-12T17:47:00Z` simulation date, `cam`/`look`/`speed`/`fov`/`ev`/`orbits`/`names`/`map`/`info`/`follow` shared-view state, `?q=high` (`medium`, `low`) detail preset, `?scale=true` true 1:1 distances, adaptive resolution (default on high; `?noadaptive` disables), `?perf=1` GPU timestamp telemetry, `?histogram=1` compute auto-exposure, `?tone=agx` (or `pbr`) tone mapping, `?native60` FXAA native-resolution 60 fps preset, `?render=1600x900` forced profiling resolution, `?snap8k` 8K photo snapshot, `?nobake` procedural surfaces only, `?dbg=nosky,nobody,nocaster,…` debug passes, `?shot=1` headless verification mode |
+| URL query | `?date=2026-08-12T17:47:00Z` simulation date, `cam`/`look`/`speed`/`fov`/`orbits`/`names`/`map`/`info`/`follow` shared-view state, `?q=high` (`medium`, `low`) detail preset, `?scale=true` true 1:1 distances, adaptive resolution (default on high; `?noadaptive` disables), `?perf=1` GPU timestamp telemetry, `?histogram=1` compute auto-exposure, `?tone=agx` (or `pbr`) tone mapping, `?native60` FXAA native-resolution 60 fps preset, `?render=1600x900` forced profiling resolution, `?snap8k` 8K photo snapshot, `?nobake` procedural surfaces only, `?dbg=nosky,nobody,nocaster,…` debug passes, `?shot=1` headless verification mode |
 
 ## Repository Structure
 

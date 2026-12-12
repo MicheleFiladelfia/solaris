@@ -39,16 +39,19 @@ function hideLabelElement(element) {
  * Decide whether body `index` is allowed to show a label in this view.
  * When a focused world fills the frame, only its own moons remain useful.
  */
-function shouldShowLabel(body, index, closeUp) {
+function shouldShowLabel(body, index, closeUp, sysFocus, solarSystemFar) {
   if (!labels) return false;
   // The tour names only the system on screen: the world and its larger moons.
   if (tour) return (index === focus || BODY[index].parent === focus) && BODY[index].R * 6371 > 150;
+  // Zoomed far out: replace "Sun" with "Solar System" and hide tiny overlapping worlds.
+  if (solarSystemFar) return index === 0;
   // The Sun is labelled whenever it is not the world filling the frame: from
   // the outer system it is the one landmark everything else clusters around.
   if (body.kind === 0) return !closeUp;
-  const focused = BODY[focus];
-  const isFocused = index === focus;
-  const isMoonOfFocus = body.parent === focus && focus !== 0;
+  if (sysFocus < 0) return !!body.el;
+  const focused = BODY[sysFocus];
+  const isFocused = index === sysFocus;
+  const isMoonOfFocus = body.parent === sysFocus && sysFocus !== 0;
   const isSiblingMoon = body.parent === focused.parent && focused.orbit;
   if (!(body.el || isFocused || isMoonOfFocus || isSiblingMoon)) return false;
   if (closeUp && (isFocused || !isMoonOfFocus)) return false;
@@ -90,17 +93,24 @@ function updateLabels() {
   const cssWidth = canvas.clientWidth;
   const cssHeight = canvas.clientHeight;
   const angularScale = (cssHeight * 0.5) / tanHalfFov;
-  const focusAngularRadius = atan2(BODY[focus].R, max(bodyDistances[focus], BODY[focus].R));
-  const closeUp = focusAngularRadius > 0.1;
+  const sysFocus = freeView ? activeSystemFocus() : focus;
+  const closeUp = sysFocus >= 0 && atan2(BODY[sysFocus].R, max(bodyDistances[sysFocus], BODY[sysFocus].R)) > 0.1;
+  const outerOrbitRadius = compressHeliocentricRadius(30.1);
+  const outerSpanPx = (outerOrbitRadius / max(bodyDistances[0], 1)) * angularScale;
+  const solarSystemFar = !tour && !closeUp && bodyDistances[0] > outerOrbitRadius * 2.5 && outerSpanPx < 72;
+  if (labelElements[0]) {
+    const sunLabel = solarSystemFar ? T('solarSystem') : BODY[0].name;
+    if (labelElements[0].textContent !== sunLabel) labelElements[0].textContent = sunLabel;
+  }
 
   for (const element of labelElements) hideLabelElement(element);
 
   const candidates = [];
   for (let i = 0; i < BODY.length; i++) {
-    if (!BODY[i].unlaunched && shouldShowLabel(BODY[i], i, closeUp)) candidates.push(i);
+    if (!BODY[i].unlaunched && shouldShowLabel(BODY[i], i, closeUp, sysFocus, solarSystemFar)) candidates.push(i);
   }
   // Focus first, then the Sun, planets, then the rest: important labels win the space.
-  candidates.sort((a, b) => (a === focus ? -1 : b === focus ? 1 : BODY[a].kind - BODY[b].kind));
+  candidates.sort((a, b) => (a === sysFocus ? -1 : b === sysFocus ? 1 : BODY[a].kind - BODY[b].kind));
   const sunPoint = project(BODY[0].pos[0], BODY[0].pos[1], BODY[0].pos[2]);
 
   placedLabels.length = 0;
@@ -123,7 +133,7 @@ function updateLabels() {
     // A world that sits within a few pixels of its primary has merged into
     // it (Mercury on the Sun from 100 AU, a moon on its planet from afar):
     // its label would only mislabel the primary.
-    if (index !== focus && index !== 0) {
+    if (index !== sysFocus && index !== 0) {
       const primaryPoint = body.parent > 0
         ? project(BODY[body.parent].pos[0], BODY[body.parent].pos[1], BODY[body.parent].pos[2])
         : sunPoint;
@@ -135,7 +145,7 @@ function updateLabels() {
 
     const angularRadius = atan2(body.R, max(bodyDistances[index], body.R)) * angularScale;
     const labelX = point[0] + max(angularRadius, 0) + 12;
-    const labelWidth = body.name.length * 6.6 + 14;
+    const labelWidth = element.textContent.length * 6.6 + 14;
     if (overlapsPlacedLabel(labelX, point[1], labelWidth)) {
       hideLabelElement(element);
       continue;
@@ -146,6 +156,6 @@ function updateLabels() {
     element.tabIndex = 0;
     if (element.classList.contains('hide')) element.classList.remove('hide');
     element.style.transform = `translate(${labelX.toFixed(1)}px,${point[1].toFixed(1)}px) translate(0,-50%)`;
-    element.style.opacity = index === focus ? '1.0' : '0.78';
+    element.style.opacity = (!freeView && index === focus) || solarSystemFar ? '1.0' : '0.78';
   }
 }

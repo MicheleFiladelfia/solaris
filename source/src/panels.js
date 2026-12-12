@@ -56,7 +56,7 @@ function bodyMatchesQuery(body, query) {
 function createPickerButton(body, index) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = index === focus ? 'pi on' : 'pi';
+  button.className = (!freeView && index === focus) ? 'pi on' : 'pi';
   const parentName = body.parent > 0 ? BODY[body.parent].name : '';
   button.innerHTML = `<span>${body.name}</span><small>${parentName}</small>`;
   button.onclick = () => {

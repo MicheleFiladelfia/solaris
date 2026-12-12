@@ -8,11 +8,11 @@
 <meta name="description" content="Solaris: an ultrarealistic procedural solar system rendered in WebGPU, computed from Keplerian elements and mathematics.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Solaris — an ultrarealistic solar system, made of code">
-<meta property="og:description" content="43 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
+<meta property="og:description" content="66 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
 <meta property="og:image" content="assets/preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Solaris — an ultrarealistic solar system, made of code">
-<meta name="twitter:description" content="43 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
+<meta name="twitter:description" content="66 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
 <meta name="twitter:image" content="assets/preview.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='12' fill='%23ffb765'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='10' fill='none' stroke='%23ffffff66' stroke-width='2'/%3E%3C/svg%3E">
 <title>Solaris — an ultrarealistic solar system, made of code</title>
@@ -162,6 +162,11 @@ body.g #lab{opacity:1}
   opacity:0;transition:opacity .22s,transform .22s;white-space:nowrap;box-shadow:0 12px 36px #000a}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 body.photo #hud,body.photo #tip,body.photo #map,body.photo #lab,body.photo .pop,body.photo #i,body.photo #touch{opacity:0!important;pointer-events:none!important}
+body.fv #hud .hb.w{color:#dad3c8;font-weight:500}
+#photobar{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:8px;
+  padding:6px 10px;border:1px solid #ffffff24;background:rgba(8,10,15,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:3px;
+  font:400 10px/1 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:#c9c1b5;opacity:0;pointer-events:none;transition:opacity .25s}
+body.photo #photobar{opacity:.88;pointer-events:auto}
 /* ---------- cinematic tour ---------- */
 body.tour #hud,body.tour #tip,body.tour #map,body.tour #lab,body.tour .pop,body.tour #i,body.tour #touch,body.tour #toast{opacity:0!important;pointer-events:none!important}
 .lbx{position:fixed;left:0;right:0;height:0;background:#000;z-index:3;pointer-events:none;transition:height 1.4s cubic-bezier(.6,0,.2,1)}
@@ -243,12 +248,12 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   <div class="q" id="q"><span id="ql">Detail</span><button type="button" aria-pressed="false">High</button><button type="button" aria-pressed="false">Medium</button><button type="button" aria-pressed="false">Low</button></div>
   <div class="keys" id="keys">
     <b>W A S D</b><div>Fly · <b>Space</b> up · <b>Shift</b> down · <b>Option/Alt</b> fast · <b>Scroll</b> zoom</div>
-    <b>1 – 9, 0</b><div>Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 43 worlds</div>
+    <b>1 – 9, 0</b><div>Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 66 worlds</div>
     <b>[ ] · R · G</b><div>Previous / next world · recenter view · <b>\</b> orbit cam · <b>G</b> follow target · <b>Y</b> Grand Tour · <b>B</b> inside Saturn’s rings</div>
-    <b>, . · P T</b><div>Reverse / speed up / pause / real-time Now</div>
-    <b>Z X C · + -</b><div>Telescope FOV zoom in / out / reset 50° · exposure EV</div>
+    <b>+ - · , .</b><div>Faster / slower or reverse time · <b>P</b> pause · <b>T</b> real-time Now</div>
+    <b>Z X C</b><div>Telescope FOV zoom in / out / reset 50°</div>
     <b>O L N I</b><div>Orbits · labels · minimap · scientific info</div>
-    <b>F K V</b><div>Photo mode · PNG snapshot · 1:1 true scale</div>
+    <b>F K U V</b><div>Photo mode (<b>K</b> snapshot inside) · filter · 1:1 true scale</div>
     <b>H M Esc</b><div>Telemetry · sound · menu</div>
   </div>
   <div class="ft" id="ft">Scale: body sizes and moon distances are true; heliocentric distances are compressed by default (toggle <b>V</b> for 1:1 scale). Orbits, IAU poles, planet phases and eclipses are approximate.</div>
@@ -256,10 +261,10 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 
 <div id="hud" tabindex="-1">
   <div class="t"><span id="dt">—</span><input id="dp" type="date" min="1800-01-01" max="2100-01-01" aria-label="Jump to date"><button id="bn" class="hb" type="button" title="Jump to real-time UTC (T)" aria-keyshortcuts="T">Now</button><button id="bev" class="hb" type="button" title="Astronomical events" aria-haspopup="dialog" aria-expanded="false">Events</button></div>
-  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" aria-keyshortcuts="P" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (.)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (, / .)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-keyshortcuts="Tab Control+K Meta+K" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button> · <span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="evt" class="meta" title="Exposure compensation">0 EV</span> · <span id="distt" class="meta">—</span></div>
+  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (- / ,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" aria-keyshortcuts="P" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (+ / .)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (- / +)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-keyshortcuts="Tab Control+K Meta+K" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button> · <span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></div>
 </div>
 <div id="pick" class="pop" role="region" aria-label="World picker">
-  <input id="pks" type="search" aria-label="Search worlds and spacecraft" placeholder="Search 43 worlds &amp; probes…">
+  <input id="pks" type="search" aria-label="Search worlds and spacecraft" placeholder="Search 66 worlds &amp; probes…">
   <div id="pkl"></div>
 </div>
 <div id="evp" class="pop" role="region" aria-label="Astronomical events">
@@ -280,11 +285,15 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   <button id="tc" class="tb" type="button" aria-pressed="false" title="Slowly circle the selected world (\)" aria-keyshortcuts="\">Auto-orbit</button>
   <button id="tg" class="tb" type="button" aria-pressed="false" title="Free view: fly with no reference world, Q/E roll (G)" aria-keyshortcuts="G">Free view</button>
   <button id="tv" class="tb" type="button" aria-pressed="false" title="Toggle 1:1 true scale (V)" aria-keyshortcuts="V">1:1</button>
-  <button id="tf" class="tb" type="button" aria-pressed="false" title="Photo mode (F)" aria-keyshortcuts="F">Photo</button>
-  <button id="tk" class="tb" type="button" title="Save PNG snapshot (K)" aria-keyshortcuts="K">Snap</button>
+  <button id="tf" class="tb" type="button" aria-pressed="false" title="Photo mode — hide HUD & snap PNG (F)" aria-keyshortcuts="F">Photo</button>
   <button id="tshare" class="tb" type="button" title="Copy shareable link">Share</button>
   <button id="ts" class="tb on" type="button" aria-pressed="true" title="Toggle sound (M)" aria-keyshortcuts="M">Sound</button>
   <button id="tu" class="tb" type="button" title="Menu (Esc)" aria-keyshortcuts="Escape" aria-expanded="true">Menu</button>
+</div>
+<div id="photobar" role="region" aria-label="Photo mode controls">
+  <span id="photohint">Press K to snap · U filter</span>
+  <button id="tk" class="tb" type="button" title="Save high-res PNG snapshot (K)" aria-keyshortcuts="K">Snap (K)</button>
+  <button id="texit" class="tb" type="button" title="Exit photo mode (F / Esc)">Exit</button>
 </div>
 <div id="touch" role="group" aria-label="Touch flight controls">
   <button type="button" tabindex="-1" data-k="u" aria-label="Ascend">＋</button>

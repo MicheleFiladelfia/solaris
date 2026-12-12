@@ -249,8 +249,10 @@ function frame(now) {
   if (dt > 0.1) dt = 0.1;
   if (dt < 0) dt = 0;
 
-  clock.animSeconds += dt;
   simulationSpeed = tour ? tourRate() : SPEEDS[speedIndex];
+  if (tour || simulationSpeed !== 0) {
+    clock.animSeconds += dt * (tour ? 1 : Math.sign(simulationSpeed));
+  }
   if (tour) advanceTourClock(dt);
   else if (!headlessMode && simulationSpeed) {
     const unclamped = clock.simDays + dt * simulationSpeed;

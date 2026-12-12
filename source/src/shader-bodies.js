@@ -521,19 +521,21 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     for (var i = 0; i < 28; i++) {
       settled = max(settled, smoothstep(1.25, 0.55, geoRegion(popP, LIT_REGIONS[i])) * LIT_DENSITY[i]);
     }
-    // A thresholded pattern smaller than a pixel must read as its average
-    // coverage, not as the threshold of its mean (which is zero): that is what
-    // turns Europe into a continuous glow when seen from afar.
-    let urbanWeb = mix(smoothstep(0.54, 0.84, fbmL(p * 180.0 + 13.0, 3, fp * 180.0)), 0.30, smoothstep(0.12, 0.5, fp * 180.0));
-    let urbanRoad = mix(smoothstep(0.72, 0.93, ridged(p * 320.0 + 7.0, 2, fp * 320.0)), 0.16, smoothstep(0.12, 0.5, fp * 320.0));
-    let urbanCluster = mix(smoothstep(0.40, 0.80, fbmL(p * 260.0 + 3.1, 3, fp * 260.0)), 0.42, smoothstep(0.12, 0.5, fp * 260.0));
-    let metro = clamp01(hubSum) * (0.55 + 0.45 * urbanWeb + 0.60 * urbanRoad)
-      + clamp01(coreSum) * (0.45 + 0.85 * urbanCluster);
+    let hubCore = clamp01(coreSum * 0.85);
+    let hubHalo = clamp01(hubSum);
+    let urbanWeb = smoothstep(0.58, 0.86, fbmL(p * 190.0 + 13.0, 3, fp * 190.0));
+    let urbanRoad = pow(smoothstep(0.76, 0.94, ridged(p * 340.0 + 7.0, 2, fp * 340.0)), 1.6);
+    let urbanCluster = smoothstep(0.45, 0.82, fbmL(p * 260.0 + 3.1, 3, fp * 260.0));
+    let pinDense = cityGrid(p, 260.0, fp, 0.34, 11.0) * 1.15
+      + cityGrid(p + vec3f(0.41, 0.17, 0.63), 520.0, fp, 0.38, 29.0) * 0.95;
+    let pinTowns = cityGrid(popP, 220.0, fp, 0.72, 47.0) * 1.35
+      + cityGrid(p + vec3f(0.19, 0.53, 0.31), 460.0, fp, 0.78, 73.0) * 1.05;
+    let metro = hubHalo * (pinDense * (0.55 + 0.65 * urbanWeb) + urbanRoad * 0.42)
+      + hubCore * (pinDense * 0.75 + urbanCluster * 0.40);
     // empty lands stay dark: deserts, rainforest, the boreal and polar north
     let empty = max(max(desert * 0.92, rainforest * 0.85), smoothstep(0.95, 1.12, alat) * 0.85);
-    let towns = mix(smoothstep(0.66, 0.90, fbmL(popP * 240.0 + 41.0, 3, fp * 240.0)), 0.16, smoothstep(0.12, 0.5, fp * 240.0))
-      * (settled * 1.6 + 0.025 * smoothstep(0.30, 0.62, moisture));
-    let sparks = mix(smoothstep(0.70, 0.92, fbmL(p * 460.0 + 17.0, 2, fp * 460.0)), 0.12, smoothstep(0.12, 0.5, fp * 460.0)) * (clamp01(hubSum * 1.5) + settled);
+    let towns = pinTowns * (settled * 1.45 + 0.020 * smoothstep(0.30, 0.62, moisture));
+    let sparks = cityGrid(p, 760.0, fp, 0.76, 91.0) * (clamp01(hubSum * 1.3) + settled) * 0.95;
     // Electric light by era: almost nothing before 1880 (gas and oil lamps
     // are invisible from orbit), cities then grow brighter through the 20th
     // century, and lit area still grows ~2 % a year (Kyba et al. 2017).
@@ -541,7 +543,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let eraY = 2000.0 + U.misc.x / 365.25;
     let metroEra = pow(smoothstep(1885.0, 1990.0, eraY), 2.5) * mix(0.82, 1.0, smoothstep(1990.0, 2025.0, eraY));
     let townEra = pow(smoothstep(1915.0, 2010.0, eraY), 2.0);
-    cityLights = (metro * 1.15 * metroEra + (towns * 0.75 + sparks * 1.10) * townEra) * land * popLat * (1.0 - empty);
+    cityLights = (metro * 0.88 * metroEra + (towns * 0.52 + sparks * 0.78) * townEra) * land * popLat * (1.0 - empty);
     let led = smoothstep(0.45, 0.75, fbmL(popP * 30.0 + 61.0, 2, fp * 30.0));
     lightTint = mix(vec3f(1.0, 0.60, 0.24), vec3f(0.96, 0.86, 0.70), led * 0.6);
   }
@@ -1289,7 +1291,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       if (dot(p, sunObj) < 0.05) {
         let lat = asin(clamp(p.z, -1.0, 1.0));
         let zone = smoothstep(0.62, 0.85, alat) * select(0.55, 1.0, lat > 0.0) + 0.35 * exp(-pow((alat - 0.30) / 0.06, 2.0));
-        let cellUV = vec2f(lon * cos(lat), lat) / 0.035;
+        let cellUV = vec2f(lon * max(cos(lat), 0.05), lat) / 0.035;
         let cell = floor(cellUV);
         let epoch = floor(U.cam.w / 90.0 + hash13(vec3f(cell, 5.0)));
         if (hash13(vec3f(cell, epoch + 2.0)) < zone * 0.05) {
@@ -1297,7 +1299,8 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
           let d = length(cellUV - (cell + 0.3 + 0.4 * vec2f(h, fract(h * 5.7))));
           let beat = fract(U.cam.w * (0.25 + 0.4 * h) + h * 9.0);
           let flash = exp(-beat * 22.0) + 0.5 * exp(-abs(beat - 0.15) * 40.0);
-          s.emis += vec3f(0.78, 0.86, 1.0) * flash * exp(-d * d * 4.0) * 0.6;
+          // Window smoothly inside the cell so flashes never clip at square cell edges.
+          s.emis += vec3f(0.78, 0.86, 1.0) * flash * exp(-d * d * 50.0) * smoothstep(0.30, 0.12, d) * 0.65;
         }
       }
     }
@@ -2326,24 +2329,22 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     // radial penumbral filaments
     let fil = 0.78 + 0.44 * fbmL(sw * 520.0, 2, fp * 520.0);
     // Wavelength-dependent limb darkening (Neckel & Labs): the limb is both
-    // dimmer and redder than the centre of the disc.
+    // dimmer and deeper amber than the incandescent white-gold centre.
     let m = max(muD, 0.02);
-    let ld = vec3f(pow(m, 0.42), pow(m, 0.54), pow(m, 0.72)) * 0.86 + vec3f(0.14, 0.09, 0.05);
-    // A resolved disc is shown as through a solar filter: golden, deepening to
-    // orange at the limb, with the surface held below clipping. A small disc is
-    // the dazzling white source it really is.
+    let ld = vec3f(pow(m, 0.42), pow(m, 0.58), pow(m, 0.82)) * 0.88 + vec3f(0.12, 0.07, 0.03);
+    // Smoothly bridge from an incandescent white solar disc at afar to resolved
+    // photospheric granulation, sunspots, and warm limb darkening up close
+    // without snapping to dark orange-red.
     let discAng = asin(clamp(b.e.x / max(length(b.c.xyz - U.cam.xyz), 1e-3), 0.0, 1.0));
-    let filt = smoothstep(0.016, 0.075, discAng);
-    let tone = mix(vec3f(1.0, 0.91, 0.76), vec3f(1.0, 0.60, 0.20) * mix(vec3f(1.0, 0.62, 0.40), vec3f(1.0, 1.08, 1.18), smoothstep(0.0, 0.85, muD)), filt);
-    var plasma = tone * ld * mix(1.0, gran, 1.0 + 1.1 * filt);
-    plasma = mix(plasma, plasma * vec3f(0.56, 0.45, 0.33) * fil, clamp01(penumbra - umbra));
-    plasma = mix(plasma, plasma * vec3f(0.16, 0.10, 0.06), umbra);
+    let filt = smoothstep(0.012, 0.16, discAng);
+    let discTone = mix(vec3f(1.0, 0.62, 0.28), vec3f(1.0, 0.94, 0.82), pow(smoothstep(0.0, 0.88, muD), 0.60));
+    let tone = mix(vec3f(1.0, 0.96, 0.88), discTone, filt);
+    var plasma = tone * ld * mix(1.0, gran, 0.85 + 0.95 * filt);
+    plasma = mix(plasma, plasma * vec3f(0.62, 0.50, 0.36) * fil, clamp01(penumbra - umbra));
+    plasma = mix(plasma, plasma * vec3f(0.18, 0.11, 0.07), umbra);
     // faculae are only visible near the limb
     plasma += vec3f(0.55, 0.48, 0.36) * facula * pow(1.0 - muD, 1.6) * (1.0 - penumbra);
-    // Seen with an exposure set for the outer system the disc would be
-    // thousands of times over white: no limb could be anti-aliased and every
-    // filter around it would clip to its own square footprint.
-    let radiance = min(8.0, mix(5.0, 1.0, filt) / max(U.misc2.z, 1e-3));
+    let radiance = min(8.0, mix(5.2, 1.45, filt) / max(U.misc2.z, 1e-3));
     o.col = vec4f(plasma * radiance * cover, cover);
     return o;
   }
@@ -2568,9 +2569,6 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     col = mix(col * (1.0 - s.cloud * 0.30), cloudLit, min(s.cloud, 0.96));
   }
   let night = smoothstep(0.18, -0.30, ndl);
-  if (b.g.w > 0.08) {
-    col += s.alb * vec3f(0.95, 0.84, 0.64) * b.s.x * b.g.w * 0.022 * (1.0 - abs(nObj.z) * 0.55) * night;
-  }
   // true directional planetshine from parent world (Earthshine, Jupitershine, Saturnshine)
   let parIdx = i32(b.m1.w);
   if (parIdx >= 0) {
@@ -2588,6 +2586,7 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
   // black. The ring lights the hemisphere that faces it, and its brightness
   // follows the solar elevation above the ring plane.
   if (b.g.z > b.g.y * 1.2) {
+    let ringAlbedo = clamp(b.g.w * b.g.w, 0.0, 1.0);
     let ringUp = select(-1.0, 1.0, sunObj.z >= 0.0);
     // The lit face of the rings lights the hemisphere that faces them; the
     // unlit face still transmits a fraction of the light.
@@ -2599,7 +2598,7 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     // only the sunlit hemisphere is filled: the rings cannot light the night side
     // from inside the shadow cone, and the day side is what the shadow band cuts.
     let shadowFill = (1.0 - ringT) * smoothstep(-0.02, 0.06, ndl);
-    col += s.alb * vec3f(0.90, 0.92, 0.96) * b.s.x * (face * ringLit * 0.26 + shadowFill * 0.085);
+    col += s.alb * vec3f(0.90, 0.92, 0.96) * b.s.x * ringAlbedo * (face * ringLit * 0.26 + shadowFill * 0.085);
   }
   if (kind == 3u || kind == 6u || kind == 7u || kind == 9u || kind == 11u) {
     col += s.emis * (1.0 - smoothstep(-0.12, 0.0, ndl)) * (1.0 - s.cloud * 0.75) * b.s.x;
@@ -2678,10 +2677,8 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let dist = max(length(oc), 1e-3);
     let discAng = asin(clamp(R / dist, 0.0, 1.0));
     let ang = atan2(perp, tc);
-    // Two regimes. Close up the disc is resolved and surrounded by a faint
-    // corona and a few prominences. Far away the Sun is a dazzling point whose
-    // appearance is the glare of the observer's optics.
-    let far = smoothstep(0.060, 0.016, discAng);
+    // Smoothly blend from far optical glare to resolved corona and warm chromosphere
+    let far = smoothstep(0.16, 0.012, discAng);
     let haloR = 0.16;
     let xMax = max(4.5, haloR * dist / R);
     if (x < 0.985 || x > mix(4.5, xMax, far)) { discard; }
@@ -2709,8 +2706,8 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       let k = (0.11 * exp(-(x - 1.0) * 9.0) + 0.034 / pow(max(x, 1.0), 3.4))
         * ((0.30 + 1.20 * smoothstep(0.30, 0.75, streamer)) * (0.25 + 1.50 * smoothstep(0.28, 0.76, rays)) * eq + plumes)
         * (0.75 + 0.50 * cycC);
-      col = mix(vec3f(1.0, 0.62, 0.28), vec3f(0.98, 0.90, 0.80), smoothstep(1.0, 1.7, x)) * k * win * edge;
-      // chromosphere and prominences: thin, H-alpha red, only here and there
+      col = mix(vec3f(1.0, 0.84, 0.62), vec3f(0.98, 0.93, 0.86), smoothstep(1.0, 1.8, x)) * k * win * edge;
+      // chromosphere and prominences: thin, H-alpha glow along the magnetic arches
       let chromo = exp(-(x - 1.0) * 130.0) * edge;
       let arch = smoothstep(0.66, 0.84, fbm(dir * 5.0 + vec3f(8.0, tm * 2.0, 0.0), 3));
       // arcs of plasma: thin filaments where a warped noise crosses its mean
@@ -2718,8 +2715,8 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       let thread = pow(clamp01(1.0 - abs(fbm(q, 4) - 0.5) * 9.0), 2.0);
       let height = exp(-max(x - 1.0, 0.0) / (0.025 + 0.085 * smoothstep(0.45, 0.80, loops))) * edge;
       let prom = thread * height * arch;
-      col += vec3f(1.0, 0.30, 0.07) * (chromo * 0.35 + prom * 1.25);
-      col *= 5.2 * (1.0 - far);
+      col += vec3f(1.0, 0.42, 0.14) * (chromo * 0.30 + prom * 1.15);
+      col *= 4.6 * (1.0 - far);
     }
     if (far > 0.001 && ang < haloR) {
       let q = max(ang - discAng, 0.0);
@@ -3160,8 +3157,10 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
       hue = vec3f(0.84, 0.91, 1.0); alb = 0.62;
     }
   } else if (b.k.w < 1.5) {
-    // Uranus, Neptune, Jupiter are dark low-albedo systems, not scaled Saturns.
-    hue = vec3f(0.58, 0.66, 0.74); alb = 0.30;
+    // Uranus's rings: icy-rocky neutral/cool slate, noticeably brighter epsilon ring.
+    let epsBand = smoothstep(1.94, 2.02, r);
+    hue = mix(vec3f(0.60, 0.68, 0.78), vec3f(0.78, 0.85, 0.92), epsBand);
+    alb = mix(0.32, 0.48, epsBand);
   } else if (b.k.w < 2.5) {
     hue = vec3f(0.48, 0.56, 0.72); alb = 0.13;
   } else {
@@ -3181,7 +3180,7 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
   let km = ringDoubling(tau, wSingle);
   let geom = clamp(2.0 * mu0 / (mu0 + muV), 0.0, 2.0);
   let msLift = select(1.0, mix(1.0, 1.75, clamp01(tau * 0.8) * (1.0 - smoothstep(0.04, 0.42, mu0))), b.k.w < 0.5);
-  let refl = km.x * geom * msLift * (0.52 + 0.62 * ph) * opp * select(1.4, 2.05, b.k.w < 0.5);
+  let refl = km.x * geom * msLift * (0.52 + 0.62 * ph) * opp * select(1.75, 2.05, b.k.w < 0.5);
   // Albedo structure: radial ringlets at several scales, faded before they can
   // alias. The optically thick B ring shows its internal structure here rather
   // than in the optical depth.
@@ -3369,7 +3368,7 @@ struct O {
   let bigFrac = smoothstep(0.8, 6.0, q.w / KM_W);
   let energy = mix(0.006, 0.62, bigFrac) * clamp(px / 1.5, 0.0, 1.0) * cover * cover;
   o.light = vec3f(dot(L, U.rgt.xyz), dot(L, U.upv.xyz), -dot(L, U.fwd.xyz));
-  let pe = w2b(b, wp) / b.e.xyz;
+  let pe = w2b(b, wp - b.c.xyz) / b.e.xyz;
   let sd = normalize(w2b(b, L));
   var shadow = 1.0;
   if (dot(pe, sd) < 0.0) {
@@ -3381,7 +3380,9 @@ struct O {
   // gaps leave particles fully lit; the B ring buries them in its own material.
   let tauLocal = select(0.0, particleTau(b, r), b.k.w < 0.5);
   let selfShadow = exp(-0.5 * tauLocal / max(abs(sd.z), 0.05));
-  let bright = b.s.x * q1.x * (0.24 + 0.90 * phase) * energy * shadow * selfShadow * 0.70;
+  let ringCamD = length(U.cam.xyz - wp) / max(b.e.x, 1e-4);
+  let nearFade = select(1.0, smoothstep(0.05, 0.14, ringCamD), b.k.w < 0.5);
+  let bright = b.s.x * q1.x * clamp(b.g.w, 0.0, 1.0) * (0.24 + 0.90 * phase) * energy * shadow * selfShadow * nearFade * 0.70;
   o.col = hue * bright;
   return o;
 }
@@ -3452,6 +3453,7 @@ struct O {
   @location(3) @interpolate(flat) col: vec3f,
   @location(4) @interpolate(flat) sun: vec3f,    // direction to the Sun, world
   @location(5) @interpolate(flat) fill: vec4f,   // lit face of the ring plane, strength
+  @location(6) @interpolate(flat) fade: f32,     // opacity fade across grid cascades & near clip
 };
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
@@ -3485,16 +3487,15 @@ struct O {
   let wp = b.c.xyz + b2w(b, local);
   let d = wp - U.cam.xyz;
   let zf = dot(d, U.fwd.xyz);
-  // a steep size distribution: many small pieces, a few large ones
-  var size = cell * Rp * (0.05 + 0.42 * pow(h2.y, 4.0));
+  // a steep size distribution: many small pieces, a few large ones; radius stays
+  // physically fixed per fragment so turning or flying never shrinks/grows rocks.
+  let size = cell * Rp * (0.05 + 0.42 * pow(h2.y, 4.0));
   let dist = length(d);
-  // Each grid owns an annulus around the camera: the next finer grid covers
-  // the inner quarter, so large far pieces never land next to the camera.
-  size *= 1.0 - smoothstep(reach * 0.70, reach, dist / Rp);
-  if (level > 0u) { size *= smoothstep(reach * 0.12, reach * 0.24, dist / Rp); }
-  // the camera may fly straight through: a fragment closer than its own size
-  // is simply not drawn
-  if (size <= 0.0 || dist < size * 2.2 || zf <= size * 1.6) { return o; }
+  let rDist = dist / Rp;
+  var fade = 1.0 - smoothstep(reach * 0.68, reach * 0.98, rDist);
+  if (level > 0u) { fade *= smoothstep(reach * 0.12, reach * 0.24, rDist); }
+  fade *= smoothstep(size * 1.8, size * 3.0, dist) * smoothstep(size * 1.4, size * 2.2, zf);
+  if (fade <= 0.01 || size <= 0.0 || dist < size * 1.8 || zf <= size * 1.4) { return o; }
   let pix = size * (U.scr.y * 0.5) / (zf * U.fwd.w);
   if (pix < 0.35) { return o; }
   let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
@@ -3526,6 +3527,7 @@ struct O {
   var ice = mix(vec3f(0.93, 0.88, 0.80), vec3f(0.96, 0.95, 0.93), h.z);
   ice *= mix(vec3f(0.70, 0.62, 0.52), vec3f(1.0), smoothstep(1.44, 1.62, r));
   o.col = ice * (0.80 + 0.30 * h2.z) * b.s.x * shadow;
+  o.fade = fade;
   return o;
 }
 fn rockSdf(p: vec3f, axes: vec3f, seed: f32) -> f32 {
@@ -3584,10 +3586,11 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let ringFill = in.fill.w * 0.16 * (0.5 + 0.5 * dot(n, Fl));
   let tex = 0.80 + 0.40 * vnoise(pl * 9.0 + in.axes.w) - 0.07 * smoothstep(0.55, 0.85, vnoise(pl * 3.0 - in.axes.w));
   let col = in.col * tex * (direct * 1.6 + ringFill + 0.012);
-  o.col = vec4f(col * cover, cover);
+  let alpha = cover * in.fade;
+  o.col = vec4f(col * alpha, alpha);
   // only the solid core writes depth, so a soft rim never hides a fragment
   // that is drawn later behind it
-  o.d = select(1e-9, depthOf(tc * size, rd), cover > 0.5);
+  o.d = select(1e-9, depthOf(tc * size, rd), alpha > 0.5);
   return o;
 }
 `;
@@ -3631,8 +3634,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (bodyLen > 1e-4) {
     let along = dot(wp, toBody / bodyLen);
     let perp = sqrt(max(dot(wp, wp) - along * along, 0.0));
-    let rBody = max(b.e.x, max(b.e.y, b.e.z)) * 1.01;
-    if (along > bodyLen && perp < rBody) { return; }
+    let rBody = min(b.e.x, min(b.e.y, b.e.z)) * 0.98;
+    if (along > bodyLen && perp * bodyLen < rBody * length(wp)) { return; }
   }
   let d = wp - U.cam.xyz;
   let zf = dot(d, U.fwd.xyz);

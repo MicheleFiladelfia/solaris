@@ -199,8 +199,8 @@ function initTouchPad() {
       else if (key === 'b') movement.backward = value;
       else if (key === 'l') movement.left = value;
       else if (key === 'r') movement.right = value;
-      else if (key === 'u') movement.up = value;
-      else if (key === 'd') movement.down = value;
+      else if (key === 'u') movement.rise = value;
+      else if (key === 'd') movement.sink = value;
       button.classList.toggle('on', !!value);
     };
 

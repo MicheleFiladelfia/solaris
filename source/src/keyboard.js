@@ -24,6 +24,13 @@ function toggleInfoCard() {
 }
 
 function toggleCinematicOrbit() {
+  if (!cinematicOrbitTime && freeView) {
+    const sysIdx = activeSystemFocus();
+    if (sysIdx >= 0) focus = sysIdx;
+    freeView = false;
+    followFocus = true;
+    applyBodyClass();
+  }
   cinematicOrbitTime = cinematicOrbitTime ? 0 : 0.05;
 }
 
@@ -51,6 +58,7 @@ function handleEscape() {
   else if (menuOpen) {
     experienceBegun = true;
     setMenuOpen(false);
+    if (!coarsePointer) requestPointerLockOnCanvas();
   } else setMenuOpen(true);
 }
 
@@ -105,6 +113,16 @@ function applyMovementKey(code, value) {
 
 /** Execute a one-shot command key. */
 function handleCommandKey(event) {
+  if (event.key === '+' || event.code === 'Equal' || event.code === 'NumpadAdd') {
+    stepSpeed(1);
+    updateHud();
+    return;
+  }
+  if (event.key === '-' || event.code === 'Minus' || event.code === 'NumpadSubtract') {
+    stepSpeed(-1);
+    updateHud();
+    return;
+  }
   switch (event.code) {
     case 'KeyH': toggleTelemetry(); break;
     case 'KeyL': labels = !labels; break;
@@ -113,22 +131,12 @@ function handleCommandKey(event) {
     case 'KeyI': toggleInfoCard(); break;
     case 'Tab': event.preventDefault(); openPopover('pick'); break;
     case 'KeyF': togglePhotoMode(); break;
-    case 'KeyK': saveSnapshot(); break;
+    case 'KeyK': if (photoMode) saveSnapshot(); else togglePhotoMode(); break;
     case 'KeyV': travel = null; toggleTrueScale(); break;
     case 'KeyZ': setFov(fovDegrees * 0.82); break;
     case 'KeyX': setFov(fovDegrees / 0.82); break;
     case 'KeyC': setFov(50); break;
     case 'KeyT': clock.simDays = currentSimulationDay(); break;
-    case 'Equal':
-    case 'NumpadAdd':
-      exposureBias = clamp(exposureBias + 0.5, -4, 4);
-      showToast(`${T('exposure')} +${exposureBias.toFixed(1)} EV`);
-      break;
-    case 'Minus':
-    case 'NumpadSubtract':
-      exposureBias = clamp(exposureBias - 0.5, -4, 4);
-      showToast(`${T('exposure')} ${exposureBias.toFixed(1)} EV`);
-      break;
     case 'KeyU':
       if (photoMode) {
         photoFilter = (photoFilter + 1) % 4;
@@ -211,7 +219,8 @@ function bindHudButtons() {
   bindButton('tg', () => toggleFreeView());
   bindButton('tv', toggleTrueScale);
   bindButton('tf', togglePhotoMode);
-  bindButton('tk', saveSnapshot);
+  bindButton('tk', () => { if (photoMode) saveSnapshot(); });
+  bindButton('texit', () => { if (photoMode) togglePhotoMode(); });
   bindButton('tshare', copyShareLink);
   bindButton('ts', () => { toggleMute(); });
   $('tu').addEventListener('click', () => setMenuOpen(true));
@@ -259,7 +268,7 @@ function bindDateInput() {
     const timestamp = Date.parse(event.target.value + 'T12:00:00Z');
     if (!Number.isNaN(timestamp)) {
       clock.simDays = timestampToSimulationDay(timestamp);
-      updateWorld(clock.simDays);
+      updateWorld(clock.simDays, camera);
       lastSimulatedDay = clock.simDays;
       worldNeedsUpdate = false;
       updateHud();

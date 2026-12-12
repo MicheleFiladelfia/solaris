@@ -46,94 +46,101 @@ const TOUR_FEATURES = {
  */
 const TOUR_KEYS = [
   // --- The Sun ---------------------------------------------------------------
-  { body: 'sun', frame: 'ecliptic', dt: 3.6, az: 0.35, el: 0.24, d: 4.4, fov: 44,
+  { body: 'sun', frame: 'ecliptic', dt: 3.4, az: 0.35, el: 0.22, d: 4.2, fov: 44,
     cap: { k: 'Our star · 1.39 million km across', t: 'The Sun', p: 'Every second it turns four million tonnes of matter into light.' } },
-  { body: 'sun', dt: 3.4, az: 0.75, el: 0.12, d: 3.0, fov: 40 },
-  { body: 'sun', dt: 4.8, az: 1.05, el: 0.06, d: 2.6, fov: 40 },
+  { body: 'sun', dt: 3.4, az: 0.78, el: 0.08, d: 2.5, fov: 42 },
+  { body: 'sun', dt: 4.8, az: 1.18, el: 0.03, d: 1.95, fov: 46 },
   // --- Mercury ---------------------------------------------------------------
-  { body: 'mercury', dt: 3.0, az: 0.95, el: 0.30, d: 3.8, fov: 40,
+  { body: 'mercury', dt: 2.8, az: 0.95, el: 0.28, d: 3.5, fov: 40,
     cap: { k: '0.39 AU', t: 'Mercury', p: 'One solar day here lasts 176 Earth days — longer than its year.' } },
-  { body: 'mercury', dt: 2.8, az: 1.30, el: 0.16, d: 2.8, fov: 40 },
-  { body: 'mercury', dt: 5.0, az: 1.50, el: 0.12, d: 3.1, fov: 40 },
+  { body: 'mercury', dt: 2.8, az: 1.32, el: 0.14, d: 2.35, fov: 42 },
+  { body: 'mercury', dt: 4.6, az: 1.55, el: 0.10, d: 2.9, fov: 40 },
   // --- Venus -----------------------------------------------------------------
-  { body: 'venus', dt: 3.0, az: 1.25, el: 0.22, d: 4.0, fov: 40,
+  { body: 'venus', dt: 2.8, az: 1.25, el: 0.20, d: 3.7, fov: 40,
     cap: { k: '0.72 AU', t: 'Venus', p: 'Acid clouds hide a surface at 465 °C under ninety times our air pressure.' } },
-  { body: 'venus', dt: 3.0, az: 1.85, el: 0.12, d: 3.1, fov: 40 },
-  { body: 'venus', dt: 5.6, az: 2.25, el: 0.12, d: 3.3, fov: 40 },
-  // --- Earth: Africa and Europe by day, then into the night side --------------
-  { body: 'earth', dt: 3.2, az: 0.30, el: 0.40, d: 3.4, fov: 40,
+  { body: 'venus', dt: 3.0, az: 2.10, el: 0.10, d: 2.75, fov: 42 },
+  { body: 'venus', dt: 5.2, az: 2.58, el: 0.08, d: 3.0, fov: 42 },
+  // --- Earth: continents by day, then into night city lights & aurora --------
+  { body: 'earth', dt: 3.0, az: 0.28, el: 0.38, d: 3.2, fov: 40,
     arrive: { facing: 'africa', at: 0.55, moonPhase: 50, phaseKey: 'earthrise' },
     cap: { k: 'Home · 1 AU', t: 'Earth', p: 'Clouds drift over real coastlines; the terminator brings the night.' } },
-  { body: 'earth', dt: 3.0, az: 0.95, el: 0.32, d: 2.6, fov: 40 },
-  { body: 'earth', dt: 3.2, az: 1.70, el: 0.28, d: 2.5, fov: 40,
-    capFor: 4.4, cap: { k: 'Night side', t: 'City lights', p: 'A blue line of air, barely 100 km thick, separates us from space.' } },
-  { body: 'earth', dt: 2.6, az: 2.15, el: 0.32, d: 2.7, fov: 40 },
+  { body: 'earth', dt: 2.8, az: 0.95, el: 0.28, d: 2.15, fov: 44 },
+  { body: 'earth', dt: 3.4, az: 1.78, el: 0.38, d: 2.05, fov: 44,
+    capFor: 4.6, cap: { k: 'Night side · Pinpoint cities & polar aurora', t: 'City lights', p: 'A blue line of air, barely 100 km thick, separates us from space.' } },
+  { body: 'earth', dt: 2.8, az: 2.28, el: 0.52, d: 2.35, fov: 44 },
   // pull back: the Moon circles the Earth
-  { body: 'earth', dt: 3.0, az: 2.00, el: 0.45, d: 26, fov: 44, rate: 0.25 },
-  { body: 'earth', dt: 3.6, az: 1.60, el: 0.55, d: 150, fov: 46, rate: 1.2, labels: true,
+  { body: 'earth', dt: 2.8, az: 2.00, el: 0.45, d: 26, fov: 44, rate: 0.25 },
+  { body: 'earth', dt: 3.4, az: 1.60, el: 0.55, d: 150, fov: 46, rate: 1.2, labels: true,
     cap: { k: '384,400 km', t: 'Earth and Moon', p: 'The Moon circles us every 27.3 days, always showing the same face.' } },
-  { body: 'earth', dt: 4.6, az: 1.45, el: 0.55, d: 165, fov: 46, rate: 1.2, labels: true },
+  { body: 'earth', dt: 4.4, az: 1.45, el: 0.55, d: 165, fov: 46, rate: 1.2, labels: true },
   // --- Earthrise: a telephoto view low over the limb, as from Apollo 8 --------
   { body: 'moon', id: 'earthrise', frame: 'sun', toward: 'earth', look: 'earth', sunSide: true, level: 'surface',
-    dt: 3.6, az: 1.955, el: 0.04, d: 1.08, fov: 11, w: 1, ay: -0.014, rate: 1 / 1440,
+    dt: 3.4, az: 1.955, el: 0.04, d: 1.08, fov: 11, w: 1, ay: -0.014, rate: 1 / 1440,
     cap: { k: 'Over the lunar horizon', t: 'Earthrise', p: 'What Apollo 8 saw on Christmas Eve 1968.' } },
-  { body: 'moon', dt: 3.6, az: 1.91, el: 0.04, d: 1.08, fov: 11, w: 1, ay: -0.034, rate: 1 / 1440 },
-  { body: 'moon', dt: 6.4, az: 1.86, el: 0.05, d: 1.08, fov: 11.5, w: 1, ay: -0.052, rate: 1 / 1440 },
+  { body: 'moon', dt: 3.4, az: 1.91, el: 0.04, d: 1.08, fov: 11, w: 1, ay: -0.034, rate: 1 / 1440 },
+  { body: 'moon', dt: 6.0, az: 1.86, el: 0.05, d: 1.08, fov: 11.5, w: 1, ay: -0.052, rate: 1 / 1440 },
   // --- Mars ------------------------------------------------------------------
-  { body: 'mars', dt: 3.0, az: 0.15, el: 0.38, d: 3.8, fov: 40,
+  { body: 'mars', dt: 2.8, az: 0.15, el: 0.36, d: 3.5, fov: 40,
     arrive: { facing: 'valles', at: 0.45 },
     cap: { k: 'The red planet · 1.52 AU', t: 'Mars', p: 'Iron-oxide dust, polar ice and a canyon as long as a continent.' } },
-  { body: 'mars', dt: 3.0, az: 0.55, el: 0.22, d: 2.8, fov: 40 },
-  { body: 'mars', dt: 3.0, az: 1.05, el: 0.16, d: 2.6, fov: 40 },
-  { body: 'mars', dt: 3.2, az: 1.10, el: 0.30, d: 16, fov: 44, rate: 0.02, labels: true },
-  { body: 'mars', dt: 7.0, az: 1.25, el: 0.32, d: 19, fov: 44, rate: 0.02, labels: true },
-  // --- Jupiter ---------------------------------------------------------------
-  { body: 'jupiter', dt: 3.4, az: 0.05, el: 0.25, d: 4.6, fov: 40,
+  { body: 'mars', dt: 2.8, az: 0.58, el: 0.20, d: 2.35, fov: 42 },
+  { body: 'mars', dt: 2.8, az: 1.08, el: 0.14, d: 2.25, fov: 42 },
+  { body: 'mars', dt: 3.0, az: 1.15, el: 0.30, d: 15, fov: 44, rate: 0.02, labels: true },
+  { body: 'mars', dt: 6.4, az: 1.30, el: 0.32, d: 18, fov: 44, rate: 0.02, labels: true },
+  // --- Jupiter & Io ----------------------------------------------------------
+  { body: 'jupiter', dt: 3.2, az: 0.05, el: 0.24, d: 4.4, fov: 40,
     arrive: { facing: 'grs', at: 0.40 },
     cap: { k: 'King of the planets · 5.2 AU', t: 'Jupiter', p: 'The Great Red Spot is a storm wider than the Earth.' } },
-  { body: 'jupiter', dt: 3.2, az: 0.40, el: 0.10, d: 3.0, fov: 40 },
-  { body: 'jupiter', dt: 3.0, az: 0.75, el: 0.06, d: 2.7, fov: 40 },
-  { body: 'jupiter', dt: 4.0, az: 0.65, el: 0.16, d: 55, fov: 44, rate: 0.12, labels: true,
+  { body: 'jupiter', dt: 3.0, az: 0.42, el: 0.09, d: 2.65, fov: 42 },
+  { body: 'jupiter', dt: 2.8, az: 0.80, el: 0.05, d: 2.35, fov: 44 },
+  { body: 'jupiter', dt: 3.6, az: 0.65, el: 0.16, d: 52, fov: 44, rate: 0.12, labels: true,
     cap: { k: 'Io · Europa · Ganymede · Callisto', t: 'The Galilean moons', p: 'A miniature solar system: Io circles Jupiter in less than two days.' } },
-  { body: 'jupiter', dt: 7.2, az: 0.80, el: 0.18, d: 62, fov: 44, rate: 0.12, labels: true },
-  // --- Saturn: over the lit rings, down to skim them, round into the shadow ---
-  { body: 'saturn', frame: 'sunFrame', litRings: true, dt: 3.4, az: 0.20, el: 0.36, d: 6.6, fov: 44,
+  { body: 'jupiter', dt: 4.8, az: 0.82, el: 0.18, d: 60, fov: 44, rate: 0.12, labels: true },
+  { body: 'io', dt: 2.8, az: 0.70, el: 0.14, d: 4.2, fov: 42,
+    cap: { k: 'Most volcanic world in the Solar System', t: 'Io', p: 'Tidal flexing from Jupiter melts its interior into glowing lava lakes.' } },
+  { body: 'io', dt: 6.4, az: 1.25, el: 0.08, d: 2.5, fov: 44, level: 0.3 },
+  // --- Saturn: physical ring equator, full 3D dive inside the rings, eclipse -
+  { body: 'saturn', litRings: true, dt: 3.2, az: 0.22, el: 0.34, d: 6.0, fov: 46,
     cap: { k: 'Lord of the rings · 9.5 AU', t: 'Saturn', p: 'Rings 280,000 km wide and only tens of metres thick.' } },
-  { body: 'saturn', dt: 3.0, az: 0.60, el: 0.28, d: 4.4, fov: 46 },
-  { body: 'saturn', dt: 3.0, az: 0.85, el: 0.09, d: 2.9, fov: 52, level: 0.9 },
-  { body: 'saturn', dt: 3.4, az: 0.98, el: 0.02, d: 2.32, fov: 56, level: 0.95, rate: 1 / 1440,
-    cap: { k: 'Skimming the A ring', t: 'Into the rings', p: 'Every shard of ice follows its own orbit; the inner ones overtake the outer.' } },
-  { body: 'saturn', dt: 3.0, az: 1.10, el: 0.014, d: 2.18, fov: 58, level: 0.95, rate: 1 / 1440 },
-  { body: 'saturn', dt: 3.4, az: 2.15, el: 0.12, d: 4.6, fov: 46, level: 0.4 },
-  { body: 'saturn', dt: 2.8, az: PI - 0.10, el: 0.04, d: 4.4, fov: 44,
+  { body: 'saturn', dt: 2.8, az: 0.58, el: 0.14, d: 3.6, fov: 48, level: 0.5 },
+  { body: 'saturn', dt: 2.8, az: 0.82, el: 0.014, d: 2.38, fov: 54, level: 0.92, rate: 1 / 1440 },
+  { body: 'saturn', dt: 3.4, az: 0.96, el: 0.00055, d: 2.12, fov: 58, level: 0.98, ax: 0.58, rate: 1 / 1440,
+    cap: { k: 'Inside the A ring · Ice boulders in orbit', t: 'Into the rings', p: 'Every shard of ice follows its own orbit; the inner ones overtake the outer.' } },
+  { body: 'saturn', dt: 3.6, az: 1.18, el: 0.00022, d: 1.88, fov: 60, level: 0.98, ax: 0.72, rate: 1 / 1440 },
+  { body: 'saturn', dt: 3.2, az: 1.45, el: 0.00055, d: 1.72, fov: 56, level: 0.96, ax: 0.44, rate: 1 / 1440 },
+  { body: 'saturn', dt: 3.0, az: 2.15, el: 0.032, d: 3.6, fov: 48, level: 0.55 },
+  { body: 'saturn', dt: 3.0, az: PI - 0.12, el: 0.045, d: 4.1, fov: 44,
     cap: { k: 'With the Sun behind the planet', t: 'Eclipse', p: 'Backlit, the dusty rings glow and the night side shines in ringlight.' } },
-  { body: 'saturn', dt: 2.6, az: PI - 0.05, el: 0.05, d: 4.6, fov: 44 },
-  { body: 'saturn', dt: 3.4, az: PI - 0.45, el: 0.22, d: 40, fov: 46, rate: 0.15, labels: true },
-  { body: 'saturn', dt: 7.2, az: PI - 0.55, el: 0.26, d: 46, fov: 46, rate: 0.15, labels: true },
-  // --- Uranus ----------------------------------------------------------------
-  { body: 'uranus', dt: 3.2, az: 0.40, el: 0.30, d: 5.0, fov: 40,
-    cap: { k: 'The tilted giant · 19 AU', t: 'Uranus', p: 'Knocked onto its side, it spends 42 years with each pole facing the Sun.' } },
-  { body: 'uranus', dt: 3.0, az: 0.90, el: 0.22, d: 3.6, fov: 40 },
-  { body: 'uranus', dt: 3.6, az: 0.80, el: 0.30, d: 48, fov: 44, rate: 0.15, labels: true },
-  { body: 'uranus', dt: 6.4, az: 0.90, el: 0.32, d: 54, fov: 44, rate: 0.15, labels: true },
+  { body: 'saturn', dt: 2.8, az: PI - 0.04, el: 0.055, d: 4.3, fov: 44 },
+  { body: 'saturn', litRings: true, dt: 3.2, az: PI - 0.48, el: 0.24, d: 38, fov: 46, rate: 0.15, labels: true },
+  { body: 'saturn', dt: 4.8, az: PI - 0.60, el: 0.28, d: 45, fov: 46, rate: 0.15, labels: true },
+  { body: 'enceladus', dt: 2.8, az: 2.35, el: -0.22, d: 5.2, fov: 42,
+    cap: { k: 'Cryovolcanic plumes · Saturn’s E ring', t: 'Enceladus', p: 'Jets of water ice erupt from south-polar fractures into Saturn’s E ring.' } },
+  { body: 'enceladus', dt: 6.4, az: 2.65, el: -0.10, d: 2.9, fov: 44 },
+  // --- Uranus & its ring system ----------------------------------------------
+  { body: 'uranus', litRings: true, dt: 3.2, az: 0.45, el: 0.42, d: 4.5, fov: 42,
+    cap: { k: 'The tilted giant · 19 AU', t: 'Uranus', p: 'Knocked onto its side, its narrow dark rings orbit an extreme 98° tilt.' } },
+  { body: 'uranus', dt: 3.0, az: 0.95, el: 0.26, d: 3.0, fov: 44 },
+  { body: 'uranus', dt: 3.4, az: 0.85, el: 0.32, d: 42, fov: 44, rate: 0.15, labels: true },
+  { body: 'uranus', dt: 5.8, az: 0.98, el: 0.35, d: 48, fov: 44, rate: 0.15, labels: true },
   // --- Neptune ---------------------------------------------------------------
-  { body: 'neptune', dt: 3.4, az: 1.35, el: 0.25, d: 4.8, fov: 40,
+  { body: 'neptune', dt: 3.2, az: 1.28, el: 0.22, d: 4.4, fov: 40,
     cap: { k: 'The windiest world · 30 AU', t: 'Neptune', p: 'Sunlight is 900 times fainter here, yet its clouds race at 2,000 km/h.' } },
-  { body: 'neptune', dt: 3.2, az: 2.55, el: 0.12, d: 3.4, fov: 40 },
-  { body: 'neptune', dt: 3.4, az: 2.40, el: 0.30, d: 30, fov: 44, rate: 0.15, labels: true },
-  { body: 'neptune', dt: 6.4, az: 2.30, el: 0.32, d: 34, fov: 44, rate: 0.15, labels: true },
+  { body: 'neptune', dt: 3.2, az: 2.68, el: 0.10, d: 2.65, fov: 44 },
+  { body: 'neptune', dt: 3.2, az: 2.45, el: 0.30, d: 28, fov: 44, rate: 0.15, labels: true },
+  { body: 'neptune', dt: 5.8, az: 2.35, el: 0.32, d: 33, fov: 44, rate: 0.15, labels: true },
   // --- Pluto -----------------------------------------------------------------
-  { body: 'pluto', dt: 3.2, az: 0.05, el: 0.42, d: 4.8, fov: 40,
+  { body: 'pluto', dt: 3.0, az: 0.05, el: 0.40, d: 4.4, fov: 40,
     arrive: { facing: 'heart', at: 0.50 },
     cap: { k: 'Beyond Neptune · 35 AU', t: 'Pluto', p: 'A heart-shaped glacier of nitrogen ice, a thousand kilometres wide.' } },
-  { body: 'pluto', dt: 3.0, az: 0.50, el: 0.30, d: 3.3, fov: 40 },
-  { body: 'pluto', dt: 3.6, az: 0.60, el: 0.35, d: 40, fov: 44, rate: 0.3, labels: true },
-  { body: 'pluto', dt: 7.0, az: 0.70, el: 0.38, d: 46, fov: 44, rate: 0.3, labels: true },
+  { body: 'pluto', dt: 3.0, az: 0.52, el: 0.22, d: 2.6, fov: 42 },
+  { body: 'pluto', dt: 3.4, az: 0.62, el: 0.35, d: 38, fov: 44, rate: 0.3, labels: true },
+  { body: 'pluto', dt: 6.2, az: 0.72, el: 0.38, d: 44, fov: 44, rate: 0.3, labels: true },
   // --- Finale: the whole system, a year every dozen seconds -------------------
-  { body: 'sun', frame: 'ecliptic', system: true, dt: 6.0, az: 2.20, el: 0.70, d: 1.30, fov: 50, rate: 30,
+  { body: 'sun', frame: 'ecliptic', system: true, dt: 6.0, az: 2.20, el: 0.70, d: 1.20, fov: 50, rate: 36,
     cap: { k: 'Eight planets · five dwarfs · dozens of moons', t: 'The Solar System', p: 'Every world is moving on its real orbit. Now the controls are yours.' } },
-  { body: 'sun', dt: 6.0, az: 2.45, el: 0.80, d: 1.40, fov: 50, rate: 30 },
-  { body: 'sun', dt: 0, az: 2.60, el: 0.86, d: 1.46, fov: 50, rate: 30 },
+  { body: 'sun', dt: 6.0, az: 2.45, el: 0.80, d: 1.38, fov: 50, rate: 36 },
+  { body: 'sun', dt: 0, az: 2.60, el: 0.86, d: 1.48, fov: 50, rate: 36 },
 ];
 
 const TOUR_DEFAULT_KEY = { az: 0, el: 0.2, d: 4, fov: 45, w: 0, ax: 0, ay: 0, level: 0 };
@@ -285,6 +292,11 @@ function buildTourPlan() {
   // Solve the arrival constraints in order: each adds a wait to its flight in.
   for (let i = 1; i < keys.length; i++) {
     const key = keys[i];
+    if (key.litRings) {
+      const arrivalBase = tourDayAt(key.t);
+      tourSetDay(arrivalBase);
+      key.litSide = dot3(sunwardDirection(BODY[key.index]), bodyPole(BODY[key.index])) < 0 ? -1 : 1;
+    }
     if (!key.arrive) continue;
     const flight = keys[i - 1];
     const arrivalBase = tourDayAt(key.t);
@@ -363,7 +375,11 @@ function tourRunValue(run, field, t, log) {
   const slope = (k) => {
     if (k === run.first) return 0.5 * (value(k + 1) - value(k)) / (keys[k + 1].t - keys[k].t);
     if (k === run.last) return 0.5 * (value(k) - value(k - 1)) / (keys[k].t - keys[k - 1].t);
-    return (value(k + 1) - value(k - 1)) / (keys[k + 1].t - keys[k - 1].t);
+    const s0 = (value(k) - value(k - 1)) / (keys[k].t - keys[k - 1].t);
+    const s1 = (value(k + 1) - value(k)) / (keys[k + 1].t - keys[k].t);
+    if (s0 * s1 <= 0) return 0;
+    const avg = (value(k + 1) - value(k - 1)) / (keys[k + 1].t - keys[k - 1].t);
+    return Math.sign(s0) * min(abs(avg), 2 * min(abs(s0), abs(s1)));
   };
   const m0 = slope(i) * h, m1 = slope(i + 1) * h;
   const s2 = s * s, s3 = s2 * s;
@@ -377,10 +393,8 @@ function tourRunPose(run, t) {
   const body = BODY[opts.index ?? tourBodyIndex(opts.body)];
   let az = tourRunValue(run, 'az', t);
   let el = tourRunValue(run, 'el', t);
-  if (opts.litRings) {
-    // Look at the sunlit face of the rings, whichever side the season lights.
-    if (dot3(sunwardDirection(body), bodyPole(body)) < 0) el = -el;
-  }
+  const lit = opts.litRings ? (opts.litSide ?? (dot3(sunwardDirection(body), bodyPole(body)) < 0 ? -1 : 1)) : 0;
+  if (lit) el *= lit;
   let distance = tourRunValue(run, 'd', t, true);
   distance *= opts.system ? compressHeliocentricRadius(30.1) : body.R;
   const { sunwardInPlane, sideways, pole } = tourFrame(body, opts);
@@ -400,7 +414,7 @@ function tourRunPose(run, t) {
     ax: tourRunValue(run, 'ax', t),
     ay: tourRunValue(run, 'ay', t),
     level: tourRunValue(run, 'level', t),
-    elSide: el >= 0 ? 1 : -1,
+    elSide: lit || (el >= 0 ? 1 : -1),
   };
 }
 
@@ -464,38 +478,58 @@ const angleAbout = (a, b, n) => atan2(dot3(cross3(a, b), n), dot3(a, b));
  * great circle between near-opposite axes), then roll by the interpolated
  * angle between the two screen-ups.
  */
-function tourTurnDeltas(qa, qb) {
-  const fa = quatForward(qa), fb = quatForward(qb);
-  return [wrapAngle(atan2(fb[1], fb[0]) - atan2(fa[1], fa[0])), wrapAngle(tourRollOf(qb, fb) - tourRollOf(qa, fa))];
-}
-
-/** Roll of an orientation relative to the ecliptic-up frame of its own view axis. */
-function tourRollOf(q, axis) {
-  const ref = normalize3(cross3(cross3(axis, [0, 0, 1]), axis));
-  return angleAbout(ref, quatRotate(q, [0, 1, 0]), axis);
+/** Stable great-circle rotation axis from fa toward fb (with orthogonal fallback near pi). */
+function tourTurnAxis(fa, fb, fallback) {
+  const c = cross3(fa, fb);
+  const cl = Math.hypot(c[0], c[1], c[2]);
+  if (cl > 1e-5) return [c[0] / cl, c[1] / cl, c[2] / cl];
+  const seed = fallback || (abs(fa[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0]);
+  const p = cross3(fa, seed);
+  const pl = Math.hypot(p[0], p[1], p[2]);
+  if (pl > 1e-5) return [p[0] / pl, p[1] / pl, p[2] / pl];
+  return normalize3(cross3(fa, [0, 1, 0]));
 }
 
 /**
- * `reference` holds the pan and roll deltas at the start of the turn: the
- * turn keeps going the way it started even when the next world drifts across
- * the exact opposite of the view (a shortest-way pan would flip there).
+ * Blend two orientations via coordinate-free 3D unit-vector slerp and
+ * parallel-transported screen-up interpolation (no ecliptic-pole gimbal flip).
  */
 function tourTurn(qa, qb, w, reference) {
   if (w <= 0) return qa;
   if (w >= 1) return qb;
   const fa = quatForward(qa), fb = quatForward(qb);
-  const yawA = atan2(fa[1], fa[0]), yawB = atan2(fb[1], fb[0]);
-  const pitchA = Math.asin(clamp(fa[2], -1, 1)), pitchB = Math.asin(clamp(fb[2], -1, 1));
-  const keep = (delta, ref) => (ref == null ? delta : ref + wrapAngle(delta - ref));
-  const yaw = yawA + keep(wrapAngle(yawB - yawA), reference?.[0]) * w;
-  const pitch = mix(pitchA, pitchB, w);
-  const f = [cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch)];
-  const rollA = tourRollOf(qa, fa);
-  const roll = rollA + keep(wrapAngle(tourRollOf(qb, fb) - rollA), reference?.[1]) * w;
-  const ref = normalize3(cross3(cross3(f, [0, 0, 1]), f));
-  const c = cos(roll), sn = sin(roll), side = cross3(f, ref);
-  const up = [ref[0] * c + side[0] * sn, ref[1] * c + side[1] * sn, ref[2] * c + side[2] * sn];
-  return quatLook(f, up);
+  const ua = quatRotate(qa, [0, 1, 0]), ub = quatRotate(qb, [0, 1, 0]);
+  let n = null;
+  if (reference?.axis) {
+    const r = reference.axis;
+    const d = dot3(r, fa);
+    const p = [r[0] - fa[0] * d, r[1] - fa[1] * d, r[2] - fa[2] * d];
+    const pl = Math.hypot(p[0], p[1], p[2]);
+    if (pl > 0.05) n = [p[0] / pl, p[1] / pl, p[2] / pl];
+  }
+  if (!n) n = tourTurnAxis(fa, fb, null);
+  const e1 = fa;
+  const e2 = normalize3(cross3(n, e1));
+  const phi = atan2(dot3(fb, e2), dot3(fb, e1));
+  const beta = Math.asin(clamp(dot3(fb, n), -1, 1));
+  const phiCont = reference?.theta0 == null ? phi : reference.theta0 + wrapAngle(phi - reference.theta0);
+  const phiW = phiCont * w;
+  const betaW = beta * w;
+  const cpw = cos(phiW), spw = sin(phiW);
+  const cpe = cos(phiCont), spe = sin(phiCont);
+  const cbw = cos(betaW), sbw = sin(betaW);
+  const e1Mid = [e1[0] * cpw + e2[0] * spw, e1[1] * cpw + e2[1] * spw, e1[2] * cpw + e2[2] * spw];
+  const e1End = [e1[0] * cpe + e2[0] * spe, e1[1] * cpe + e2[1] * spe, e1[2] * cpe + e2[2] * spe];
+  const f = normalize3([e1Mid[0] * cbw + n[0] * sbw, e1Mid[1] * cbw + n[1] * sbw, e1Mid[2] * cbw + n[2] * sbw]);
+  const axisMid = normalize3(cross3(e1Mid, n));
+  const axisEnd = normalize3(cross3(e1End, n));
+  const uaT = rotateAbout(rotateAbout(ua, n, phiW), axisMid, betaW);
+  const ub0 = rotateAbout(ub, axisEnd, -beta);
+  const ub1 = rotateAbout(ub0, n, -(phiCont - phiW));
+  const ubT = rotateAbout(ub1, axisMid, betaW);
+  const rollDelta = angleAbout(uaT, ubT, f);
+  const roll = (reference?.rollRef == null ? rollDelta : reference.rollRef + wrapAngle(rollDelta - reference.rollRef)) * w;
+  return quatLook(f, rotateAbout(uaT, f, roll));
 }
 
 /** The segment at tour time t: a run, or the flight leaving key `from`. */
@@ -516,12 +550,19 @@ function tourSegment(t) {
 const TOUR_TURN_LEAD = 1.2;
 const tourTurnWeight = (t, flightKey) => tourSmoother((t - (flightKey.t - TOUR_TURN_LEAD)) / (TOUR_TURN_LEAD + 0.5 * flightKey.dt));
 
-/** Pan and roll deltas at the start of the turn out of run A into run B. */
+/** Rotation axis and roll delta at the start of the turn out of run A into run B. */
 function tourTurnReference(runA, runB, flightKey, nextKey) {
   const start = tourRunPose(runA, flightKey.t - TOUR_TURN_LEAD);
   const qa = tourRunOrientation(runA, start, start.position);
   const qb = tourRunOrientation(runB, tourRunPose(runB, nextKey.t), start.position);
-  return tourTurnDeltas(qa, qb);
+  const fa = quatForward(qa), fb = quatForward(qb);
+  const ua = quatRotate(qa, [0, 1, 0]), ub = quatRotate(qb, [0, 1, 0]);
+  const axis = tourTurnAxis(fa, fb, null);
+  const theta0 = Math.acos(clamp(dot3(fa, fb), -1, 1));
+  const fMid = theta0 > 1e-5 ? rotateAbout(fa, axis, theta0 * 0.5) : fa;
+  const uaMid = theta0 > 1e-5 ? rotateAbout(ua, axis, theta0 * 0.5) : ua;
+  const ubMid = theta0 > 1e-5 ? rotateAbout(ub, axis, -theta0 * 0.5) : ub;
+  return { axis, theta0, rollRef: angleAbout(uaMid, ubMid, fMid) };
 }
 
 /** Full camera pose at tour time t, from the current world state. */
@@ -553,9 +594,32 @@ function tourPose(t) {
   const dA = Math.hypot(a.offset[0], a.offset[1], a.offset[2]);
   const dB = Math.hypot(b.offset[0], b.offset[1], b.offset[2]);
   // The tangents lean toward the other world so the arc never wraps around one.
+  const moonToParent = a.body.parent > 0 && BODY[a.body.parent] === b.body;
+  const parentToMoon = b.body.parent > 0 && BODY[b.body.parent] === a.body;
+  const parentBody = moonToParent ? b.body : parentToMoon ? a.body : null;
   const reach = 0.32 * distance;
   const cd = [chord[0] / distance, chord[1] / distance, chord[2] / distance];
-  const outA = normalize3([a.offset[0] / dA + cd[0] * 1.2, a.offset[1] / dA + cd[1] * 1.2, a.offset[2] / dA + cd[2] * 1.2]);
+  const uA = [a.offset[0] / dA, a.offset[1] / dA, a.offset[2] / dA];
+  let outA;
+  if (moonToParent) {
+    const relA = [pa[0] - b.body.pos[0], pa[1] - b.body.pos[1], pa[2] - b.body.pos[2]];
+    const rA = Math.hypot(relA[0], relA[1], relA[2]) || 1;
+    const uOut = [relA[0] / rA, relA[1] / rA, relA[2] / rA];
+    outA = normalize3([uOut[0] * 1.1 + cd[0] * 0.45, uOut[1] * 1.1 + cd[1] * 0.45, uOut[2] * 1.1 + cd[2] * 0.45 + 0.55]);
+  } else {
+    const behind = smoothstep(-0.2, -0.75, dot3(uA, cd));
+    let latX = 0, latY = 0, latZ = 0;
+    if (behind > 0) {
+      let lat = cross3([0, 0, 1], uA);
+      if (Math.hypot(lat[0], lat[1], lat[2]) < 1e-4) lat = [1, 0, 0];
+      lat = normalize3(lat);
+      if (dot3(lat, cd) < 0) lat = [-lat[0], -lat[1], -lat[2]];
+      latX = lat[0] * behind * 1.4;
+      latY = lat[1] * behind * 1.4;
+      latZ = lat[2] * behind * 1.4;
+    }
+    outA = normalize3([uA[0] + cd[0] * 1.2 + latX, uA[1] + cd[1] * 1.2 + latY, uA[2] + cd[2] * 1.2 + latZ]);
+  }
   const outB = normalize3([b.offset[0] / dB - cd[0] * 1.2, b.offset[1] / dB - cd[1] * 1.2, b.offset[2] / dB - cd[2] * 1.2]);
   const c1 = [pa[0] + outA[0] * reach, pa[1] + outA[1] * reach, pa[2] + outA[2] * reach + 0.10 * distance];
   const c2 = [pb[0] + outB[0] * reach, pb[1] + outB[1] * reach, pb[2] + outB[2] * reach + 0.10 * distance];
@@ -569,6 +633,29 @@ function tourPose(t) {
       const away = closestDistance > 1e-6 ? normalize3(closest) : [0, 0, 1];
       const push = 1.4 * (safe - closestDistance);
       for (const c of [c1, c2]) { c[0] += away[0] * push; c[1] += away[1] * push; c[2] += away[2] * push; }
+    }
+  }
+  if (parentBody) {
+    const safeP = parentBody.ring ? parentBody.R * 4.5 : parentBody.R * 4.0;
+    const pushClear = (pt) => {
+      const dx = pt[0] - parentBody.pos[0], dy = pt[1] - parentBody.pos[1], dz = pt[2] - parentBody.pos[2];
+      const dp = Math.hypot(dx, dy, dz);
+      if (dp >= safeP) return;
+      const awayP = normalize3([dx, dy, dz + safeP * 0.6]);
+      const pushP = 1.4 * (safeP - dp);
+      for (const c of [c1, c2]) { c[0] += awayP[0] * pushP; c[1] += awayP[1] * pushP; c[2] += awayP[2] * pushP; }
+    };
+    const pRel = [parentBody.pos[0] - pa[0], parentBody.pos[1] - pa[1], parentBody.pos[2] - pa[2]];
+    const tAlong = clamp(dot3(pRel, chord) / (distance * distance), 0, 1);
+    pushClear([pa[0] + chord[0] * tAlong, pa[1] + chord[1] * tAlong, pa[2] + chord[2] * tAlong]);
+    for (const bu of [0.1, 0.25, 0.5, 0.75]) {
+      const bi = 1 - bu;
+      const w0 = bi * bi * bi, w1 = 3 * bi * bi * bu, w2 = 3 * bi * bu * bu, w3 = bu * bu * bu;
+      pushClear([
+        w0 * pa[0] + w1 * c1[0] + w2 * c2[0] + w3 * pb[0],
+        w0 * pa[1] + w1 * c1[1] + w2 * c2[1] + w3 * pb[1],
+        w0 * pa[2] + w1 * c1[2] + w2 * c2[2] + w3 * pb[2],
+      ]);
     }
   }
   // Exponential departure and arrival: logit of the arc parameter is linear in eased time.
@@ -623,9 +710,11 @@ function startTour() {
   cinematicOrbitTime = 0;
   orbitDrag = null;
   releaseMovementKeys();
-  const saved = { days: clock.simDays, speedIndex, orbits, labels, fov: fovDegrees, followFocus, minimapVisible };
+  const saved = { days: clock.simDays, speedIndex, orbits, labels, fov: fovDegrees, freeView, followFocus, minimapVisible };
   buildTourPlan();
   tour = { t: 0, saved, caption: -1, labels: false };
+  freeView = false;
+  followFocus = true;
   orbits = true;
   labels = true;
   infoVisible = false;
@@ -647,7 +736,8 @@ function stopTour(completed = false) {
   orbits = saved.orbits;
   labels = saved.labels;
   minimapVisible = saved.minimapVisible;
-  followFocus = true;
+  freeView = !!saved.freeView;
+  followFocus = !freeView;
   setFov(saved.fov);
   // The camera keeps its last framing: resync the follow bookkeeping so the
   // clock jump back to the user's date carries the camera with the body.

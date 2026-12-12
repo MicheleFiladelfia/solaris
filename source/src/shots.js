@@ -158,8 +158,9 @@ function dayForLitFeature(index, lon, lat, baseDay) {
  * totality our ephemeris actually produces.
  */
 function lunarEclipseDay(baseDay) {
-  const earth = BODY[3];
-  const moon = BODY[4];
+  const earth = BODY.find((body) => body.id === 'earth') || BODY[3];
+  const moon = BODY.find((body) => body.id === 'moon');
+  if (!earth || !moon) return baseDay;
   let bestDay = baseDay, bestSep = Infinity;
   for (let i = 0; i <= 40; i++) {
     const day = baseDay + (i / 40 - 0.5) * 0.6;
@@ -172,16 +173,10 @@ function lunarEclipseDay(baseDay) {
     const sunLen = max(hypot(earth.pos[0], earth.pos[1], earth.pos[2]), 1e-6);
     const cosE = clamp((-earth.pos[0] * ex - earth.pos[1] * ey - earth.pos[2] * ez) / (sunLen * lm), -1, 1);
     const sep = abs(PI - acos(cosE));
-    if (i === 18 || i === 40 || i === 0) {
-      console.log('  scanDay', day.toFixed(4), 'BODY4', BODY[4] && BODY[4].id, 'BODY5', BODY[5] && BODY[5].id, 'cosE', cosE.toFixed(6), 'sep', sep.toFixed(5),
-        'earth', earth.pos[0].toFixed(1), earth.pos[1].toFixed(1),
-        'moon', moon.pos[0].toFixed(1), moon.pos[1].toFixed(1));
-    }
     if (sep < bestSep) { bestSep = sep; bestDay = day; }
   }
   clock.simDays = bestDay;
   updateWorld(bestDay);
-  console.log('lunarEclipseDay', baseDay.toFixed(4), '->', bestDay.toFixed(4), 'sep', bestSep.toFixed(5));
   return bestDay;
 }
 
@@ -265,7 +260,7 @@ window.__shot = async (name) => {
   } else {
     const pose = SHOT_POSES[name] || SHOT_POSES.saturn;
     const index = BODY.findIndex((body) => body.id === pose[0]);
-    focus = index >= 0 ? index : 7;
+    focus = index >= 0 ? index : Math.max(0, BODY.findIndex((body) => body.id === 'saturn'));
     travel = null;
     cinematicOrbitTime = 0;
     // Optional fifth entry: jump the clock so a pose can show a specific season.

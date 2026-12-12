@@ -85,14 +85,16 @@ function encodeBodiesAndRings(pass) {
 /** Heliocentric paths in map view; local moon orbits near a planet. */
 function encodeOrbitLines(pass) {
   if (!orbits || isDebugPassEnabled('noorbit')) return;
-  const angular = atan2(BODY[focus].R, max(bodyDistances[focus], BODY[focus].R));
+  const sysIdx = activeSystemFocus();
+  const sysBody = sysIdx >= 0 ? BODY[sysIdx] : null;
+  const angular = sysBody ? atan2(sysBody.R, max(bodyDistances[sysIdx], sysBody.R)) : 0;
 
   pass.setPipeline(orbitPipeline);
   if (angular < 0.20) {
     pass.setBindGroup(0, orbitDimBindGroup);
     pass.draw(6, ORBIT_SEG * HELIOS.length, 0, 0);
 
-    const orbitIndex = BODY[focus].orbitIdx >= 0 ? BODY[focus].orbitIdx : -1;
+    const orbitIndex = sysBody && sysBody.orbitIdx >= 0 ? sysBody.orbitIdx : -1;
     if (orbitIndex >= 0) {
       pass.setBindGroup(0, orbitHotBindGroup);
       pass.draw(6, ORBIT_SEG, 0, orbitIndex * ORBIT_SEG);
@@ -110,6 +112,11 @@ function encodeOrbitLines(pass) {
 /** GPU-solved belts and screen-space markers. */
 function encodeBeltsAndMarkers(pass) {
   if (!isDebugPassEnabled('nobelt')) {
+    if (beltNearActive && beltNearPipeline) {
+      pass.setPipeline(beltNearPipeline);
+      pass.setBindGroup(0, beltNearBindGroup);
+      pass.draw(4, BELT_NEAR_INSTANCES, 0, 0);
+    }
     pass.setPipeline(beltPipeline);
     pass.setBindGroup(0, beltBindGroup);
     pass.drawIndirect(beltIndirectBuffer, 0);
@@ -331,87 +338,6 @@ function encodeBloomChain(encoder) {
   }
 }
 
-/** Final ACES/composite pass to the swap chain. */
-function encodeComposite(encoder) {
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
-    timestampWrites: timestampQuerySet
-      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
-      : undefined,
-  });
-  pass.setPipeline(postPipeline);
-  pass.setBindGroup(0, postBindGroup);
-  pass.draw(3);
-  pass.end();
-}
-
-/** Debug path: copy the HDR scene directly to the canvas, skipping bloom. */
-function encodeNoPostPass(encoder) {
-  const bindGroup = device.createBindGroup({
-    layout: copyPipeline.getBindGroupLayout(0),
-    entries: [
-      { binding: 0, resource: sceneTexture.createView() },
-      { binding: 1, resource: blitSampler },
-    ],
-  });
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
-    timestampWrites: timestampQuerySet
-      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
-      : undefined,
-  });
-  pass.setPipeline(copyPipeline);
-  pass.setBindGroup(0, bindGroup);
-  pass.draw(3);
-  pass.end();
-}
-
-function resolveFrameTimestamp(encoder, slot) {
-  if (slot < 0) return;
-  encoder.resolveQuerySet(timestampQuerySet, 0, 4, timestampResolveBuffer, 0);
-  encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffers[slot], 0, 32);
-}
-
-/** Render one complete frame. */
-function renderFrame() {
-  updateCameraBasis();
-  updateFrameUniforms();
-
-  const encoder = device.createCommandEncoder();
-
-  if (isDebugPassEnabled('face')) {
-    encodeSkyFacePreview(encoder);
-    gpuQueue.submit([encoder.finish()]);
-    return;
-  }
-
-  const timestampSlot = acquireTimestampSlot();
-  encodeRingCull(encoder);
-  encodeBeltCull(encoder);
-  encodeVelocityPass(encoder);
-  encodeScenePass(encoder);
-  encodeDepthResolve(encoder);
-  encodeSSAO(encoder);
-  encodeHiZ(encoder);
-  encodeHistogram(encoder);
-
-  if (taaMode) encodeTaaResolve(encoder);
-
-  if (isDebugPassEnabled('nopost')) {
-    encodeNoPostPass(encoder);
-    resolveFrameTimestamp(encoder, timestampSlot);
-    gpuQueue.submit([encoder.finish()]);
-    readGpuTimestamp(timestampSlot);
-    return;
-  }
-
-  if (!isDebugPassEnabled('nobloom') && !(native60Mode && perfDetail < 0.45)) encodeBloomChain(encoder);
-  encodeComposite(encoder);
-  resolveFrameTimestamp(encoder, timestampSlot);
-  gpuQueue.submit([encoder.finish()]);
-  readGpuTimestamp(timestampSlot);
-  mapHistogram();
-}
 /** Final ACES/composite pass to the swap chain. */
 function encodeComposite(encoder) {
   const pass = encoder.beginRenderPass({
