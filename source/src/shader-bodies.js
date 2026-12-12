@@ -2612,7 +2612,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let rdo = w2b(b, rd) / b.e.xyz;
   let rdl = length(rdo);
   let rdn = rdo / rdl;
-  let shell = select(select(select(1.0 + b.g.x * 1.35, 1.0 + b.g.x * 0.90, kind == 2u), 1.30, kind == 16u), 1.22, kind == 11u);
+  let shell = select(select(select(select(1.0 + b.g.x * 1.35, 1.0 + b.g.x * 0.90, kind == 2u), 1.30, kind == 16u), 1.22, kind == 11u), 1.23, kind == 15u);
   let hitA = raySphere(ro, rdn, shell);
   if (hitA.y <= 0.0) { discard; }
   let s0 = max(hitA.x, 0.0);
@@ -2686,6 +2686,15 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       }
       let lit = smoothstep(-0.30, 0.08, dot(up, sunDirB));
       acc += vec3f(0.60, 0.76, 1.0) * pf * lit * (0.20 + 0.80 * phM) * ds * 0.75;
+      continue;
+    }
+    // Titan's detached haze (Cassini ISS): a thin, blue-scattering shell of
+    // fine aerosols ~500 km up, separated from the orange main haze by a gap.
+    if (kind == 15u && h > b.g.x * 1.35) {
+      let up = local / r;
+      let lit = smoothstep(-0.25, 0.10, dot(up, sunDirB));
+      let layer = exp(-pow((h - 0.192) / 0.011, 2.0));
+      acc += vec3f(0.50, 0.70, 1.0) * layer * lit * (0.25 + 0.75 * phM) * ds * 0.06;
       continue;
     }
     if (h > shell - 1.0) { continue; }
