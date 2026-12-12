@@ -80,6 +80,7 @@ function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 
 /** Start the eased fly-to animation toward body `index`. */
 function startTravel(index, instant, view) {
   focus = index;
+  eventLook = view ? BODY.findIndex((body) => body.id === view.look) : -1;
   camera.upside = 1;
   cinematicOrbitTime = 0;
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
@@ -98,6 +99,7 @@ function startTravel(index, instant, view) {
       const target = BODY[lookIndex];
       lookAt(camera.x, camera.y, camera.z, target.pos[0], target.pos[1], target.pos[2]);
       setFov(view.fov);
+      exposure = exposureTarget = computeExposureTarget();
     }
     return;
   }

@@ -28,6 +28,7 @@ const look = { pendingX: 0, pendingY: 0, accumulatorX: 0, accumulatorY: 0, smoot
 // ---------------------------------------------------------------------------
 let focus = 6;              // index into BODY
 let travel = null;          // active camera fly-to, or null
+let eventLook = -1;         // body an event view faces (exposure follows it while in frame)
 let cinematicOrbitTime = 0; // 0 = off; otherwise phase of the orbit camera
 let followFocus = true;     // translate the camera with the focused body
 let freeView = false;       // G: six-degree-of-freedom flight, no world as reference

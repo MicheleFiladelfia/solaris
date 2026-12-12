@@ -21,8 +21,19 @@ function bodyPhaseAngle() {
  * depend on whether the Sun is inside the frame: that used to stop the whole
  * scene down whenever the Sun entered the view.
  */
+/** The body an event view faces, while it is still inside the frame. */
+function exposureSubject() {
+  if (eventLook < 0) return focus;
+  const target = BODY[eventLook];
+  const dx = target.pos[0] - camera.x, dy = target.pos[1] - camera.y, dz = target.pos[2] - camera.z;
+  const d = max(hypot(dx, dy, dz), 1e-9);
+  const cp = cos(camera.pitch);
+  const along = (dx * cp * cos(camera.yaw) + dy * cp * sin(camera.yaw) + dz * sin(camera.pitch)) / d;
+  return along > cos(min(fovDegrees * DEG, 1.2)) ? eventLook : focus;
+}
+
 function computeExposureTarget() {
-  const body = BODY[focus];
+  const body = BODY[exposureSubject()];
   const sunDistance = max(hypot(camera.x, camera.y, camera.z), BODY[0].R);
   const sunAngularRadius = atan(BODY[0].R / sunDistance);
 
