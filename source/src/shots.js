@@ -18,7 +18,7 @@ const SHOT_POSES = {
   mercury: ['mercury', 0.8, 0.2], sun: ['sun', 0.7, 0.15], uranus: ['uranus', 1.4, 0.25],
   neptune: ['neptune', 0.8, 0.2], pluto: ['pluto', 0.9, 0.2], io: ['io', 0.9, 0.15],
   europa: ['europa', 0.9, 0.15], titan: ['titan', 0.9, 0.1], saturnlit: ['saturn', 0.28, 0.5],
-  halley: ['halley', 1.1, 0.25], ceres: ['ceres', 0.8, 0.2], ceresoccator: ['ceres', 0.8, 0.2, 0.75], phobosstickney: ['phobos', 0.8, 0.2], mimasherschel: ['mimas', 0.8, 0.2],
+  halley: ['halley', 1.1, 0.25], ceres: ['ceres', 0.8, 0.2], ceresoccator: ['ceres', 0.8, 0.2, 0.75], phobosstickney: ['phobos', 0.8, 0.2], vestarheasilvia: ['vesta', 0.8, 0.2], mimasherschel: ['mimas', 0.8, 0.2],
   oumuamua: ['oumuamua', 1.0, 0.2], borisov: ['borisov', 1.1, 0.25], atlas3i: ['atlas3i', 1.1, 0.25], eris: ['eris', 0.8, 0.2],
   vesta: ['vesta', 0.8, 0.2], pallas: ['pallas', 0.8, 0.2], hygiea: ['hygiea', 0.8, 0.2],
   phobos: ['phobos', 0.9, 0.15, 0.8], deimos: ['deimos', 0.9, 0.15, 0.8],
@@ -197,6 +197,7 @@ function featureAimFor(name) {
   if (name === 'jupitergrs') return [...TOUR_FEATURES.grs(t), 0.5];
   if (name === 'phobosstickney') return [-49 * DEG, -1 * DEG, 0.5];
   if (name === 'mimasherschel') return [-111.8 * DEG, 1.7 * DEG, 0.5];
+  if (name === 'vestarheasilvia') return [301 * DEG, -60 * DEG, 0.5];
   if (name === 'ceresoccator') return [239.3 * DEG, 19.8 * DEG, 0.45]; // Cerealia Facula
   if (name === 'haumea') return [90 * DEG, 0.0, 0.5];          // dark red spot
   return null;

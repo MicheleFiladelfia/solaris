@@ -1626,7 +1626,34 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       rockA = vec3f(rX - ridgeA, rY - ridgeA, rZ - ridgeA) * (0.008 * fadeA / eps);
     }
     s.bump = c.g * 1.50 + basin.g * 1.05 + microC.g * 0.45 + rockA;
+    var vestaFloor = 0.0;
+    var troughs = 0.0;
+    if (abs(seed - 2.3) < 0.05) {
+      // Vesta (Dawn): the Rheasilvia basin, 505 km wide on a 525 km body,
+      // centred near the south pole (75 S, 301 E) with its 22 km central
+      // mound, overlapping the older Veneneia (52 S, 170 E); the impacts
+      // cracked the equator into the Divalia Fossa troughs, concentric with
+      // Rheasilvia.
+      let rh = namedBasin(p, -75.0, 301.0, 55.0, 0.35, 2.2);
+      let vn = namedBasin(p, -52.0, 170.0, 43.0, 0.25, 0.0);
+      s.bump += rh.xyz + vn.xyz * 0.8;
+      vestaFloor = rh.w;
+      let rAx = geoDir(-75.0, 301.0);
+      let tl = asin(clamp(dot(p, rAx), -1.0, 1.0));
+      let band = exp(-pow((tl - 0.05) / 0.22, 2.0)) * (1.0 - smoothstep(0.02, 0.06, fp));
+      let tw = sin(tl * 46.0);
+      troughs = smoothstep(0.80, 0.97, abs(tw)) * band;
+      s.bump += (rAx - p * dot(rAx, p)) * (46.0 * cos(tl * 46.0) * sign(tw)) * 0.0025 * troughs;
+    }
     var alb = mix(vec3f(0.150, 0.135, 0.118), vec3f(0.430, 0.385, 0.320), n * 0.7 + n2 * 0.3);
+    if (abs(seed - 2.3) < 0.05) {
+      // Vesta is bright (geometric albedo 0.42) and basaltic grey, with
+      // dark carbonaceous splashes and the paler, fresher Rheasilvia floor
+      alb = mix(vec3f(0.36, 0.34, 0.31), vec3f(0.62, 0.59, 0.54), n * 0.7 + n2 * 0.3);
+      alb = mix(alb, vec3f(0.14, 0.13, 0.12), smoothstep(0.66, 0.84, fbm(p * 4.0 + 13.0, 3)) * 0.6);
+      alb = mix(alb, alb * 1.12, vestaFloor);
+      alb *= 1.0 - 0.12 * troughs;
+    }
     alb = mix(alb, vec3f(0.34, 0.23, 0.14), smoothstep(0.56, 0.80, fbm(p * 2.4 + seed * 3.0, 3)) * 0.42);
     alb *= 0.78 + 0.34 * c.h + 0.18 * basin.h + 0.12 * microC.h;
     alb *= 0.88 + 0.22 * regolith;
