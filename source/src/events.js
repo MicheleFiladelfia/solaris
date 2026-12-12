@@ -19,8 +19,8 @@ const EVENTS = [
   ['atlas25', '3I/ATLAS Perihelion', '2025-10-29T11:30:00Z', 'atlas3i'],
   ['atlas26', '3I/ATLAS Passes Jupiter', '2026-03-16T12:00:00Z', 'atlas3i'],
   // weather and impacts the simulation draws on their real dates
-  ['voyager89', 'Voyager 2 at Neptune: the Great Dark Spot', '1989-08-25T03:56:00Z', 'neptune'],
-  ['sl9', 'Comet Shoemaker-Levy 9 Hits Jupiter', '1994-07-18T10:00:00Z', 'jupiter'],
+  ['voyager89', 'Voyager 2 at Neptune', '1989-08-25T03:56:00Z', 'neptune'],
+  ['sl9', 'Shoemaker-Levy 9 Hits Jupiter', '1994-07-18T10:00:00Z', 'jupiter'],
   ['gws11', "Saturn's Great White Storm", '2011-01-15T12:00:00Z', 'saturn'],
   ['dust18', '2018 Mars Global Dust Storm', '2018-07-01T12:00:00Z', 'mars'],
   // meteor shower maxima: the instant the Sun reaches the IMO solar longitude
