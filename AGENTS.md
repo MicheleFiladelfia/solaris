@@ -590,6 +590,14 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Colori stagionali dei giganti: `sunObj.z` in `surf()` è il seno della latitudine subsolare (Saturno blu nell'emisfero d'inverno, cappuccio di Urano sul polo estivo).
 - Sciami meteorici: tabella unica `METEOR_SHOWERS` in `events.js` (λ☉ J2000, ZHR, semilarghezza). `W_BODY` la riceve come costante WGSL generata (`W_METEOR_TABLE`, stringa normale): non interpolare `${}` dentro un letterale `/*wgsl*/`, il minificatore di `build.mjs` si ferma al primo backtick annidato e lascia lo shader non minificato (+55 kB).
 - Card info: righe calcolate in `hud.js` (`meteorRow`, `lunarPhaseRow`, `seasonRow`) con helper puri testati (`meteorShowerActivity`, `lunarPhase`, `planetSeason` in `events.js`/`math.js`). `planetSeason` misura l'obliquità rispetto alla normale dell'orbita (`el[2]`, `el[5]`), non all'eclittica.
-- Aurora terrestre: centrata sul dipolo IGRF 2025; Kp per finestre di 1,5 giorni da hash, tempeste più frequenti al massimo solare. Corona e aurora usano la stessa fase del ciclo delle macchie (`U.misc.x - 9040`, 4017,6 giorni).
+- Aurora terrestre: centrata sul dipolo IGRF 2025; Kp per finestre di 1,5 giorni da hash, tempeste più frequenti al massimo solare. Macchie, corona e aurora leggono `solarActivity(t)` (W_LIB), generata da `SOLAR_CYCLES` in `math.js` (`W_SOLAR_TABLE`): stessa tabella per JS (testata, card del Sole) e WGSL.
 - GRS: dimensione funzione della data (record Simon 2018/JUPOS), tenuta al valore 2025 dopo; il tour (aprile 2031) la mostra a ~13 700 km.
 
+
+## Note 2026-12-12 (quarta parte)
+
+- Fenomeni datati: tabelle WGSL costanti in `shader-bodies.js` (`GWS_TABLE` Saturno, `NDS_TABLE` Nettuno, `SEB_TABLE` e `SL9_TABLE` Giove) e in JS (`MARS_DUST_STORMS`/`globalDustStorm()` in `events.js`, `SOLAR_CYCLES`/`solarActivity()` in `math.js`). Giorni da J2000; fuori dagli anni osservati, Nettuno usa epoche da hash e il Sole cicli medi.
+- WGSL: `pow(x, y)` con `x < 0` è indefinito; per un quadrato scrivi `q * q`. In `cycleShape` dava NaN e spegneva le macchie.
+- Lune retrograde (Tritone): l'asse del corpo è la normale all'orbita, quindi punta al sud IAU. In `surf()` Tritone usa `pI = (p.x, -p.y, -p.z)` per lat/lon IAU e riporta il gradiente con lo stesso segno.
+- `__pose` non aggiorna le label DOM: nelle shot headless possono restare quelle della posa precedente.
+- Pose: `jupitersl9` (1994-07-25) e `neptunegds` (sorvolo Voyager 1989) hanno una data propria.
