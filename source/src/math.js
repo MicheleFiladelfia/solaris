@@ -87,7 +87,10 @@ const flightSpeedCap = (isTrueScale) => (isTrueScale ? 6e4 : 400);
  * per second): Earth to Neptune takes about six seconds in the cinematic
  * layout, three at 1:1 — fast, but always a journey one can follow.
  */
-const flightSpeedLimit = (isTrueScale) => (isTrueScale ? 2.4e5 : 1600);
+const flightSpeedLimit = (isTrueScale, sunDistance = 0) =>
+  // far out among the comets the limit grows, or the heliopause and the Oort
+  // cloud would be hours away
+  (isTrueScale ? 2.4e5 : 1600) * Math.max(1, sunDistance / (isTrueScale ? 2.3e6 : 15000));
 
 /**
  * Height of a point above the ring plane of a body, or Infinity when it is not

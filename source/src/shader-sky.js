@@ -74,11 +74,72 @@ struct O { @builtin(position) p: vec4f, @location(0) ndc: vec2f };
   var q = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
   var o: O; o.p = vec4f(q[i], 0.0, 1.0); o.ndc = q[i]; return o;
 }
+fn displayToAU(r: f32) -> f32 {
+  return select(pow(max(r, 0.0) / 1300.0, 1.0 / 0.6), r / 23481.0, U.misc3.w > 0.5);
+}
+fn auToDisplay(au: f32) -> f32 {
+  return select(1300.0 * pow(au, 0.6), au * 23481.0, U.misc3.w > 0.5);
+}
+// Context beyond the planets, drawn as navigation ink once the camera is far
+// out. The heliosphere is shaped by the interstellar wind (from ecliptic lon
+// 255.4, lat 5.2; IBEX): the termination shock at ~90 AU, the heliopause at
+// ~120 AU toward the nose, stretching into a long tail. The Oort cloud is a
+// faint haze from ~2,000 to 100,000 AU with density falling as r^-3.5.
+fn outerContext(dir: vec3f, jitter: f32) -> vec3f {
+  let sunRel = U.sun.xyz;
+  let camAU = displayToAU(length(sunRel));
+  var col = vec3f(0.0);
+  if (camAU > 22.0) {
+    let nose = vec3f(-0.2510, -0.9637, 0.0906);
+    let rMax = auToDisplay(430.0);
+    let tc = dot(sunRel, dir);
+    let b2 = dot(sunRel, sunRel) - tc * tc;
+    if (b2 < rMax * rMax) {
+      let half = sqrt(rMax * rMax - b2);
+      let t0 = max(tc - half, 0.0);
+      let t1 = tc + half;
+      if (t1 > t0) {
+        let ds = (t1 - t0) / 64.0;
+        var hp = 0.0;
+        var ts = 0.0;
+        for (var k = 0; k < 64; k++) {
+          let p = dir * (t0 + (f32(k) + jitter) * ds) - sunRel;
+          let rd = length(p);
+          let au = displayToAU(rd);
+          let th = acos(clamp(dot(p / max(rd, 1e-3), nose), -1.0, 1.0));
+          let hpR = min(120.0 * th / max(sin(th), 0.28), 420.0);
+          let tsR = 88.0 * (1.0 + 0.16 * (1.0 - cos(th)));
+          let tailFade = 1.0 - smoothstep(2.0, 2.7, th);
+          hp += exp(-pow((au - hpR) / (hpR * 0.07), 2.0)) * tailFade;
+          ts += exp(-pow((au - tsR) / (tsR * 0.05), 2.0));
+        }
+        let w = ds / rMax;
+        col += (vec3f(0.30, 0.48, 1.0) * hp * 0.0055 + vec3f(1.0, 0.62, 0.30) * ts * 0.0035) * w * 64.0
+          * smoothstep(22.0, 55.0, camAU);
+      }
+    }
+  }
+  if (camAU > 250.0) {
+    // Oort haze: column density through the r^-3.5 shell, log-spaced samples
+    var oort = 0.0;
+    for (var k = 0; k < 16; k++) {
+      let au = 1500.0 * pow(70.0, f32(k) / 15.0);
+      let rD = auToDisplay(au);
+      let tc = dot(U.sun.xyz, dir);
+      let b2 = dot(U.sun.xyz, U.sun.xyz) - tc * tc;
+      // the ray crosses each shell radius twice when it passes inside it
+      let inside = select(0.0, 1.0, b2 < rD * rD) * select(1.0, 2.0, length(U.sun.xyz) > rD);
+      oort += inside * pow(au / 1500.0, -1.5) * smoothstep(1500.0, 3000.0, au);
+    }
+    col += vec3f(0.62, 0.70, 0.86) * oort * 0.0009 * smoothstep(250.0, 900.0, camAU);
+  }
+  return col;
+}
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let dir = normalize(U.fwd.xyz + U.rgt.xyz * (in.ndc.x * U.rgt.w) + U.upv.xyz * (in.ndc.y * U.fwd.w));
   let sunDir = normalize(U.sun.xyz - U.cam.xyz);
   let zod = exp(-pow(abs(dir.z) / 0.16, 2.0)) * (0.22 + 0.78 * pow(max(dot(dir, sunDir), 0.0), 3.0)) * 0.0012;
-  return vec4f((textureSample(tSky, sSky, dir).rgb + vec3f(0.96, 0.90, 0.80) * zod) * U.misc2.y, 1.0);
+  return vec4f((textureSample(tSky, sSky, dir).rgb + vec3f(0.96, 0.90, 0.80) * zod + outerContext(dir, hash13(vec3f(in.p.xy, 7.0)))) * U.misc2.y, 1.0);
 }
 `;
 

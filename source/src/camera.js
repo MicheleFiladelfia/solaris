@@ -392,7 +392,7 @@ function updateFreeFlightCamera(dt) {
   const holdRamp = 1 + 2 * smoothstep(0.6, 3.0, camera.thrustHold);
   const speedBase = min(
     flightSpeed(nearestSurface(), movement.warp, flightSpeedCap(trueScale)) * holdRamp,
-    flightSpeedLimit(trueScale),
+    flightSpeedLimit(trueScale, hypot(camera.x, camera.y, camera.z)),
   );
   updateCameraBasis();
 

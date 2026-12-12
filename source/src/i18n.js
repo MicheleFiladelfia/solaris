@@ -25,6 +25,7 @@ const I18N = {
     followOn: 'Follow target on · G to release', followOff: 'Free camera · G to follow target',
     freeOn: 'Free view · no reference world · mouse to turn, Q/E to roll · G to return',
     freeOff: 'Following the selected world again',
+    regionKuiper: 'Kuiper belt', regionHeliosheath: 'heliosheath', regionInterstellar: 'interstellar space', regionOort: 'Oort cloud',
     tourStart: 'Cinematic tour · Esc or any flight key to leave', tourEnd: 'Tour complete · you have the controls', tourSkip: 'Esc exit · → next · ← previous', toastRangeEnd: 'Ephemerides cover 1800–2100: time paused at the edge',
     srTourStart: 'Cinematic tour started. Press Escape to stop.', srTourStop: 'Tour: {name}.', srTourEnd: 'Tour complete.',
     search: 'Search 61 worlds & probes…', type: 'Type', radius: 'Radius', mass: 'Mass', grav: 'Gravity',

@@ -21,6 +21,24 @@ function setToggleState(id, active) {
   element.setAttribute('aria-pressed', String(!!active));
 }
 
+const regionScratch = new Float64Array(3);
+const HELIO_NOSE = [-0.2510, -0.9637, 0.0906];
+/** Where the camera is beyond the planets (same shapes as the sky shader). */
+function heliosphereRegion() {
+  observerPositionAU(camera, regionScratch);
+  const r = hypot(regionScratch[0], regionScratch[1], regionScratch[2]);
+  if (r < 30) return '';
+  const cosT = (regionScratch[0] * HELIO_NOSE[0] + regionScratch[1] * HELIO_NOSE[1] + regionScratch[2] * HELIO_NOSE[2]) / r;
+  const th = Math.acos(clamp(cosT, -1, 1));
+  const heliopause = min(120 * th / max(sin(th), 0.28), 420);
+  const shock = 88 * (1 + 0.16 * (1 - cosT));
+  if (r < 50) return T('regionKuiper');
+  if (r < shock) return '';
+  if (r < heliopause) return T('regionHeliosheath');
+  if (r > 2000 && r < 100000) return T('regionOort');
+  return T('regionInterstellar');
+}
+
 function formatDistance(earthRadii) {
   const kilometers = earthRadii * EARTH_RADIUS_KM;
   const numLocale = 'en-US';
@@ -228,7 +246,7 @@ function updateHud() {
   );
   $('distt').textContent = travel
     ? `${T('traveling')} ${Math.min(99, round(100 * travel.t / travel.dur))}%`
-    : formatDistance(cameraDistance);
+    : formatDistance(cameraDistance) + (heliosphereRegion() ? ` · ${heliosphereRegion()}` : '');
 
   mapCanvas.className = minimapVisible ? 'on' : '';
   mapCanvas.inert = menuOpen || !minimapVisible || photoMode;
