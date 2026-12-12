@@ -20,10 +20,34 @@ const EVENTS = [
   ['voyager89', 'Voyager 2 at Neptune: the Great Dark Spot', '1989-08-25T03:56:00Z', 'neptune'],
   ['sl9', 'Comet Shoemaker-Levy 9 Hits Jupiter', '1994-07-18T10:00:00Z', 'jupiter'],
   ['gws11', "Saturn's Great White Storm", '2011-01-15T12:00:00Z', 'saturn'],
+  ['dust18', '2018 Mars Global Dust Storm', '2018-07-01T12:00:00Z', 'mars'],
   // meteor shower maxima: the instant the Sun reaches the IMO solar longitude
   ['gem26', '2026 Geminid Meteor Shower Peak', '2026-12-14T13:45:00Z', 'earth'],
   ['per27', '2027 Perseid Meteor Shower Peak', '2027-08-13T08:12:00Z', 'earth'],
 ];
+
+// ---------------------------------------------------------------------------
+// Planet-encircling dust storms on Mars (Mariner 9 arrived inside the 1971
+// one; the 2018 storm ended Opportunity): onset, fully global, cleared, in
+// days from J2000. The airborne dust peaks at ~6x the clear-season load.
+const MARS_DUST_STORMS = [
+  [-10328.5, -10300.5, -10213.5],
+  [-8355.5, -8332.5, -8188.5],
+  [541.5, 560.5, 667.5],
+  [2727.5, 2751.5, 2828.5],
+  [6723.5, 6744.5, 6846.5],
+];
+
+/** Dust multiplier from a global storm at `days` (1 when there is none). */
+function globalDustStorm(days) {
+  for (const [onset, peak, clear] of MARS_DUST_STORMS) {
+    if (days < onset || days > clear) continue;
+    const rise = smoothstep(onset, peak, days);
+    const decay = 1 - smoothstep(peak + 0.25 * (clear - peak), clear, days);
+    return 1 + 5 * rise * decay;
+  }
+  return 1;
+}
 
 // ---------------------------------------------------------------------------
 // Meteor showers (IMO working list): name, solar longitude of maximum (deg,

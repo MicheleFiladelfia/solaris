@@ -46,7 +46,7 @@ function updateHeliocentricBodies(days) {
     body.pos[2] = tmpPosition[2] / eclipticRadius * displayRadius;
     body.rAU = distanceAU;
     if (body.comet) updateCometState(body, elements, bodyDays, distanceAU);
-    if (body.id === 'mars') body.dust = marsDustFactor(tmpPosition);
+    if (body.id === 'mars') body.dust = max(marsDustFactor(tmpPosition), globalDustStorm(bodyDays));
     // Physical inverse-square solar irradiance, normalised to 1 at 1 AU.
     // Exposure adaptation below turns this into a usable image while keeping
     // the relative brightness of bodies at different heliocentric distances

@@ -2381,8 +2381,9 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
   if (kind == 5u) {
     // Martian dust season: airborne dust (b.s.y above its clear-sky 0.22)
     // veils the albedo features in butterscotch and flattens their contrast
-    let veil = clamp((b.s.y - 0.22) * 0.9, 0.0, 0.45);
-    s.alb = mix(s.alb, vec3f(0.56, 0.36, 0.20), veil);
+    // a planet-encircling storm hides nearly everything
+    let veil = clamp((b.s.y - 0.22) * 0.9, 0.0, 0.92);
+    s.alb = mix(s.alb, mix(vec3f(0.56, 0.36, 0.20), vec3f(0.40, 0.235, 0.115), smoothstep(0.40, 0.92, veil)), veil);
     s.bump *= 1.0 - veil;
   }
   // Universal close-range albedo detail. Each class already has its own
@@ -2820,7 +2821,9 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   // (g~0.82), which is why the crescent horns blaze and the full disk is only
   // moderately bright.
   let phM = phaseHG(cosT, select(0.76, 0.82, kind == 2u)) * select(2.6, 2.6, kind == 2u);
-  let dens = max(b.s.y, 0.02);
+  // A Martian global storm shows on the disc through the surface veil; its
+  // limb haze only thickens a little, or the planet would turn pale cream.
+  let dens = select(max(b.s.y, 0.02), min(b.s.y, 0.80), kind == 5u);
   var H = max(b.g.x * select(0.26, 0.20, kind == 2u), 0.003);
   if (kind == 16u) { H = b.g.x * 0.45; } // Enceladus: a tall, tenuous plume shell
   // Optical depth per unit path: Rayleigh scattering scales as 1/lambda^4, so

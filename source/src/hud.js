@@ -140,7 +140,8 @@ function seasonRow(body) {
   const season = planetSeason(body.pole, body.pos, body.el ? body.el[2] : 0, body.el ? body.el[5] : 0);
   if (!season) return [];
   const latitude = `${Math.abs(season.subsolarDeg).toFixed(1)}° ${season.subsolarDeg >= 0 ? 'N' : 'S'}`;
-  const dust = body.kind === 5 && (body.dust || 1) > 1.8 ? ` · ${T('dustSeason')}` : '';
+  const dustLoad = body.kind === 5 ? body.dust || 1 : 1;
+  const dust = dustLoad > 3 ? ` · ${T('dustStorm')}` : dustLoad > 1.8 ? ` · ${T('dustSeason')}` : '';
   return [[T('season'), `${T(season.key)} · ${T('subsolar')} ${latitude}${dust}`]];
 }
 
