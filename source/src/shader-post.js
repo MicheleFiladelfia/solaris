@@ -343,7 +343,7 @@ fn fxaa(uv: vec2f) -> vec3f {
       let q = abs(vec2f(gp.x * 0.966 - gp.y * 0.259, gp.x * 0.259 + gp.y * 0.966));
       let hexD = max(q.x * 0.866 + q.y * 0.5, q.y);
       let disc = smoothstep(ghostR[k], ghostR[k] * 0.72, hexD);
-      let rim = exp(-pow((hexD - ghostR[k] * 0.9) / (ghostR[k] * 0.10), 2.0)) * 0.6;
+      let rim = exp(-sqr((hexD - ghostR[k] * 0.9) / (ghostR[k] * 0.10))) * 0.6;
       col += ghostCol[k] * (disc * 0.5 + rim) * (0.0024 * sv / expComp) * (0.055 / ghostR[k]) * 2.6;
     }
   }

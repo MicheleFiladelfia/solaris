@@ -71,9 +71,9 @@ fn namedBasin(p: vec3f, latD: f32, lonD: f32, radD: f32, depth: f32, peak: f32) 
   let dir = v / max(d, 1e-5);
   let w = R * 0.16;
   let bowl = select(0.0, 2.0 * d / (R * R) * depth * R * 0.6, d < R);
-  let rim = -2.0 * (d - R) / (w * w) * exp(-pow((d - R) / w, 2.0)) * depth * R * 0.06;
+  let rim = -2.0 * (d - R) / (w * w) * exp(-sqr((d - R) / w)) * depth * R * 0.06;
   let pw = R * 0.12;
-  let cpk = -2.0 * d / (pw * pw) * exp(-pow(d / pw, 2.0)) * peak * R * 0.05;
+  let cpk = -2.0 * d / (pw * pw) * exp(-sqr(d / pw)) * peak * R * 0.05;
   return vec4f(dir * (bowl + rim + cpk), smoothstep(R, R * 0.8, d));
 }
 // Bright ejecta ray system around a young crater.
@@ -86,8 +86,8 @@ fn rayCrater(p: vec3f, c: vec3f, radius: f32, reach: f32, seed: f32, fp: f32) ->
   let ring = vec3f(cos(az), sin(az), 0.0);
   let spokes = smoothstep(0.52, 0.80, fbmL(ring * 14.0 + seed + d * 0.9, 3, fp * 14.0 / max(d, 0.08)));
   let body = spokes * exp(-d / reach * 2.2) * smoothstep(radius * 1.2, radius * 3.0, d);
-  let halo = exp(-pow(d / (radius * 2.6), 2.0)) * 0.65;
-  let wall = exp(-pow((d - radius) / max(radius * 0.28, fp), 2.0)) * 0.8;
+  let halo = exp(-sqr(d / (radius * 2.6))) * 0.65;
+  let wall = exp(-sqr((d - radius) / max(radius * 0.28, fp))) * 0.8;
   let floorD = smoothstep(radius * 0.9, radius * 0.5, d) * 0.25;
   return body + halo + wall - floorD;
 }
@@ -421,9 +421,9 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let wisp = ridged(cpw * vec3f(7.5, 7.5, 13.0) + 3.2, 3, fp * 13.0);
   // Broken convective ITCZ just north of the equator, the clear subtropical
   // belts at 25-30 deg, and the mid-latitude storm tracks at 50-60 deg.
-  let itcz = exp(-pow((lat - 0.10) / 0.15, 2.0)) * 0.24 * smoothstep(0.26, 0.66, cn2);
-  let storm = exp(-pow((alat - 0.94) / 0.30, 2.0)) * 0.27;
-  let dryBelt = exp(-pow((alat - 0.48) / 0.15, 2.0)) * 0.23;
+  let itcz = exp(-sqr((lat - 0.10) / 0.15)) * 0.24 * smoothstep(0.26, 0.66, cn2);
+  let storm = exp(-sqr((alat - 0.94) / 0.30)) * 0.27;
+  let dryBelt = exp(-sqr((alat - 0.48) / 0.15)) * 0.23;
   let rawCloud = cn * 0.50 + cn2 * 0.34 + cn3 * 0.14 + wisp * 0.10 + itcz + storm - dryBelt;
   var cov = smoothstep(0.465, 0.715, rawCloud + 0.02);
   // tropical cyclones: log-spiral rain bands around a clear, calm eye
@@ -457,7 +457,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     + (cn6 - 0.5) * 0.14 * edgeW + (cn7 - 0.5) * 0.08 * edgeW);
   // High, thin cirrus veils streaming off the jet streams and frontal cirrus
   // shields: much more translucent than the water-cloud deck below them.
-  let cirLat = 0.30 + 0.70 * exp(-pow((alat - 1.02) / 0.36, 2.0));
+  let cirLat = 0.30 + 0.70 * exp(-sqr((alat - 1.02) / 0.36));
   let cirrus = smoothstep(0.52, 0.88, wisp * 0.58 + cn2 * 0.42) * cirLat
     * (1.0 - smoothstep(0.45, 0.92, cov)) * 0.85;
   // Thin cloud is translucent, deep convection is nearly opaque. The finest
@@ -542,7 +542,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     // Small towns light up later than the metropolises.
     let eraY = 2000.0 + U.misc.x / 365.25;
     let metroEra = pow(smoothstep(1885.0, 1990.0, eraY), 2.5) * mix(0.82, 1.0, smoothstep(1990.0, 2025.0, eraY));
-    let townEra = pow(smoothstep(1915.0, 2010.0, eraY), 2.0);
+    let townEra = sqr(smoothstep(1915.0, 2010.0, eraY));
     cityLights = (metro * 0.88 * metroEra + (towns * 0.52 + sparks * 0.78) * townEra) * land * popLat * (1.0 - empty);
     let led = smoothstep(0.45, 0.75, fbmL(popP * 30.0 + 61.0, 2, fp * 30.0));
     lightTint = mix(vec3f(1.0, 0.60, 0.24), vec3f(0.96, 0.86, 0.70), led * 0.6);
@@ -569,12 +569,12 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   if (onNight && abs(aurD) < 0.14 + 0.012 * kp) {
     // the oval widens and brightens with activity; strong storms add the
     // deep-red 630 nm glow on its equatorward side
-    let aurEdge = exp(-pow(aurD / (0.026 + 0.004 * kp), 2.0));
+    let aurEdge = exp(-sqr(aurD / (0.026 + 0.004 * kp)));
     let aurRays = smoothstep(0.40, 0.86, fbm(vec3f(magLon * 26.0, amLat * 150.0, U.cam.w * 0.04), 3));
     let aurCurtain = smoothstep(0.30, 0.74, fbm(vec3f(magLon * 7.0 + U.cam.w * 0.03, amLat * 20.0, 3.1), 3));
     let aurCol = mix(vec3f(0.16, 1.0, 0.46), vec3f(0.90, 0.24, 0.30), smoothstep(-0.010 + 0.004 * kp, 0.045 + 0.006 * kp, aurD) * 0.9);
     let aurView = clamp(dot(normalize(p), vObj) * 0.92 + 0.08, 0.0, 1.0);
-    let sar = vec3f(0.85, 0.10, 0.12) * exp(-pow((aurD + 0.05 + 0.006 * kp) / 0.03, 2.0)) * smoothstep(5.0, 8.0, kp) * 0.022;
+    let sar = vec3f(0.85, 0.10, 0.12) * exp(-sqr((aurD + 0.05 + 0.006 * kp) / 0.03)) * smoothstep(5.0, 8.0, kp) * 0.022;
     aurEmit = (aurCol * aurEdge * aurRays * aurCurtain * 0.58 + sar) * (0.55 + 0.11 * kp) * aurView;
   }
   // Lightning: ~45 flashes a second worldwide (LIS/OTD), three quarters of
@@ -584,7 +584,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   var boltEmit = vec3f(0.0);
   if (onNight && s.cloud > 0.15) {
     let itcz = -0.13 * winterN;
-    let tropic = exp(-pow((lat - itcz) / 0.30, 2.0)) + 0.35 * exp(-pow((alat - 0.62) / 0.16, 2.0)) * (1.0 - winterHere) * 0.5;
+    let tropic = exp(-sqr((lat - itcz) / 0.30)) + 0.35 * exp(-sqr((alat - 0.62) / 0.16)) * (1.0 - winterHere) * 0.5;
     let cellUV = vec2f(lon * max(cos(lat), 0.05), lat) / 0.045;
     let cell = floor(cellUV);
     let epoch = floor(U.cam.w / 150.0 + hash13(vec3f(cell, 3.0)));
@@ -624,7 +624,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
       for (var i = 0; i < 8; i++) {
         let sh = METEOR_SHOWERS[i];
         let dl = (fract((solLon - sh.x) / 360.0 + 0.5) - 0.5) * 360.0;
-        zhr += sh.y * exp(-pow(dl / sh.z, 2.0));
+        zhr += sh.y * exp(-sqr(dl / sh.z));
       }
       let apex = normalize(cross(sunObj, vec3f(0.0, 0.0, 1.0)));
       let morning = 0.30 + 0.70 * smoothstep(-0.6, 0.8, dot(p, apex));
@@ -639,8 +639,8 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
         let pix = fp / 0.03;
         let w = max(0.012, pix * 0.8);
         let dm = length(rel - dirM * along);
-        let head = exp(-pow(length(rel - dirM * len) / w, 2.0));
-        let trail = exp(-pow(dm / w, 2.0)) * smoothstep(0.0, len + 1e-4, along);
+        let head = exp(-sqr(length(rel - dirM * len) / w));
+        let trail = exp(-sqr(dm / w)) * smoothstep(0.0, len + 1e-4, along);
         let fade = (1.0 - prog) * smoothstep(0.0, 0.08, prog);
         meteorEmit = vec3f(0.75, 1.0, 0.80) * (head * 1.6 + trail * 0.6) * fade * (0.012 / w) * 2.5
           / max(1.0 - 0.75 * s.cloud, 0.25);
@@ -673,8 +673,8 @@ fn saturnTint(a: f32) -> vec3f {
   // Thin darker collars at the strongest belt/zone boundaries (20, 30, 45 and
   // 65 N). Real belts are bounded by a dark rim, which is what makes their
   // edges read at true colour where the brightness step alone is subtle.
-  let collars = exp(-pow((a - 0.235) / 0.016, 2.0)) + exp(-pow((a - 0.332) / 0.016, 2.0))
-    + exp(-pow((a - 0.500) / 0.014, 2.0)) + exp(-pow((a - 0.800) / 0.014, 2.0));
+  let collars = exp(-sqr((a - 0.235) / 0.016)) + exp(-sqr((a - 0.332) / 0.016))
+    + exp(-sqr((a - 0.500) / 0.014)) + exp(-sqr((a - 0.800) / 0.014));
   c *= 1.0 - 0.055 * min(collars, 1.0);
   // True-colour Saturn sits near I/F 0.5; pushing the disc to the top of the
   // tone curve is what used to flatten every band into white.
@@ -722,7 +722,7 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   c = mix(c, c * 0.90, straw * 0.34 * beltLike * aa);
   // Northern ribbon wave: a dark, wavy jet near 46 N.
   let north = select(0.0, 1.0, lat > 0.0);
-  let rib = exp(-pow((abs(latW) - (0.800 + 0.026 * sin(lonA * 3.0 + turb * 6.0))) / 0.018, 2.0));
+  let rib = exp(-sqr((abs(latW) - (0.800 + 0.026 * sin(lonA * 3.0 + turb * 6.0))) / 0.018));
   c = mix(c, vec3f(0.545, 0.545, 0.505), rib * 0.26 * north);
   // Dark ovals in the northern temperate belt and a few bright storm ovals.
   for (var i = 0; i < 5; i++) {
@@ -758,9 +758,9 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
     let east = fract((lonA - gwsLon - 0.07) / TAU) * TAU;
     let wakeLon = select(smoothstep(0.0, 0.30, east) * (1.0 - smoothstep(reach * 0.75, reach, east)), 1.0, reach >= TAU);
     let wakeA = smoothstep(2.0, 15.0, gwsAge) * (1.0 - smoothstep(200.0, 320.0, gwsAge));
-    let gwsWake = exp(-pow((latW - gwsLat + 0.015) / 0.048, 2.0)) * wakeLon * wakeA;
+    let gwsWake = exp(-sqr((latW - gwsLat + 0.015) / 0.048)) * wakeLon * wakeA;
     let bandA = smoothstep(150.0, 260.0, gwsAge) * (1.0 - smoothstep(300.0, 2200.0, gwsAge));
-    let gwsBand = exp(-pow((latW - gwsLat) / 0.070, 2.0)) * bandA;
+    let gwsBand = exp(-sqr((latW - gwsLat) / 0.070)) * bandA;
     c = mix(c, vec3f(1.000, 0.990, 0.960), gwsHead * headA * 0.90 * aa);
     c = mix(c, vec3f(0.965, 0.955, 0.920), clamp01(gwsWake * (0.25 + 1.10 * smoothstep(0.30, 0.70, turb))) * 0.70 * aaB);
     c = mix(c, vec3f(0.930, 0.920, 0.890), gwsBand * 0.30 * aaB);
@@ -771,10 +771,10 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
     let rHex = length(p.xy);
     let a6 = abs(fract((lon + U.misc.x * 0.02) / TAU * 6.0) - 0.5) * (PI / 3.0);
     let hexR = 0.238 / max(cos(a6), 0.55);
-    let jet = exp(-pow((rHex - hexR) / 0.013, 2.0));
+    let jet = exp(-sqr((rHex - hexR) / 0.013));
     let inside = smoothstep(hexR + 0.030, hexR - 0.015, rHex);
-    let eye = exp(-pow(rHex / 0.048, 2.0));
-    let wall = exp(-pow((rHex - 0.082) / 0.017, 2.0));
+    let eye = exp(-sqr(rHex / 0.048));
+    let wall = exp(-sqr((rHex - 0.082) / 0.017));
     c = mix(c, vec3f(0.520, 0.560, 0.585), inside * 0.14);
     c = mix(c, vec3f(0.660, 0.665, 0.600), jet * 0.22);
     c = mix(c, vec3f(0.545, 0.585, 0.600), wall * 0.18);
@@ -783,8 +783,8 @@ fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   // South polar vortex: an eyewall ring inside a sheared cyclone, no hexagon.
   if (lat < -1.10) {
     let rc = length(p.xy);
-    let eye = exp(-pow(rc / 0.058, 2.0));
-    let wall = exp(-pow((rc - 0.100) / 0.024, 2.0));
+    let eye = exp(-sqr(rc / 0.058));
+    let wall = exp(-sqr((rc - 0.100) / 0.024));
     let rings = sin(rc * 46.0 + lon * 2.0) * 0.5 + 0.5;
     c = mix(c, vec3f(0.520, 0.552, 0.575), wall * 0.16 + rings * eye * 0.07);
     c = mix(c, vec3f(0.400, 0.432, 0.468), eye * 0.34);
@@ -867,7 +867,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
         let off = abs(dlon(lonF, 0.9 + f32(k) * 2.1));
         let back = select(smoothstep(reach + 0.25, reach - 0.25, off), 1.0, reach > PI + 0.3);
         sebFade = fade * (1.0 - back * smoothstep(e.z, e.z + 10.0, t));
-        revFront = exp(-pow((off - reach) / 0.30, 2.0)) * step(e.z, t) * (1.0 - smoothstep(e.z + 70.0, e.z + 120.0, t)) * e.w;
+        revFront = exp(-sqr((off - reach) / 0.30)) * step(e.z, t) * (1.0 - smoothstep(e.z + 70.0, e.z + 120.0, t)) * e.w;
       }
     }
     let sebRaw = bandW(latW, -0.230, 0.092);
@@ -930,10 +930,10 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
         let dx = dl * cos(lat) / (r0 * (1.0 + age * 0.06));
         let rr = length(vec2f(dx, dy));
         let core = exp(-rr * rr * 2.0);
-        let crescent = exp(-pow((rr - 1.9) / 0.45, 2.0)) * smoothstep(0.2, -0.8, dy) * smoothstep(-0.4, 0.6, dx);
+        let crescent = exp(-sqr((rr - 1.9) / 0.45)) * smoothstep(0.2, -0.8, dy) * smoothstep(-0.4, 0.6, dx);
         scar = max(scar, (core + crescent * 0.6 * exp(-age / 12.0)) * exp(-age / 160.0) * smoothstep(0.0, 0.05, age));
       }
-      let sl9Band = exp(-pow((lat + 0.77) / 0.040, 2.0)) * smoothstep(-1975.0, -1900.0, t) * (1.0 - smoothstep(-1700.0, -1350.0, t))
+      let sl9Band = exp(-sqr((lat + 0.77) / 0.040)) * smoothstep(-1975.0, -1900.0, t) * (1.0 - smoothstep(-1700.0, -1350.0, t))
         * (0.55 + 0.45 * smoothstep(0.3, 0.7, turb));
       c = mix(c, vec3f(0.085, 0.060, 0.050), clamp01(scar * 1.2) * jb + sl9Band * 0.60 * jb);
     }
@@ -958,7 +958,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
       let h = hash33(vec3f(f32(i) * 5.3, 1.0, 8.0));
       let bl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), latW - (0.195 + (h.y - 0.5) * 0.055));
       let bd = length(bl / vec2f(0.050, 0.020));
-      let shore = exp(-pow((bd - 1.15) / 0.30, 2.0));
+      let shore = exp(-sqr((bd - 1.15) / 0.30));
       c = mix(c, vec3f(0.800, 0.700, 0.560), shore * 0.30 * jaa);
       c = mix(c, vec3f(0.265, 0.150, 0.090), clamp01(exp(-bd * bd)) * 0.62 * jaa);
     }
@@ -977,7 +977,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let grsH = min(select(10600.0 - 60.0 * (yr - 2017.0), 10600.0 + 45.0 * (2017.0 - yr), yr < 2017.0), 17000.0);
     let ge = length(vec2f(gdx / (grsW / 132580.0), gdy / (grsH / 136000.0)));
     let grs = smoothstep(1.02, 0.86, ge);
-    let collar = exp(-pow((ge - 1.16) / 0.20, 2.0)) * (1.0 - grs);
+    let collar = exp(-sqr((ge - 1.16) / 0.20)) * (1.0 - grs);
     let ang = atan2(gdy * 2.1, gdx) + 3.4 * exp(-ge * 1.05);
     let spiral = fbmL(vec3f(cos(ang) * ge * 3.4, sin(ang) * ge * 3.4, ge * 5.0) + 3.0, oct, fpe * 5.0);
     // Fine anticyclonic filaments wrapping the spiral, resolved only when the
@@ -992,7 +992,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let spiralV = clamp01(spiral + grsFil * 0.55);
     let hollow = exp(-ge * ge * 4.0) * smoothstep(0.55, 0.90, spiral);
     let wakeT = smoothstep(0.06, 0.30, -gdx) * (1.0 - smoothstep(0.55, 1.55, -gdx));
-    let wake = wakeT * exp(-pow(gdy / 0.095, 2.0));
+    let wake = wakeT * exp(-sqr(gdy / 0.095));
     c = mix(c, vec3f(0.930, 0.900, 0.840), clamp01(collar) * 0.62);
     c = mix(c, vec3f(0.440, 0.255, 0.150), clamp01(wake) * (0.30 + 0.45 * fine) * jaa);
     c = mix(c, vec3f(0.905, 0.865, 0.790), clamp01(wake * smoothstep(0.58, 0.92, fine)) * 0.42 * jaa);
@@ -1009,7 +1009,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
       let alive = select(select(select(1.0, step(ovalYr, 1998.2), k == 2), step(ovalYr, 2000.2), k == 1), 1.0, k == 0) * ovalsOn;
       if (alive <= 0.0) { continue; }
       let baE = length(vec2f(dlon(lonF, -1.90 + f32(k) * 1.05) / 0.085, (latW + 0.575) / 0.048));
-      let ba = smoothstep(1.05, 0.80, baE) + exp(-pow((baE - 1.18) / 0.26, 2.0)) * 0.45;
+      let ba = smoothstep(1.05, 0.80, baE) + exp(-sqr((baE - 1.18) / 0.26)) * 0.45;
       let red = select(0.0, baRed, k == 0);
       c = mix(c, mix(vec3f(0.900, 0.865, 0.790), vec3f(0.795, 0.585, 0.470), red), clamp01(ba) * 0.80 * jaa * alive);
       c = mix(c, mix(vec3f(0.960, 0.940, 0.890), vec3f(0.910, 0.800, 0.660), red), smoothstep(0.85, 0.35, baE) * 0.55 * jaa * alive);
@@ -1019,7 +1019,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
       let sl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), latW + 0.415 + (h.y - 0.5) * 0.16);
       let dd = length(sl / vec2f(0.105, 0.026));
       let core = exp(-dd * dd);
-      let rim = exp(-pow((dd - 1.25) / 0.35, 2.0));
+      let rim = exp(-sqr((dd - 1.25) / 0.35));
       c = mix(c, vec3f(0.700, 0.640, 0.560), rim * 0.28 * jaa);
       c = mix(c, vec3f(0.965, 0.945, 0.895), clamp01(core) * (0.55 + 0.40 * h.z) * jaa);
     }
@@ -1036,12 +1036,12 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     c = mix(c, mix(vec3f(0.400, 0.430, 0.440), vec3f(0.500, 0.520, 0.500), turb2), cap * 0.72);
     if (abs(lat) > 1.02) {
       let rp = length(p.xy);
-      let eye = exp(-pow(rp / 0.050, 2.0));
-      let wall = exp(-pow((rp - 0.105) / 0.026, 2.0));
+      let eye = exp(-sqr(rp / 0.050));
+      let wall = exp(-sqr((rp - 0.105) / 0.026));
       let nC = select(5.0, 8.0, lat > 0.0);
       let az = atan2(p.y, p.x) / TAU * nC + 0.25;
       let tang = abs(fract(az) - 0.5) * TAU / nC * max(rp, 0.05);
-      let cyc = exp(-pow(length(vec2f(tang, rp - 0.150)) / 0.055, 2.0));
+      let cyc = exp(-sqr(length(vec2f(tang, rp - 0.150)) / 0.055));
       c = mix(c, vec3f(0.330, 0.370, 0.385), wall * 0.45);
       c = mix(c, vec3f(0.245, 0.278, 0.300), clamp01(eye * 0.60 + cyc * 0.55));
     }
@@ -1067,8 +1067,8 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let latH = lat * select(-1.0, 1.0, sunZ >= 0.0);
     let hoodA = smoothstep(0.08, 0.55, abs(sunZ));
     c = mix(c, vec3f(0.520, 0.695, 0.720), smoothstep(0.62, 1.30, latH) * 0.70 * hoodA);
-    c = mix(c, vec3f(0.430, 0.665, 0.700), exp(-pow((latH - 0.74) / 0.07, 2.0)) * 0.40 * hoodA);
-    c = mix(c, vec3f(0.315, 0.555, 0.620), exp(-pow(lat / 0.22, 2.0)) * 0.22);
+    c = mix(c, vec3f(0.430, 0.665, 0.700), exp(-sqr((latH - 0.74) / 0.07)) * 0.40 * hoodA);
+    c = mix(c, vec3f(0.315, 0.555, 0.620), exp(-sqr(lat / 0.22)) * 0.22);
   } else {
     // Neptune is the opposite of Jupiter: one thin methane deck and no ammonia
     // chemistry, so the scene albedo is low (V-band geometric albedo ~0.29) and
@@ -1088,8 +1088,8 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let cells = fbmL(sph * vec3f(2.3, 2.3, 6.5) + seed * 1.6, 3, fpe * 6.5);
     let zoneN = clamp01(mix(0.5, s0, aaN) * 0.80 + (cells - 0.5) * 0.55 + 0.06);
     c = mix(belt, zon, zoneN * 0.58 + 0.30);
-    c = mix(c, vec3f(0.030, 0.082, 0.196), exp(-pow(lat / 0.26, 2.0)) * 0.30);
-    c = mix(c, vec3f(0.115, 0.196, 0.348), exp(-pow((lat + 0.62) / 0.13, 2.0)) * 0.26);
+    c = mix(c, vec3f(0.030, 0.082, 0.196), exp(-sqr(lat / 0.26)) * 0.30);
+    c = mix(c, vec3f(0.115, 0.196, 0.348), exp(-sqr((lat + 0.62) / 0.13)) * 0.26);
     let lonF = lon - 0.0004 * t; // dark spots drift westward at ~1 deg/day
     // Neptune's dark spots are short-lived: Voyager's Great Dark Spot (1988-94,
     // 22 S, 13 000 x 6 600 km) had gone when Hubble looked in 1994, NGDS-32
@@ -1120,15 +1120,15 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let gdy = lat - sp.x;
     let ge = length(vec2f(gdx / sp.z, gdy / sp.w));
     let ds = exp(-ge * ge * 1.55) * spA;
-    let rimG = exp(-pow((ge - 1.05) / 0.22, 2.0)) * spA;
+    let rimG = exp(-sqr((ge - 1.05) / 0.22)) * spA;
     let rim = smoothstep(0.30, 0.72, turb2) * 0.55 + 0.45;
     // the companion cirrus is a bright, thin east-west band hugging the poleward rim
-    let companion = exp(-pow(length(vec2f(dlon(lon, sp.y + 0.64 * sp.z) / (0.87 * sp.z), (lat - sp.x - pole * 1.15 * sp.w) / (0.21 * sp.w))), 2.0))
+    let companion = exp(-sqr(length(vec2f(dlon(lon, sp.y + 0.64 * sp.z) / (0.87 * sp.z), (lat - sp.x - pole * 1.15 * sp.w) / (0.21 * sp.w)))))
       * (0.55 + 0.45 * smoothstep(0.30, 0.72, fbmL(p * vec3f(9.0, 9.0, 34.0) + 5.0, 3, fpe * 34.0))) * spA * spComp;
-    let cirrE = exp(-pow(length(vec2f(dlon(lon, sp.y + 1.9 * sp.z) / (0.55 * sp.z), (lat - sp.x - pole * 0.8 * sp.w) / (0.16 * sp.w))), 2.0)) * spA * spComp;
+    let cirrE = exp(-sqr(length(vec2f(dlon(lon, sp.y + 1.9 * sp.z) / (0.55 * sp.z), (lat - sp.x - pole * 0.8 * sp.w) / (0.16 * sp.w))))) * spA * spComp;
     // A broad southern dark belt makes the hemisphere readable at moderate
     // distance even when no discrete spot is in view.
-    let southBelt = exp(-pow((lat + 0.34) / 0.105, 2.0));
+    let southBelt = exp(-sqr((lat + 0.34) / 0.105));
     c = mix(c, vec3f(0.006, 0.018, 0.055), southBelt * 0.32 * aaS);
     c = mix(c, vec3f(0.0025, 0.008, 0.038), clamp01(ds * 1.08) * aaS);
     c = mix(c, c * 0.72 + vec3f(0.003, 0.006, 0.010), rimG * rim * 0.48 * aaS);
@@ -1159,7 +1159,7 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     c *= 0.94 + 0.10 * fine;
     // dark polar hoods with a narrow bright collar at their equatorward edge
     c = mix(c, vec3f(0.034, 0.084, 0.205), smoothstep(1.05, 1.45, abs(lat)) * 0.45);
-    c = mix(c, vec3f(0.130, 0.212, 0.345), exp(-pow((abs(lat) - 1.03) / 0.050, 2.0)) * 0.24);
+    c = mix(c, vec3f(0.130, 0.212, 0.345), exp(-sqr((abs(lat) - 1.03) / 0.050)) * 0.24);
     // Methane haze: absorption clears the red along a long slant path, so the
     // grazing limb and the highest cloud tops go pale cyan-blue.
     c = mix(c, vec3f(0.165, 0.275, 0.470), pow(max(1.0 - viewMu, 1e-6), 4.0) * 0.42);
@@ -1272,7 +1272,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // survives in true colour, hugging the 77 deg oval.
     let alat = abs(asin(clamp(p.z, -1.0, 1.0)));
     let lon = atan2(p.y, p.x);
-    let oval = exp(-pow((alat - 1.355) / 0.030, 2.0));
+    let oval = exp(-sqr((alat - 1.355) / 0.030));
     let wave = smoothstep(0.42, 0.88, fbm(vec3f(lon * 4.5 + U.cam.w * 0.06, alat * 16.0, seed), 3));
     s.emis = vec3f(0.24, 0.62, 0.85) * oval * wave * 0.045;
     return s;
@@ -1282,7 +1282,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     if (kind == 6u) {
       let alat = abs(asin(clamp(p.z, -1.0, 1.0)));
       let lon = atan2(p.y, p.x);
-      let oval = exp(-pow((alat - 1.32) / 0.055, 2.0));
+      let oval = exp(-sqr((alat - 1.32) / 0.055));
       let wave = smoothstep(0.42, 0.84, fbm(vec3f(lon * 3.5 + U.cam.w * 0.06, alat * 12.0, seed), 3));
       s.emis = vec3f(0.22, 0.56, 1.0) * oval * wave * 0.070;
       // Lightning (Juno MWR/SRU): deep water-cloud storms flash mostly
@@ -1290,7 +1290,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       // in the belts; each cell glows through the overlying haze.
       if (dot(p, sunObj) < 0.05) {
         let lat = asin(clamp(p.z, -1.0, 1.0));
-        let zone = smoothstep(0.62, 0.85, alat) * select(0.55, 1.0, lat > 0.0) + 0.35 * exp(-pow((alat - 0.30) / 0.06, 2.0));
+        let zone = smoothstep(0.62, 0.85, alat) * select(0.55, 1.0, lat > 0.0) + 0.35 * exp(-sqr((alat - 0.30) / 0.06));
         let cellUV = vec2f(lon * max(cos(lat), 0.05), lat) / 0.035;
         let cell = floor(cellUV);
         let epoch = floor(U.cam.w / 90.0 + hash13(vec3f(cell, 5.0)));
@@ -1310,7 +1310,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       // shimmer over the night hemisphere.
       let alat = abs(asin(clamp(p.z, -1.0, 1.0)));
       let lon = atan2(p.y, p.x);
-      let oval = exp(-pow((alat - 1.09) / 0.085, 2.0));
+      let oval = exp(-sqr((alat - 1.09) / 0.085));
       let wave = smoothstep(0.44, 0.86, fbm(vec3f(lon * 5.0 + U.cam.w * 0.05, alat * 14.0, seed), 3));
       s.emis = vec3f(0.18, 0.55, 1.0) * oval * wave * 0.040;
     }
@@ -1347,8 +1347,8 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // shear. It is a 10-20% feature in the ultraviolet and a ~3% one in the
     // visible continuum, so it is only a faint grey-warm bruise here.
     let lonS = lon + 2.4 * lat;
-    let stem = exp(-pow(dlon(lonS, 0.0) / 0.85, 2.0)) * exp(-pow(lat / 0.34, 2.0));
-    let arm = exp(-pow((abs(lat) - 0.98) / 0.42, 2.0)) * smoothstep(0.30, 0.95, cos(dlon(lonS, 0.55)));
+    let stem = exp(-sqr(dlon(lonS, 0.0) / 0.85)) * exp(-sqr(lat / 0.34));
+    let arm = exp(-sqr((abs(lat) - 0.98) / 0.42)) * smoothstep(0.30, 0.95, cos(dlon(lonS, 0.55)));
     c = mix(c, vec3f(0.735, 0.685, 0.565), clamp01(stem + arm * 0.8) * 0.68);
     // Subtle domain-warped cloud-top ripples instead of periodic scanlines.
     let wave = (fbmL(q * vec3f(5.5, 5.5, 9.0) + seed * 2.9, 2, fp * 9.0) - 0.5)
@@ -1363,7 +1363,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let ragged = smoothstep(0.22, 0.86, fbmL(q * 6.0 + seed * 3.1, 2, fp * 6.0));
     let rhoJ = rho + (ragged - 0.5) * 0.30;
     let hood = polar * (1.0 - smoothstep(0.0, 0.60, rhoJ));
-    let collar = exp(-pow((rhoJ - 0.32) / 0.12, 2.0)) * polar * (0.20 + 0.80 * ragged);
+    let collar = exp(-sqr((rhoJ - 0.32) / 0.12)) * polar * (0.20 + 0.80 * ragged);
     c = mix(c, vec3f(0.694, 0.602, 0.442), hood * 0.62);
     c = mix(c, vec3f(0.858, 0.798, 0.638), collar * 0.34);
     // the last few degrees of grazing view are pure limb haze: forward-scattered
@@ -1400,7 +1400,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let r = IO_RINGS[i];
       let d = geoDist(pw, r.x, r.y, r.z);
       if (d < 1.6) {
-        let ring = exp(-pow((d - 0.90) / 0.22, 2.0)) + 0.25 * smoothstep(0.9, 0.2, d);
+        let ring = exp(-sqr((d - 0.90) / 0.22)) + 0.25 * smoothstep(0.9, 0.2, d);
         let red = r.w < 1.5;
         alb = mix(alb, select(vec3f(0.84, 0.82, 0.74), vec3f(0.52, 0.15, 0.05), red),
           clamp01(ring) * select(0.70, 0.85 * smoothstep(0.30, 0.62, n2), red));
@@ -1452,7 +1452,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let wEff = max(wk, wL);
       // each fracture is an arc, not a full great circle, and thins out with it
       let arc = smoothstep(-0.25, 0.55, dot(pw, normalize(h2 * 2.0 - 1.0)));
-      let ridge = exp(-pow(d / wEff, 2.0)) * (0.30 + 0.70 * h.z) * arc * min(1.0, 1.6 * wk / wEff + 0.25);
+      let ridge = exp(-sqr(d / wEff)) * (0.30 + 0.70 * h.z) * arc * min(1.0, 1.6 * wk / wEff + 0.25);
       lin = max(lin, ridge);
       linGrad += ax * (-2.0 * d / (wEff * wEff)) * ridge;
     }
@@ -1548,7 +1548,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let cap = smoothstep(capEdge + 0.03, capEdge - 0.05, lat);
     alb = mix(alb, vec3f(0.93, 0.80, 0.74) * (0.90 + 0.16 * n), cap);
     // the darker rim at the cap edge (Voyager's "collar")
-    alb *= 1.0 - 0.10 * exp(-pow((lat - capEdge) / 0.04, 2.0));
+    alb *= 1.0 - 0.10 * exp(-sqr((lat - capEdge) / 0.04));
     // dark wind streaks: ~50 deposits, 50-150 km long, trailing north-east
     var streak = 0.0;
     if (lat < 0.0 && lat > -1.2) {
@@ -1569,7 +1569,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
           let t = clamp(along / len, 0.0, 1.0);
           let wide = len * (0.06 + 0.22 * t);
           let fade = smoothstep(-0.04, 0.06, along) * (1.0 - t * t);
-          streak = max(streak, fade * exp(-pow(across / wide, 2.0)) * (0.45 + 0.55 * h.z / 0.32));
+          streak = max(streak, fade * exp(-sqr(across / wide)) * (0.45 + 0.55 * h.z / 0.32));
         }
       }
     }
@@ -1582,7 +1582,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let n = fbmL(p * vec3f(3.0, 3.0, 7.0) + seed, oct, fp * 4.0);
     let band = sin(lat * 6.5 + (n - 0.5) * 1.6) * 0.5 + 0.5;
     let hood = smoothstep(0.95, 1.42, abs(lat));
-    let shangri = smoothstep(0.52, 0.72, fbmL(p * 3.5 + 4.2, 3, fp * 3.5)) * exp(-pow(lat / 0.35, 2.0));
+    let shangri = smoothstep(0.52, 0.72, fbmL(p * 3.5 + 4.2, 3, fp * 3.5)) * exp(-sqr(lat / 0.35));
     var alb = mix(vec3f(0.68, 0.41, 0.15), vec3f(0.84, 0.57, 0.24), band * 0.6 + n * 0.4);
     alb = mix(alb, vec3f(0.52, 0.32, 0.13), shangri * 0.35);
     alb = mix(alb, vec3f(0.46, 0.31, 0.17), hood * 0.55);
@@ -1594,10 +1594,10 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let dlat = lat - 0.31;
     let n = fbmL(p * 5.0 + seed, oct, fp * 5.0);
     let edgeW = (n - 0.5) * 0.24;
-    let sputnik = exp(-pow(length(vec2f((dl + 0.14) / 0.62, (dlat + 0.03 - dl * 0.15) / 0.74)) + edgeW, 2.0) * 1.8);
-    let lobeE = exp(-pow(length(vec2f((dl - 0.36) / 0.55, (dlat - 0.08 + dl * 0.15) / 0.56)) + edgeW, 2.0) * 2.0);
+    let sputnik = exp(-sqr(length(vec2f((dl + 0.14) / 0.62, (dlat + 0.03 - dl * 0.15) / 0.74)) + edgeW) * 1.8);
+    let lobeE = exp(-sqr(length(vec2f((dl - 0.36) / 0.55, (dlat - 0.08 + dl * 0.15) / 0.56)) + edgeW) * 2.0);
     let heart = clamp01(max(sputnik, lobeE * 0.86));
-    let cthulhu = smoothstep(0.28, 0.58, fbmL(p * 3.5 + 7.0, 4, fp * 3.5)) * exp(-pow((lat + 0.10) / 0.32, 2.0)) * smoothstep(1.9, 0.9, abs(dlon(atan2(p.y, p.x), radians(88.0)))) * (1.0 - smoothstep(0.18, 0.55, heart));
+    let cthulhu = smoothstep(0.28, 0.58, fbmL(p * 3.5 + 7.0, 4, fp * 3.5)) * exp(-sqr((lat + 0.10) / 0.32)) * smoothstep(1.9, 0.9, abs(dlon(atan2(p.y, p.x), radians(88.0)))) * (1.0 - smoothstep(0.18, 0.55, heart));
     let pw = warpP(p, 6.0, 0.035);
     let c = craters3(pw, seed, fp, 1.0, 0.50, 0.22);
     let ridgeP = ridged(p * 16.0 + seed, max(oct - 1, 2), fp * 16.0);
@@ -1681,7 +1681,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       va = vb;
     }
     let vmW = max(0.021, fp * 0.8);
-    let canyon = exp(-pow(vm / vmW, 2.0));
+    let canyon = exp(-sqr(vm / vmW));
     alb = mix(alb, vec3f(0.220, 0.092, 0.048), canyon * clamp01(0.30 + 0.70 * n3) * 0.80);
 
     // The four great Tharsis shields and Elysium Mons.
@@ -1698,7 +1698,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let d = length(p - c0) / r;
       if (d < 1.8) {
         alb = mix(alb, vec3f(0.330, 0.140, 0.065), smoothstep(1.25, 0.35, d) * 0.38);
-        alb = mix(alb, vec3f(0.620, 0.330, 0.160), exp(-pow((d - 1.2) / 0.28, 2.0)) * 0.20);
+        alb = mix(alb, vec3f(0.620, 0.330, 0.160), exp(-sqr((d - 1.2) / 0.28)) * 0.20);
         alb = mix(alb, vec3f(0.120, 0.055, 0.036), smoothstep(0.22, 0.10, d) * 0.55);
         shield += normalize(p - c0 * dot(p, c0) + vec3f(1e-6)) * smoothstep(1.3, 0.8, d) * smoothstep(0.15, 0.7, d) * 0.55;
       }
@@ -1753,8 +1753,8 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       let wispA = smoothstep(0.45, 0.80, fbmL(p * vec3f(5.0, 5.0, 12.0) + vec3f(U.misc.x * 0.05, 0.0, 0.0), 3, fp * 12.0));
       let east = normalize(cross(vec3f(0.0, 0.0, 1.0), p) + vec3f(1e-5, 0.0, 0.0));
       let afternoon = smoothstep(0.05, 0.40, -dot(east, sunObj)) * smoothstep(-0.05, 0.20, dot(p, sunObj));
-      let oro = exp(-pow(geoDist(p, 18.65, -133.8, 9.0), 2.0)) + exp(-pow(geoDist(p, 11.92, -104.08, 6.0), 2.0))
-        + exp(-pow(geoDist(p, 1.48, -112.96, 6.0), 2.0)) + exp(-pow(geoDist(p, -8.26, -121.15, 6.5), 2.0));
+      let oro = exp(-sqr(geoDist(p, 18.65, -133.8, 9.0))) + exp(-sqr(geoDist(p, 11.92, -104.08, 6.0)))
+        + exp(-sqr(geoDist(p, 1.48, -112.96, 6.0))) + exp(-sqr(geoDist(p, -8.26, -121.15, 6.5)));
       let tuft = 0.6 + 0.4 * fbmL(p * 22.0 + 5.0, 3, fp * 22.0);
       alb = mix(alb, vec3f(0.90, 0.92, 0.95), clamp01(beltA * wispA * 0.32 + oro * afternoon * tuft * 0.75) * aph);
     }
@@ -1924,7 +1924,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       vestaFloor = rh.w;
       let rAx = geoDir(-75.0, 301.0);
       let tl = asin(clamp(dot(p, rAx), -1.0, 1.0));
-      let band = exp(-pow((tl - 0.05) / 0.22, 2.0)) * (1.0 - smoothstep(0.02, 0.06, fp));
+      let band = exp(-sqr((tl - 0.05) / 0.22)) * (1.0 - smoothstep(0.02, 0.06, fp));
       let tw = sin(tl * 46.0);
       troughs = smoothstep(0.80, 0.97, abs(tw)) * band;
       s.bump += (rAx - p * dot(rAx, p)) * (46.0 * cos(tl * 46.0) * sign(tw)) * 0.0025 * troughs;
@@ -1965,8 +1965,8 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       // Haulani: bright, bluish ejecta (fresh material)
       alb += vec3f(0.12, 0.14, 0.17) * clamp01(rayCrater(p, geoDir(5.8, 10.8), radians(2.1), 0.30, 3.0, fp));
       // Occator: Cerealia Facula in the central pit, Vinalia to the east
-      let cer = exp(-pow(geoDist(p, 19.9, 239.3, 0.85), 2.0));
-      let vin = exp(-pow(geoRegion(p, vec4f(20.4, 242.6, 1.6, 0.9)), 2.0)) * (0.55 + 0.45 * fbmL(p * 160.0, 3, fp * 160.0));
+      let cer = exp(-sqr(geoDist(p, 19.9, 239.3, 0.85)));
+      let vin = exp(-sqr(geoRegion(p, vec4f(20.4, 242.6, 1.6, 0.9)))) * (0.55 + 0.45 * fbmL(p * 160.0, 3, fp * 160.0));
       alb = mix(alb, vec3f(0.82, 0.82, 0.80), clamp01(cer * 1.3 + vin * 0.55));
       // Ahuna Mons: a 4 km dome with bright salt streaks down its flanks
       let ahD = geoDist(p, -10.48, 316.2, 0.55);
@@ -1999,7 +1999,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // Lellis-Lacerda 2008 on one face of the elongated body.
     let c = craters3(warpP(p, 6.0, 0.035), seed, fp, 1.0, 0.55, 0.28);
     s.bump = c.g * 0.45;
-    let spot = exp(-pow(geoRegion(p, vec4f(0.0, 90.0, 22.0, 18.0)), 2.0));
+    let spot = exp(-sqr(geoRegion(p, vec4f(0.0, 90.0, 22.0, 18.0))));
     s.alb = mix(vec3f(0.86, 0.87, 0.89) * (0.92 + 0.1 * n), vec3f(0.52, 0.30, 0.24), spot * 0.75);
     return s;
   }
@@ -2051,7 +2051,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     let wp = normalize(p + (vec3f(fbmL(p * 7.0, 3, fp * 7.0), fbmL(p * 7.0 + 9.0, 3, fp * 7.0), fbmL(p * 7.0 + 17.0, 3, fp * 7.0)) - 0.5) * 0.14);
     let caloris = geoDist(wp, 31.5, 162.7, 18.5);
     alb = mix(alb, vec3f(0.46, 0.38, 0.29) * (0.80 + 0.40 * fbmL(wp * 12.0, 4, fp * 12.0)), smoothstep(1.18, 0.74, caloris) * 0.55);
-    alb = mix(alb, vec3f(0.20, 0.18, 0.17), exp(-pow((caloris - 1.14) / 0.18, 2.0)) * 0.40);
+    alb = mix(alb, vec3f(0.20, 0.18, 0.17), exp(-sqr((caloris - 1.14) / 0.18)) * 0.40);
     alb *= 0.78 + 0.44 * smoothstep(0.34, 0.66, fbmL(wp * 4.3 + 31.0, 4, fp * 4.3));
     alb *= vec3f(0.72, 0.69, 0.65);
     let rays = rayCrater(p, geoDir(57.8, 16.8), radians(1.2), 1.3, 3.0, fp) * 0.9
@@ -2115,7 +2115,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   if (kind == 26u) {
     let wl = dlon(atan2(p.y, p.x), 4.4);
     let wd = length(vec2f(wl / 0.16, (asin(clamp(p.z, -1.0, 1.0)) + 0.10) / 0.16));
-    let wunda = exp(-pow((wd - 1.0) / 0.30, 2.0));
+    let wunda = exp(-sqr((wd - 1.0) / 0.30));
     alb = mix(alb, vec3f(0.60, 0.60, 0.60), wunda * 0.5);
   }
   // Dark carbonaceous/icy outer moons (Phoebe, Nereid, Proteus) are several
@@ -2164,7 +2164,7 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     let x = length(d - c) / radius;
     let bowl = max(1.0 - x * x, 0.0);
     basin = max(basin, bowl * bowl * (0.55 + 0.45 * h.y));
-    rim = max(rim, exp(-pow((x - 1.0) / 0.16, 2.0)) * (0.55 + 0.45 * h.y));
+    rim = max(rim, exp(-sqr((x - 1.0) / 0.16)) * (0.55 + 0.45 * h.y));
   }
   return min(1.0 - amp * (0.12 + 0.62 * lobes + 0.70 * basin - 0.10 * rim), 0.9995);
 }
@@ -2419,8 +2419,16 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
   let mu0 = clamp(ndl, 0.0, 1.0);
   let mu = clamp(dot(n, -rd), 0.0, 1.0);
   let debugFlags = i32(U.origin.w + 0.5);
-  var castShadow = select(shadowCast(hitW + n * 0.0002, L, kind), vec3f(1.0), (debugFlags & 1) != 0);
-  if (irregular && dot(nShape, normalize(sunObj / b.e.xyz)) > -0.2) {
+  let giant = kind == 6u || kind == 7u || kind == 8u || kind == 9u;
+  let termWidth = select(sunA, max(sunA, 0.065), giant || kind == 2u);
+  // Beyond the terminator band every use of the shadow terms below is
+  // multiplied by zero (shade0, and the ring-shadow fill above ndl -0.02):
+  // skip the caster loop and the ring-shadow lookup there. select() would
+  // evaluate both, so this is a real branch (no derivatives inside).
+  let lightable = ndl > -max(termWidth, 0.02);
+  var castShadow = vec3f(1.0);
+  if (lightable && (debugFlags & 1) == 0) { castShadow = shadowCast(hitW + n * 0.0002, L, kind); }
+  if (lightable && irregular && dot(nShape, normalize(sunObj / b.e.xyz)) > -0.2) {
     // Self-shadowing: lobes and basin walls shade the rest of the body, so
     // the terminator of an irregular moon is ragged, as Cassini saw it.
     let sq3 = normalize(sunObj / b.e.xyz);
@@ -2438,13 +2446,12 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     }
     castShadow *= lit;
   }
-  let giant = kind == 6u || kind == 7u || kind == 8u || kind == 9u;
-  let termWidth = select(sunA, max(sunA, 0.065), giant || kind == 2u);
   let shade0 = smoothstep(-termWidth, termWidth, ndl) * castShadow;
   // A ring shadow is dark, not a black hole: light scattered inside the ring
   // slab and ringshine keep a warm residual floor on the planet. The residual
   // is warmer than the sunlight because it has crossed the icy ring material.
-  var ringT = select(1.0, ringShadow(b, pobj, sunObj, fp), b.g.w > 0.0);
+  var ringT = 1.0;
+  if (lightable && b.g.w > 0.0) { ringT = ringShadow(b, pobj, sunObj, fp); }
   let ringResidual = mix(vec3f(0.075, 0.062, 0.045), vec3f(1.0), ringT);
   let shade = shade0 * ringResidual;
   // Scattering law by body class. Airless regolith is strongly backscattering:
@@ -2540,7 +2547,7 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
       // physically-shaped response whose width follows the class roughness.
       let a = max(s.rough * s.rough, 1e-3);
       let a2 = a * a;
-      let d = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0) + 1e-6);
+      let d = a2 / (PI * sqr(nh * nh * (a2 - 1.0) + 1.0) + 1e-6);
       let nl = max(ndl, 1e-3);
       let k = a * 0.5;
       let gv = nv / (nv * (1.0 - k) + k);
@@ -2616,7 +2623,7 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     let rim = pow(max(1.0 - mu, 1e-6), 3.8) * smoothstep(-0.18, 0.32, ndl);
     let rimGain = select(0.14, 0.18, kind == 3u);
     col += b.k.xyz * rim * b.s.x * rimGain * shade;
-    let term = exp(-pow(ndl / 0.035, 2.0)) * smoothstep(-0.10, 0.04, ndl);
+    let term = exp(-sqr(ndl / 0.035)) * smoothstep(-0.10, 0.04, ndl);
     // Rayleigh forward-scatter at the terminator: warm for dusty/terrestrial
     // skies, cold blue for the methane giants (Uranus, Neptune).
     let termCol = select(vec3f(1.0, 0.34, 0.10), vec3f(0.42, 0.60, 1.0), kind == 8u || kind == 9u);
@@ -2700,7 +2707,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       // latitude and the corona is round and brighter (1980, 2024).
       let cycC = clamp(solarActivity(U.misc.x).x, 0.0, 1.0);
       let eqA = mix(1.15, 0.12, cycC);
-      let eq = 1.0 - 0.45 * eqA + eqA * exp(-pow(dir.z / mix(0.30, 0.60, cycC), 2.0))
+      let eq = 1.0 - 0.45 * eqA + eqA * exp(-sqr(dir.z / mix(0.30, 0.60, cycC)))
         * (1.0 + (1.0 - cycC) * 0.9 * smoothstep(1.4, 3.5, x));
       let plumes = (1.0 - cycC) * smoothstep(0.72, 0.94, abs(dir.z)) * smoothstep(0.50, 0.80, rays) * 1.4;
       let k = (0.11 * exp(-(x - 1.0) * 9.0) + 0.034 / pow(max(x, 1.0), 3.4))
@@ -2712,7 +2719,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       let arch = smoothstep(0.66, 0.84, fbm(dir * 5.0 + vec3f(8.0, tm * 2.0, 0.0), 3));
       // arcs of plasma: thin filaments where a warped noise crosses its mean
       let q = dir * 11.0 + vec3f(x * 14.0, tm, -x * 9.0);
-      let thread = pow(clamp01(1.0 - abs(fbm(q, 4) - 0.5) * 9.0), 2.0);
+      let thread = sqr(clamp01(1.0 - abs(fbm(q, 4) - 0.5) * 9.0));
       let height = exp(-max(x - 1.0, 0.0) / (0.025 + 0.085 * smoothstep(0.45, 0.80, loops))) * edge;
       let prom = thread * height * arch;
       col += vec3f(1.0, 0.42, 0.14) * (chromo * 0.30 + prom * 1.15);
@@ -2720,9 +2727,9 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     }
     if (far > 0.001 && ang < haloR) {
       let q = max(ang - discAng, 0.0);
-      let window = pow(clamp01(1.0 - ang / haloR), 2.0);
-      let core = exp(-pow(q / 0.0022, 2.0)) * 1.4;
-      let wing = 0.20 / (1.0 + pow(q / 0.0075, 2.0)) + 0.050 / (1.0 + pow(q / 0.030, 2.0));
+      let window = sqr(clamp01(1.0 - ang / haloR));
+      let core = exp(-sqr(q / 0.0022)) * 1.4;
+      let wing = 0.20 / (1.0 + sqr(q / 0.0075)) + 0.050 / (1.0 + sqr(q / 0.030));
       // Keep the glare the same on screen whatever the exposure is set to:
       // it is produced inside the camera, by a source that always saturates.
       let comp = 1.2 / pow(max(U.misc2.z, 0.3), 0.92);
@@ -2788,10 +2795,10 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let ionWidth = comaR * 0.5 + tailLen * 0.012 * max(uIon, 0.0);
     let streamers = 0.55 + 0.75 * fbm(vec3f(radIon / ionWidth * 2.5, uIon * 9.0 - U.cam.w * 0.05, 1.7), 3);
     let ionFade = smoothstep(-0.02, 0.05, uIon) * pow(clamp01(1.0 - uIon), 1.4);
-    let ion = exp(-pow(radIon / ionWidth, 2.0)) * ionFade * streamers * 0.20;
+    let ion = exp(-sqr(radIon / ionWidth)) * ionFade * streamers * 0.20;
     let dustWidth = comaR * 0.8 + tailLen * 0.10 * bestU;
     let dustFade = smoothstep(0.0, 0.06, bestU) * pow(clamp01(1.0 - bestU), 1.7);
-    let dust = exp(-pow(bestD / dustWidth, 2.0)) * dustFade * 0.16;
+    let dust = exp(-sqr(bestD / dustWidth)) * dustFade * 0.16;
     // Deep inside the coma the exposure is set for the dark nucleus, and the
     // glow all around would wash the frame out: Giotto saw a dark sky with
     // the lit nucleus and its jets. Fade the diffuse light near the nucleus.
@@ -2878,7 +2885,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
         if (ang < v.w * 1.3) {
           let x = ang / v.w;
           let top = v.z * (1.0 - 0.6 * x * x);
-          let canopy = exp(-pow((h - top) / (v.z * 0.22), 2.0)) * smoothstep(1.25, 0.75, x);
+          let canopy = exp(-sqr((h - top) / (v.z * 0.22))) * smoothstep(1.25, 0.75, x);
           let column = exp(-x * x * 18.0) * (1.0 - smoothstep(0.0, v.z, h)) * 0.35;
           let fil = 0.55 + 0.45 * fbm(vec3f(up * 26.0 + vec3f(h * 30.0)), 2);
           pf += (canopy + column) * fil / v.z * 0.05;
@@ -2894,7 +2901,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     if (kind == 15u && h > b.g.x * 1.35) {
       let up = local / r;
       let lit = smoothstep(-0.25, 0.10, dot(up, sunDirB));
-      let layer = exp(-pow((h - 0.192) / 0.011, 2.0));
+      let layer = exp(-sqr((h - 0.192) / 0.011));
       acc += vec3f(0.50, 0.70, 1.0) * layer * lit * (0.25 + 0.75 * phM) * ds * 0.06;
       continue;
     }
@@ -2907,15 +2914,20 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let muS = dot(up, sunDirB);
     let sigR = betaR * densH;
     let sigM = betaM * densH;
-    let wPos = b.c.xyz + b2w(b, local * b.e.xyz);
-    let sh = shadowCast(wPos, sunDirW, kind) * select(1.0, ringShadow(b, local * b.e.xyz, sunDirB, 0.0), b.g.w > 0.0);
-    // sun transmittance along the light ray: a Chapman-like airmass is enough to
-    // produce the whole blue-to-red terminator gradient
-    let am = min(1.0 / max(muS, 0.022), 45.0);
-    let odSun = (betaR + betaM + betaO) * H * am * densH;
-    let sunT = exp(-odSun);
     let sunSide = smoothstep(select(-0.16, -0.22, kind == 2u), select(0.10, 0.12, kind == 2u), muS);
-    acc += (sigR * phR + sigM * phM) * sunT * sunSide * sh * tr * ds;
+    // Samples in the planet's shadow add nothing: skip their shadow rays
+    // (caster loop + ring lookup), the costliest part of the march.
+    if (sunSide > 0.0) {
+      let wPos = b.c.xyz + b2w(b, local * b.e.xyz);
+      var sh = shadowCast(wPos, sunDirW, kind);
+      if (b.g.w > 0.0) { sh *= ringShadow(b, local * b.e.xyz, sunDirB, 0.0); }
+      // sun transmittance along the light ray: a Chapman-like airmass is enough to
+      // produce the whole blue-to-red terminator gradient
+      let am = min(1.0 / max(muS, 0.022), 45.0);
+      let odSun = (betaR + betaM + betaO) * H * am * densH;
+      let sunT = exp(-odSun);
+      acc += (sigR * phR + sigM * phM) * sunT * sunSide * sh * tr * ds;
+    }
     tr *= exp(-(sigR + sigM * 1.12 + betaO * densH) * ds);
   }
   // Noctilucent clouds (polar mesospheric clouds): ice on meteoric dust at
@@ -3171,7 +3183,7 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
   // ~1.4x within a few degrees of zero phase, which is when the ansae read
   // brightest in the telescope).
   let ph = 0.48 + 0.40 * cosT + 1.55 * pow(max(clamp01(cosT), 1e-6), 8.0);
-  let opp = 1.0 + 0.60 * pow(max(clamp01(-cosT), 1e-6), 2.0) + 1.40 * pow(max(clamp01(-cosT), 1e-6), 22.0);
+  let opp = 1.0 + 0.60 * sqr(max(clamp01(-cosT), 1e-6)) + 1.40 * pow(max(clamp01(-cosT), 1e-6), 22.0);
   // Total slab reflectance/transmittance from the runtime doubling/adding LUT.
   // The LUT already contains all scattering orders; the phase and opposition
   // terms only restore the angular dependence that the two-stream model does
@@ -3186,8 +3198,13 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
   // than in the optical depth.
   let detail = clamp(1.0 - fp * 1400.0, 0.0, 1.0);
   let detail2 = clamp(1.0 - fp * 5200.0, 0.0, 1.0);
-  var lane = 0.80 + 0.36 * (fbm(vec3f(r * 1300.0 + b.s.w, r * 340.0, 4.1), 3) - 0.5) * detail
-    + 0.18 * (fbm(vec3f(r * 5200.0, 3.7, b.s.w), 2) - 0.5) * detail2;
+  // Generic ringlets for Uranus, Neptune and Jupiter. Saturn replaces them
+  // with its own straw below, and a faded octave is never evaluated.
+  var lane = 0.80;
+  if (b.k.w >= 0.5) {
+    if (detail > 0.0) { lane += 0.36 * (fbm(vec3f(r * 1300.0 + b.s.w, r * 340.0, 4.1), 3) - 0.5) * detail; }
+    if (detail2 > 0.0) { lane += 0.18 * (fbm(vec3f(r * 5200.0, 3.7, b.s.w), 2) - 0.5) * detail2; }
+  }
   if (b.k.w < 0.5) {
     // Saturn's B ring is optically thick, so its internal structure shows up as
     // albedo ("straw") rather than as optical depth. The ~2600 km octave paints
@@ -3372,7 +3389,7 @@ struct O {
   let sd = normalize(w2b(b, L));
   var shadow = 1.0;
   if (dot(pe, sd) < 0.0) {
-    let perp = sqrt(max(dot(pe, pe) - pow(dot(pe, sd), 2.0), 0.0));
+    let perp = sqrt(max(dot(pe, pe) - sqr(dot(pe, sd)), 0.0));
     shadow = smoothstep(0.985, 1.02, perp);
   }
   // Ring self-shadowing: a boulder sits inside the slab, so roughly half the

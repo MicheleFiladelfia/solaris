@@ -1201,3 +1201,32 @@ test('bug-fix and W_BELTNEAR shader/pipeline regressions stay intact', () => {
   assert.match(sceneShader, /let a = AST\[VIS\[ii\]\];[\s\S]*beltPos\(a, U\.taa\.w\)/);
   assert.match(sceneShader, /const W_BELTNEAR = W_LIB \+/);
 });
+
+test('labels follow their worlds every frame without reading layout', () => {
+  const labels = readFileSync(path.join(src, 'labels.js'), 'utf8');
+  const main = readFileSync(path.join(src, 'main.js'), 'utf8');
+  // no 30 Hz throttle: a throttled label trails a moving planet
+  assert.doesNotMatch(main, /lastLabelRefresh/);
+  assert.match(main, /function updatePeripheralUI\(\) \{[\s\S]*?updateLabels\(\);/);
+  // the frame loop never reads layout (each read after a DOM write forces a reflow)
+  const update = labels.slice(labels.indexOf('function updateLabels('));
+  assert.doesNotMatch(update, /clientWidth|clientHeight|getBoundingClientRect|offsetWidth/);
+  assert.match(update, /projectTo\(labelPoint/);
+  const camera = readFileSync(path.join(src, 'camera.js'), 'utf8');
+  assert.match(camera, /function projectTo\(out, x, y, z\)[\s\S]*?viewCssWidth/);
+});
+
+test('shaders avoid pow with a possibly negative base and select() over costly paths', () => {
+  for (const file of ['shader-lib.js', 'shader-bodies.js', 'shader-scene.js', 'shader-sky.js', 'shader-post.js']) {
+    const source = readFileSync(path.join(src, file), 'utf8');
+    // pow(x, 2.0) is undefined for x < 0 in WGSL (NaN on D3D/Vulkan)
+    assert.doesNotMatch(source, /[^A-Za-z_]pow\([^;]*,\s*2\.0\)/, `${file} uses pow(x, 2.0)`);
+  }
+  const lib = readFileSync(path.join(src, 'shader-lib.js'), 'utf8');
+  assert.match(lib, /fn sqr\(x: f32\) -> f32 \{ return x \* x; \}/);
+  // Saturn's ring shadow reads the LUT only: select() would run saturnRingTau too
+  assert.doesNotMatch(lib, /select\(ringDensityCoarse/);
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.doesNotMatch(bodies, /select\(shadowCast|select\(1\.0, ringShadow/);
+  assert.match(bodies, /if \(sunSide > 0\.0\) \{/);
+});

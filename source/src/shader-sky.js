@@ -24,7 +24,7 @@ fn galaxy(dir: vec3f) -> vec3f {
   let lon = atan2(g.y, g.x);
   let core = exp(-pow(abs(lat) / 0.072, 1.42));
   let disk = exp(-pow(abs(lat) / 0.23, 1.9));
-  let halo = exp(-pow(abs(lat) / 0.58, 2.0));
+  let halo = exp(-sqr(abs(lat) / 0.58));
   let bulge = exp(-pow(length(vec2f(dlon(lon, 0.0), lat * 1.6)) / 0.34, 1.65));
   let clump = fbm(g * 6.8 + vec3f(2.1, 7.4, 3.2), 5);
   let clump2 = fbm(g * vec3f(19.0, 19.0, 29.0) + vec3f(9.0, 1.0, 4.0), 4);
@@ -38,23 +38,23 @@ fn galaxy(dir: vec3f) -> vec3f {
   let dustFine = ridged(gw * vec3f(34.0, 34.0, 62.0) + vec3f(2.0, 5.0, 8.0), 3, 0.004);
   let lane = pow(clamp01((dust - 0.36) / 0.52), 1.45) * (0.28 + 0.72 * core + 0.35 * disk);
   let laneFine = smoothstep(0.46, 0.88, dustFine) * (0.22 + 0.78 * core);
-  let rift = exp(-pow(dlon(lon, 0.30) / 0.62, 2.0)) * exp(-pow(lat / 0.055, 2.0));
-  let coal = exp(-pow(length(vec2f(dlon(lon, -0.62) / 0.19, lat / 0.12)), 2.0));
+  let rift = exp(-sqr(dlon(lon, 0.30) / 0.62)) * exp(-sqr(lat / 0.055));
+  let coal = exp(-sqr(length(vec2f(dlon(lon, -0.62) / 0.19, lat / 0.12))));
   let ext = clamp(lane * 0.58 + laneFine * 0.20 + rift * 0.48 + coal * 0.54, 0.0, 0.82);
   let bright = (core * 0.46 + disk * 0.22 + halo * 0.060) * cloud
     + bulge * 0.70 + core * 0.11 + starCloud * 0.030 * disk;
   let vis = bright * (1.0 - ext * 0.82);
   let warm = mix(vec3f(0.54, 0.68, 1.0), vec3f(1.0, 0.88, 0.70), clamp(core * 0.42 + bulge * 0.72, 0.0, 1.0));
-  let hii = smoothstep(0.68, 0.90, clump2) * exp(-pow(abs(lat) / 0.045, 2.0)) * (0.55 + 0.45 * sin(lon * 7.0 + clump3 * 8.0));
-  let lmc = exp(-pow(length(vec2f(dot(dir, vec3f(-0.45, 0.03, -0.89)), dot(dir, vec3f(0.10, -0.80, -0.42))) - vec2f(0.13, 0.02)) / 0.050, 2.0)) * (0.65 + 0.7 * clump2);
-  let smc = exp(-pow(length(vec2f(dot(dir, vec3f(-0.38, 0.20, -0.90)), dot(dir, vec3f(-0.12, -0.85, -0.50))) - vec2f(-0.20, -0.10)) / 0.038, 2.0)) * (0.65 + 0.7 * clump3);
+  let hii = smoothstep(0.68, 0.90, clump2) * exp(-sqr(abs(lat) / 0.045)) * (0.55 + 0.45 * sin(lon * 7.0 + clump3 * 8.0));
+  let lmc = exp(-sqr(length(vec2f(dot(dir, vec3f(-0.45, 0.03, -0.89)), dot(dir, vec3f(0.10, -0.80, -0.42))) - vec2f(0.13, 0.02)) / 0.050)) * (0.65 + 0.7 * clump2);
+  let smc = exp(-sqr(length(vec2f(dot(dir, vec3f(-0.38, 0.20, -0.90)), dot(dir, vec3f(-0.12, -0.85, -0.50))) - vec2f(-0.20, -0.10)) / 0.038)) * (0.65 + 0.7 * clump3);
   let m31D = normalize(vec3f(0.84, 0.37, 0.39));
   let m31Off = dir - m31D * dot(dir, m31D);
   let m31 = exp(-pow(length(vec2f(dot(m31Off, vec3f(-0.4, 0.9, 0.0)), dot(m31Off, vec3f(0.3, 0.1, -0.95)) * 3.1)) / 0.028, 1.7)) * step(0.94, dot(dir, m31D));
   let m42D = normalize(vec3f(0.15, 0.87, -0.47));
   let m42 = exp(-pow(length(dir - m42D) / 0.016, 1.7)) * (0.55 + 0.45 * clump2);
   let m45D = normalize(vec3f(0.51, 0.85, 0.07));
-  let m45 = exp(-pow(length(dir - m45D) / 0.018, 2.0));
+  let m45 = exp(-sqr(length(dir - m45D) / 0.018));
   return warm * vis * 0.0460
     + vec3f(0.40, 0.55, 0.95) * (disk * 0.11 + halo * 0.052) * cloud * 0.0072
     + vec3f(0.78, 0.84, 1.0) * (lmc * 0.90 + smc * 0.55) * 0.0032
@@ -107,12 +107,13 @@ fn outerContext(dir: vec3f, jitter: f32) -> vec3f {
           let p = dir * (t0 + (f32(k) + jitter) * ds) - sunRel;
           let rd = length(p);
           let au = displayToAU(rd);
-          let th = acos(clamp(dot(p / max(rd, 1e-3), nose), -1.0, 1.0));
-          let hpR = min(120.0 * th / max(sin(th), 0.28), 420.0);
-          let tsR = 88.0 * (1.0 + 0.16 * (1.0 - cos(th)));
+          let cth = clamp(dot(p / max(rd, 1e-3), nose), -1.0, 1.0);
+          let th = acos(cth);
+          let hpR = min(120.0 * th / max(sqrt(1.0 - cth * cth), 0.28), 420.0);
+          let tsR = 88.0 * (1.0 + 0.16 * (1.0 - cth));
           let tailFade = 1.0 - smoothstep(2.0, 2.7, th);
-          hp += exp(-pow((au - hpR) / (hpR * 0.07), 2.0)) * tailFade;
-          ts += exp(-pow((au - tsR) / (tsR * 0.05), 2.0));
+          hp += exp(-sqr((au - hpR) / (hpR * 0.07))) * tailFade;
+          ts += exp(-sqr((au - tsR) / (tsR * 0.05)));
         }
         let w = ds / rMax;
         col += (vec3f(0.30, 0.48, 1.0) * hp * 0.0055 + vec3f(1.0, 0.62, 0.30) * ts * 0.0035) * w * 64.0
@@ -137,7 +138,8 @@ fn outerContext(dir: vec3f, jitter: f32) -> vec3f {
   return col;
 }
 fn hgPhase(g: f32, c: f32) -> f32 {
-  return (1.0 - g * g) / (12.566 * pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5));
+  let v = max(1.0 + g * g - 2.0 * g * c, 1e-4);
+  return (1.0 - g * g) / (12.566 * v * sqrt(v));
 }
 // Zodiacal light and gegenschein: sunlight scattered by the interplanetary
 // dust cloud, integrated along the view ray from the camera's true position.

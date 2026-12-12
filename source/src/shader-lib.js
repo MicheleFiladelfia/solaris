@@ -15,6 +15,8 @@ const W_SOLAR_TABLE = 'const SOLAR_N = ' + SOLAR_CYCLES.length + ';\nconst SOLAR
   + SOLAR_CYCLES.map(([year, peak]) => 'vec2f(' + ((year - 2000) * 365.25 - 0.5).toFixed(1) + ', ' + (peak / 180).toFixed(3) + ')').join(', ')
   + ');\n';
 const W_LIB = W_SOLAR_TABLE + /*wgsl*/`
+// x*x: pow() with a negative base is undefined in WGSL (NaN on D3D/Vulkan), and slower.
+fn sqr(x: f32) -> f32 { return x * x; }
 const PI: f32 = 3.14159265;
 const TAU: f32 = 6.28318531;
 const ORBIT_SCALE: f32 = ${ORBIT_SCALE.toFixed(3)};
@@ -194,15 +196,15 @@ fn craters(p: vec3f, cell: f32, seed: f32, fp: f32) -> Crater {
         let big = smoothstep(0.16, 0.46, frac);
         let bowl = -(0.30 + 0.12 * h.z) * (1.0 - 0.42 * big) * max(1.0 - t * t, 0.0);
         let rimW = 0.13 + 0.20 * big;
-        let rimE = exp(-pow((t - 0.94) / rimW, 2.0));
+        let rimE = exp(-sqr((t - 0.94) / rimW));
         let rim = 0.16 * (1.0 - 0.45 * big) * rimE;
         let hasPeak = smoothstep(0.62, 0.90, h.x) * smoothstep(0.032, 0.068, rad) * big;
-        let peakE = exp(-pow(t / 0.18, 2.0));
+        let peakE = exp(-sqr(t / 0.18));
         let peak = 0.15 * hasPeak * peakE;
         hSum += (bowl + rim + peak) * w;
         let rayPat = 0.5 + 0.5 * sin((dv.x * 13.0 + dv.y * 17.0 + dv.z * 11.0) / max(d, 1e-5) * 2.2 + h.z * 20.0);
         let ejecta = smoothstep(0.72, 0.96, h.z) * smoothstep(0.35, 0.85, rayPat) * exp(-max(t - 0.82, 0.0) * 2.4) * 0.28;
-        aSum += ((h.y - 0.42) * 0.5 * exp(-pow((t - 0.72) / 0.55, 2.0)) + ejecta) * w;
+        aSum += ((h.y - 0.42) * 0.5 * exp(-sqr((t - 0.72) / 0.55)) + ejecta) * w;
         // slope in dimensionless radial units (depth scales with radius so small craters stay realistic)
         let bowlSlope = select(0.0, 0.52 * (1.0 - 0.42 * big) * t, t < 1.0);
         let rimSlope = -0.12 * (1.0 - 0.45 * big) * rimE * 2.0 * (t - 0.94) / (rimW * rimW);
@@ -256,7 +258,7 @@ fn craters3(p: vec3f, seed: f32, fp: f32, w1: f32, w2: f32, w3: f32) -> Crater {
 const W_RINGS = /*wgsl*/`
 // optical depth of a ring at r (planet equatorial radii).
 // q: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter gossamer dust.
-fn gauss(x: f32, c: f32, w: f32) -> f32 { return exp(-pow((x - c) / w, 2.0)); }
+fn gauss(x: f32, c: f32, w: f32) -> f32 { return exp(-sqr((x - c) / w)); }
 // Soft radial window whose shoulders widen to the sampling footprint.
 fn rwin(x: f32, a: f32, b: f32, s: f32) -> f32 {
   return smoothstep(a - s, a + s, x) * (1.0 - smoothstep(b - s, b + s, x));
@@ -271,7 +273,7 @@ fn rgap(x: f32, c: f32, hw: f32, depth: f32, s: f32) -> f32 {
 // profile is broadened and the amplitude scaled down to conserve flux.
 fn rring(x: f32, c: f32, hw: f32, amp: f32, s: f32) -> f32 {
   let w = max(hw, s * 1.8);
-  return amp * (hw / w) * exp(-pow((x - c) / w, 2.0));
+  return amp * (hw / w) * exp(-sqr((x - c) / w));
 }
 // Level of detail for one radial octave: freq is cycles per planet radius, so
 // freq * s is cycles per pixel, so this fades an octave out below ~1.5 pixels
@@ -581,7 +583,10 @@ fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f, footprint: f32) -> f32 {
   for (var i = -half; i <= half; i++) {
     let x = f32(i) / f32(half);
     let w = sqrt(max(1.0 - x * x, 1e-3));
-    let tauSample = select(ringDensityCoarse(r + dr * x, b.s.w, b.k.w, ang, dr), ringLutTau(b, r + dr * x), b.k.w < 0.5);
+    // a real branch: select() would also run the procedural path for Saturn
+    var tauSample: f32;
+    if (b.k.w < 0.5) { tauSample = ringLutTau(b, r + dr * x); }
+    else { tauSample = ringDensityCoarse(r + dr * x, b.s.w, b.k.w, ang, dr); }
     sum += w * exp(-tauSample * b.g.w / elev);
     wsum += w;
   }

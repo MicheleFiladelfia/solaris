@@ -233,7 +233,7 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   if (r > 1.0) { discard; }
   // a soft-edged disc: a hard rim a few pixels wide reads as a square
   let core = 1.0 - smoothstep(0.24, 0.68, r);
-  let halo = pow(1.0 - r, 2.0) * 0.18;
+  let halo = sqr(1.0 - r) * 0.18;
   // kept below the tone-mapper shoulder so each world keeps its own colour
   let a = (core * 0.58 + halo) * in.vis;
   let exposureComp = 1.0 / clamp(U.misc2.z, 0.08, 1000.0);
@@ -581,36 +581,36 @@ fn bnMainDensity(a: f32) -> f32 {
     let q = (a - centers[i].x) / centers[i].y;
     d *= 1.0 - centers[i].z * exp(-q * q);
   }
-  let baseProfile = 0.32 + 0.68 * exp(-pow((a - 2.72) / 0.62, 2.0));
+  let baseProfile = 0.32 + 0.68 * exp(-sqr((a - 2.72) / 0.62));
   let families = 1.0
-    + 0.26 * exp(-pow((a - 2.28) / 0.09, 2.0))
-    + 0.30 * exp(-pow((a - 2.55) / 0.10, 2.0))
-    + 0.20 * exp(-pow((a - 3.05) / 0.08, 2.0));
+    + 0.26 * exp(-sqr((a - 2.28) / 0.09))
+    + 0.30 * exp(-sqr((a - 2.55) / 0.10))
+    + 0.20 * exp(-sqr((a - 3.05) / 0.08));
   return clamp(d * baseProfile * families, 0.01, 1.0);
 }
 fn bnDensity(rAU: f32, sinLat: f32, lon: f32, jupLon: f32, kind: i32) -> f32 {
   if (kind == 1) {
     if (rAU < 1.95 || rAU > 3.45) { return 0.0; }
     let rad = smoothstep(1.95, 2.15, rAU) * (1.0 - smoothstep(3.25, 3.45, rAU));
-    let vert = exp(-pow(sinLat / 0.14, 2.0));
+    let vert = exp(-sqr(sinLat / 0.14));
     return rad * bnMainDensity(rAU) * vert;
   }
   if (kind == 2) {
     if (rAU < 4.55 || rAU > 5.85) { return 0.0; }
     let dL4 = dlon(lon, jupLon + PI / 3.0);
     let dL5 = dlon(lon, jupLon - PI / 3.0);
-    let az = max(exp(-pow(dL4 / (18.0 * PI / 180.0), 2.0)), 0.85 * exp(-pow(dL5 / (18.0 * PI / 180.0), 2.0)));
-    let rad = exp(-pow((rAU - 5.203) / 0.35, 2.0));
-    let vert = exp(-pow(sinLat / 0.25, 2.0));
+    let az = max(exp(-sqr(dL4 / (18.0 * PI / 180.0))), 0.85 * exp(-sqr(dL5 / (18.0 * PI / 180.0))));
+    let rad = exp(-sqr((rAU - 5.203) / 0.35));
+    let vert = exp(-sqr(sinLat / 0.25));
     return az * rad * vert * 0.72;
   }
   if (kind == 3) {
     if (rAU < 29.5 || rAU > 68.0) { return 0.0; }
-    let cold = exp(-pow((rAU - 45.0) / 4.2, 2.0));
-    let plutino = 0.55 * exp(-pow((rAU - 39.4) / 2.2, 2.0));
+    let cold = exp(-sqr((rAU - 45.0) / 4.2));
+    let plutino = 0.55 * exp(-sqr((rAU - 39.4) / 2.2));
     let scattered = 0.30 * smoothstep(29.5, 35.0, rAU) * (1.0 - smoothstep(56.0, 68.0, rAU));
     let rad = min(1.0, cold + plutino + scattered);
-    let vert = min(1.0, exp(-pow(sinLat / 0.18, 2.0)) + 0.35 * exp(-pow(sinLat / 0.35, 2.0)));
+    let vert = min(1.0, exp(-sqr(sinLat / 0.18)) + 0.35 * exp(-sqr(sinLat / 0.35)));
     return rad * vert * 0.65;
   }
   return 0.0;
