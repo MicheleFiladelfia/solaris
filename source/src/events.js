@@ -20,3 +20,41 @@ const EVENTS = [
   ['gem26', '2026 Geminid Meteor Shower Peak', '2026-12-14T13:45:00Z', 'earth'],
   ['per27', '2027 Perseid Meteor Shower Peak', '2027-08-13T08:12:00Z', 'earth'],
 ];
+
+// ---------------------------------------------------------------------------
+// Meteor showers (IMO working list): name, solar longitude of maximum (deg,
+// J2000 equinox), zenithal hourly rate at maximum, half-width (deg of solar
+// longitude). The Earth shader draws its meteors from the same table.
+const METEOR_SHOWERS = [
+  ['Quadrantids', 283.15, 110, 0.45],
+  ['Lyrids', 32.32, 18, 0.8],
+  ['Eta Aquariids', 45.5, 50, 3.0],
+  ['Perseids', 140.0, 100, 2.0],
+  ['Orionids', 208.0, 20, 3.0],
+  ['Leonids', 235.27, 15, 1.0],
+  ['Geminids', 262.2, 150, 1.2],
+  ['Ursids', 270.7, 10, 0.5],
+];
+const SPORADIC_ZHR = 8;
+
+/** Apparent solar longitude (deg, J2000 equinox), low-precision Meeus. */
+function solarLongitudeJ2000(days) {
+  const meanAnomaly = (357.529 + 0.98560028 * days) * DEG;
+  const longitude = 280.46 + (0.9856474 - 0.0000382) * days
+    + 1.915 * Math.sin(meanAnomaly) + 0.020 * Math.sin(2 * meanAnomaly) - 0.0057;
+  return ((longitude % 360) + 360) % 360;
+}
+
+/** The strongest active shower and the total rate: { name, zhr, total }. */
+function meteorShowerActivity(days) {
+  const solarLongitude = solarLongitudeJ2000(days);
+  let best = null;
+  let total = SPORADIC_ZHR;
+  for (const [name, peak, rate, width] of METEOR_SHOWERS) {
+    const offset = ((solarLongitude - peak + 540) % 360) - 180;
+    const zhr = rate * Math.exp(-((offset / width) ** 2));
+    total += zhr;
+    if (!best || zhr > best.zhr) best = { name, zhr };
+  }
+  return { name: best.name, zhr: best.zhr, total };
+}

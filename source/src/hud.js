@@ -128,7 +128,16 @@ function informationRows(body, phase, cameraDistance, cameraSpeed) {
     [T('dist'), formatDistance(cameraDistance)],
     [T('phase'), phaseLabel(phase)],
     [T('speed'), formatVelocity(cameraSpeed)],
+    ...meteorRow(body),
   ];
+}
+
+/** Earth only: the meteor shower in progress, when one is above the background. */
+function meteorRow(body) {
+  if (body.kind !== 3) return [];
+  const activity = meteorShowerActivity(clock.simDays);
+  if (activity.zhr < 5) return [[T('meteors'), `${T('sporadic')} · ZHR ${SPORADIC_ZHR}`]];
+  return [[T('meteors'), `${activity.name} · ZHR ${Math.round(activity.zhr)}`]];
 }
 
 /** Update (or hide) the scientific info card for the focused body. */

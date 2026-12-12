@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -977,4 +977,19 @@ test('Halley reaches perihelion on its real dates (1986, 2061)', () => {
   el[3] = m.anchoredMeanLongitude(halley.perihelia, halley.el, days);
   el[9] = 0;
   assert.ok(m.heliocentricPosition(el, days / 36525, out) > 34.8);
+});
+
+test('meteor shower calendar follows the solar longitude', () => {
+  const { solarLongitudeJ2000, meteorShowerActivity, timestampToSimulationDay } = m;
+  const day = (iso) => timestampToSimulationDay(Date.parse(iso));
+  // June solstice 2026 (21 Jun 08:24 UTC): 90 deg of date, 89.63 deg J2000
+  assert.ok(Math.abs(solarLongitudeJ2000(day('2026-06-21T08:24:00Z')) - 89.63) < 0.05);
+  const geminids = meteorShowerActivity(day('2026-12-14T13:45:00Z'));
+  assert.equal(geminids.name, 'Geminids');
+  assert.ok(geminids.zhr > 145);
+  const perseids = meteorShowerActivity(day('2027-08-13T08:12:00Z'));
+  assert.equal(perseids.name, 'Perseids');
+  assert.ok(perseids.zhr > 95);
+  // late March: only the sporadic background
+  assert.ok(meteorShowerActivity(day('2026-03-20T00:00:00Z')).zhr < 5);
 });

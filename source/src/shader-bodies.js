@@ -9,7 +9,12 @@
 // ---------------------------------------------------------------------------
 // worlds
 // ---------------------------------------------------------------------------
-const W_BODY = W_LIB + W_RINGS + W_BIND + /*wgsl*/`
+// Major meteor showers for earthA(), generated from METEOR_SHOWERS in
+// events.js: solar longitude of peak (deg), ZHR, half-width (deg).
+const W_METEOR_TABLE = 'const METEOR_SHOWERS = array<vec3f, ' + METEOR_SHOWERS.length + '>('
+  + METEOR_SHOWERS.map(([, peak, rate, width]) => 'vec3f(' + peak.toFixed(2) + ', ' + rate.toFixed(1) + ', ' + width.toFixed(2) + ')').join(', ')
+  + ');\n';
+const W_BODY = W_LIB + W_RINGS + W_BIND + W_METEOR_TABLE + /*wgsl*/`
 struct VS { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32 };
 struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 
@@ -269,13 +274,6 @@ const IO_RINGS = array<vec4f, 7>(
   vec4f(18.0, -173.0, 5.0, 2.0),
   vec4f(39.0, -133.0, 7.0, 2.0));
 
-// Major meteor showers (IMO): solar longitude of peak (deg), ZHR, half-width
-// (deg of solar longitude). Quadrantids, Lyrids, eta Aquariids, Perseids,
-// Orionids, Leonids, Geminids, Ursids.
-const METEOR_SHOWERS = array<vec3f, 8>(
-  vec3f(283.15, 110.0, 0.45), vec3f(32.32, 18.0, 0.8), vec3f(45.5, 50.0, 3.0), vec3f(140.0, 100.0, 2.0),
-  vec3f(208.0, 20.0, 3.0), vec3f(235.27, 15.0, 1.0), vec3f(262.2, 150.0, 1.2), vec3f(270.7, 10.0, 0.5)
-);
 fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   var s: Surf;
   s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.16; s.ao = 1.0;
