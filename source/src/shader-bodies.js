@@ -214,6 +214,44 @@ const LIT_REGIONS = array<vec4f, 28>(
   vec4f(34, -6, 3, 2));
 const LIT_DENSITY = array<f32, 28>(0.55, 0.6, 0.6, 0.5, 0.4, 0.35, 0.5, 0.4, 0.5, 0.55, 0.7, 0.6, 0.6, 0.7, 0.8, 0.45, 0.5, 0.4, 0.4, 0.35, 0.3, 0.6, 0.4, 0.25, 0.3, 0.7, 0.35, 0.3);
 
+// Io's catalogued volcanoes (Galileo, Juno): lat, EAST lon, patera radius
+// (deg), thermal power relative to Loki.
+const IO_VENTS = array<vec4f, 24>(
+  vec4f(13.0, 51.0, 4.0, 1.00), // Loki
+  vec4f(-19.0, 105.0, 2.6, 0.70), // Pele
+  vec4f(-2.0, -153.0, 1.6, 0.35), // Prometheus
+  vec4f(63.0, -122.0, 2.2, 0.45), // Tvashtar
+  vec4f(-45.0, -56.0, 1.6, 0.30), // Masubi
+  vec4f(24.0, -114.0, 1.5, 0.40), // Amirani
+  vec4f(-27.0, 150.0, 1.4, 0.30), // Marduk
+  vec4f(-12.0, 117.0, 1.6, 0.35), // Pillan
+  vec4f(-20.0, -160.0, 1.6, 0.25), // Culann
+  vec4f(18.0, -173.0, 1.3, 0.25), // Zamama
+  vec4f(-19.0, -141.0, 2.0, 0.30), // Tupan
+  vec4f(-17.0, -37.0, 1.2, 0.30), // Kanehekili
+  vec4f(-8.0, 35.0, 1.4, 0.15), // Ra
+  vec4f(39.0, -133.0, 1.4, 0.30), // Thor
+  vec4f(45.0, 24.0, 1.6, 0.40), // Surt
+  vec4f(-4.0, -39.0, 1.6, 0.35), // Janus
+  vec4f(16.0, -90.0, 2.0, 0.25), // Gish Bar
+  vec4f(54.0, 58.0, 1.8, 0.20), // Dazhbog
+  vec4f(30.0, 152.0, 1.2, 0.20), // Isum
+  vec4f(17.0, 142.0, 1.1, 0.15), // Mulungu
+  vec4f(-40.0, 88.0, 1.3, 0.15), // Babbar
+  vec4f(25.0, -177.0, 1.1, 0.20), // Volund
+  vec4f(-3.0, -80.0, 1.8, 0.15), // Hiiaka
+  vec4f(-6.0, -98.0, 1.0, 0.15) // Sigurd
+);
+// Plume deposits: lat, east lon, ring radius (deg), 1 red sulphur / 2 white SO2.
+const IO_RINGS = array<vec4f, 7>(
+  vec4f(-19.0, 105.0, 22.0, 1.0),
+  vec4f(-2.0, -153.0, 9.0, 2.0),
+  vec4f(63.0, -122.0, 19.0, 1.0),
+  vec4f(-45.0, -56.0, 8.0, 2.0),
+  vec4f(24.0, -114.0, 6.0, 2.0),
+  vec4f(18.0, -173.0, 5.0, 2.0),
+  vec4f(39.0, -133.0, 7.0, 2.0));
+
 fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   var s: Surf;
   s.alb = vec3f(0.1); s.emis = vec3f(0.0); s.bump = vec3f(0.0); s.spec = 0.0; s.cloud = 0.0; s.rough = 0.16; s.ao = 1.0;
@@ -1093,22 +1131,42 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     alb = mix(alb, vec3f(0.72, 0.71, 0.60), frost * 0.65);
     alb = mix(alb, vec3f(0.30, 0.19, 0.11), smoothstep(0.55, 0.92, abs(p.z) + (n - 0.5) * 0.4) * 0.65);
     alb *= 0.82 + 0.20 * n2 + 0.16 * n3;
-    // Pele's plume deposit is a 1400 km red ring, Prometheus a white one.
-    let pele = geoDist(pw, -19.0, 105.0, 22.0);
-    alb = mix(alb, vec3f(0.52, 0.15, 0.05), exp(-pow((pele - 0.92) / 0.22, 2.0)) * smoothstep(0.30, 0.62, n2) * 0.85);
-    let prom = geoDist(pw, -2.0, -154.0, 9.0);
-    alb = mix(alb, vec3f(0.84, 0.82, 0.74), exp(-pow((prom - 0.85) / 0.28, 2.0)) * 0.75);
-    // paterae: small irregular dark calderas, plus the Loki lava lake
+    // Plume deposits: Pele and Tvashtar lay down great red rings of short-
+    // chain sulphur, Prometheus-type plumes white SO2 frost rings.
+    for (var i = 0; i < 7; i++) {
+      let r = IO_RINGS[i];
+      let d = geoDist(pw, r.x, r.y, r.z);
+      if (d < 1.6) {
+        let ring = exp(-pow((d - 0.90) / 0.22, 2.0)) + 0.25 * smoothstep(0.9, 0.2, d);
+        let red = r.w < 1.5;
+        alb = mix(alb, select(vec3f(0.84, 0.82, 0.74), vec3f(0.52, 0.15, 0.05), red),
+          clamp01(ring) * select(0.70, 0.85 * smoothstep(0.30, 0.62, n2), red));
+      }
+    }
+    // Paterae: the catalogued volcanoes (dark caldera floors, flow fields
+    // around the effusive ones like Amirani and Masubi) plus the hundreds of
+    // smaller unnamed ones as a noise field.
     let patField = fbmL(pw * 17.0 + vec3f(3.7, 9.1, 2.4), max(oct - 1, 2), fp * 17.0);
-    let patera = smoothstep(0.615, 0.675, patField);
-    let loki = smoothstep(1.15, 0.80, geoDist(pw, 13.0, 51.0, 4.0));
-    let peleVent = smoothstep(1.2, 0.5, geoDist(pw, -19.0, 105.0, 2.6));
-    let dark = clamp01(max(patera, max(loki, peleVent)));
-    alb = mix(alb, vec3f(0.075, 0.050, 0.035), dark * 0.90);
+    let flowN = fbmL(pw * 40.0 + 5.3, max(oct - 2, 2), fp * 40.0);
+    var dark = smoothstep(0.625, 0.685, patField);
+    var hot = smoothstep(0.74, 0.80, patField) * 0.25;
+    for (var i = 0; i < 24; i++) {
+      let v = IO_VENTS[i];
+      let d = geoDist(pw, v.x, v.y, v.z);
+      if (d < 3.5) {
+        let caldera = smoothstep(1.15, 0.75, d + (flowN - 0.5) * 0.5);
+        let flows = smoothstep(3.2, 1.0, d + (flowN - 0.5) * 2.2) * smoothstep(0.52, 0.66, flowN) * v.w;
+        dark = max(dark, max(caldera, flows * 0.8));
+        // the glowing part is the active lava: a crusted lake edge or a
+        // fresh flow front, a fraction of the caldera
+        let lava = smoothstep(0.62, 0.78, flowN) * caldera + flows * smoothstep(0.70, 0.80, flowN);
+        hot += lava * v.w * 2.2;
+      }
+    }
+    alb = mix(alb, vec3f(0.075, 0.050, 0.035), clamp01(dark) * 0.90);
     s.alb = alb;
-    // Active vents are hot but tiny: faint red points, only seen by night.
-    let hot = smoothstep(0.73, 0.80, patField) * 0.5 + loki * 0.55 + peleVent;
-    s.emis = vec3f(1.0, 0.22, 0.02) * hot * 0.10 * (0.85 + 0.15 * sin(U.cam.w * 1.4 + patField * 18.0));
+    // Active lava is ~1500 K but tiny: dull red-orange points, seen by night.
+    s.emis = vec3f(1.0, 0.25, 0.03) * hot * 0.10 * (0.85 + 0.15 * sin(U.cam.w * 1.4 + patField * 18.0));
     return s;
   }
   if (kind == 12u) {
@@ -2133,6 +2191,15 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
 // atmospheres and the solar corona: additive, integrated along the view ray
 // ---------------------------------------------------------------------------
 const W_GLOW = W_LIB + W_RINGS + W_BIND + /*wgsl*/`
+// Io's great umbrella plumes: lat, east lon, canopy height and radius (Io radii).
+const IO_PLUMES = array<vec4f, 4>(
+  vec4f(-19.0, 105.0, 0.165, 0.33), vec4f(63.0, -122.0, 0.18, 0.30),
+  vec4f(-2.0, -153.0, 0.05, 0.085), vec4f(-45.0, -56.0, 0.05, 0.075)
+);
+fn ioPlumeDir(latD: f32, lonD: f32) -> vec3f {
+  let a = radians(latD); let o = radians(lonD);
+  return vec3f(cos(a) * cos(o), cos(a) * sin(o), sin(a));
+}
 struct VS { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32 };
 struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VS {
@@ -2251,7 +2318,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let rdo = w2b(b, rd) / b.e.xyz;
   let rdl = length(rdo);
   let rdn = rdo / rdl;
-  let shell = select(select(1.0 + b.g.x * 1.35, 1.0 + b.g.x * 0.90, kind == 2u), 1.30, kind == 16u);
+  let shell = select(select(select(1.0 + b.g.x * 1.35, 1.0 + b.g.x * 0.90, kind == 2u), 1.30, kind == 16u), 1.22, kind == 11u);
   let hitA = raySphere(ro, rdn, shell);
   if (hitA.y <= 0.0) { discard; }
   let s0 = max(hitA.x, 0.0);
@@ -2303,6 +2370,28 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       let jet = smoothstep(0.38, 0.78, fbm(vec3f(local.xy * 6.0, h * 9.0 - U.cam.w * 0.03), 3));
       let pf = sp * jet * exp(-h * 5.5) * smoothstep(0.34, 0.06, h) * b.s.z;
       acc += vec3f(0.72, 0.88, 1.0) * pf * (0.35 + 0.65 * phM) * ds * 0.9;
+      continue;
+    }
+    // Io's volcanic umbrellas: sulphur and SO2 thrown up ballistically fall
+    // back on a dome-shaped canopy, with a faint central column. Fine
+    // particles forward-scatter, so they glow bluish on the limb.
+    if (kind == 11u && h > b.g.x) {
+      let up = local / r;
+      var pf = 0.0;
+      for (var i = 0; i < 4; i++) {
+        let v = IO_PLUMES[i];
+        let ang = acos(clamp(dot(up, ioPlumeDir(v.x, v.y)), -1.0, 1.0));
+        if (ang < v.w * 1.3) {
+          let x = ang / v.w;
+          let top = v.z * (1.0 - 0.6 * x * x);
+          let canopy = exp(-pow((h - top) / (v.z * 0.22), 2.0)) * smoothstep(1.25, 0.75, x);
+          let column = exp(-x * x * 18.0) * (1.0 - smoothstep(0.0, v.z, h)) * 0.35;
+          let fil = 0.55 + 0.45 * fbm(vec3f(up * 26.0 + vec3f(h * 30.0)), 2);
+          pf += (canopy + column) * fil / v.z * 0.05;
+        }
+      }
+      let lit = smoothstep(-0.30, 0.08, dot(up, sunDirB));
+      acc += vec3f(0.60, 0.76, 1.0) * pf * lit * (0.20 + 0.80 * phM) * ds * 0.75;
       continue;
     }
     if (h > shell - 1.0) { continue; }
