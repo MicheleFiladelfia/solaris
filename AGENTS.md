@@ -571,3 +571,11 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - GRS: la longitudine (`lonF` in `surf()`) e `TOUR_FEATURES.grs` devono restare la stessa formula.
 - Io: `IO_VENTS`/`IO_RINGS` (W_BODY) e `IO_PLUMES` (W_GLOW); in WGSL l'ultima riga di un array con commento `//` deve chiudere `);` su una riga nuova (il minificatore toglie i commenti fino a fine riga).
 - Hook di debug: `__look`, `__lookAt(id, fov, dyaw, dpitch)`, `__day(iso)`, `__light()`, `__mags()`, `__body(id)`.
+
+## Note 2026-12-12 (seconda parte)
+
+- Cielo: `zodiacalLight()` in `shader-sky.js` integra lungo il raggio la nube di polvere Kelsall/Hong dalla posizione VERA della camera (`displayToAU`); `outerContext()` disegna eliopausa/termination shock (>22 AU) e la nube di Oort (>250 AU). Le stesse forme sono in `heliosphereRegion()` (`hud.js`): se cambi l'una, cambia l'altra.
+- `flightSpeedLimit(trueScale, sunDistance)` (`math.js`) cresce con la distanza dal Sole, altrimenti l'eliosfera è irraggiungibile.
+- Audio: niente note casuali. `createSonification()`/`scheduleSonificationEvents()` in `audio.js` suonano le "voci" reali (p-mode solari, chorus/whistler terrestri, burst decametrici gioviani modulati da Io, SKR di Saturno, plasma interstellare); i pesi di prossimità vengono da `sonificationWeights()` in `main.js`.
+- Touch: `touchDevice` (`dom.js`). Un dito orbita (`orbitCameraBy`), pinch zoom, due dita guardano; nel tour swipe = `skipTourShot`, tap = `stopTour`. La classe `fv` sul body mostra il pad di volo solo in free view; `applyBodyClass()` va chiamata quando cambia `freeView`.
+- Terra: i fulmini (`boltEmit` in `earthA`) dipendono da `U.cam.w` e dalla ITCZ stagionale; l'emissione è compensata per il fattore `(1 - 0.75*cloud)` applicato a `s.emis`.
