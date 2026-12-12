@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -940,4 +940,24 @@ test('apparent magnitudes of unresolved worlds match the almanac', () => {
   // Neptune ~7.8
   const nep = m.apparentMagnitude({ id: 'neptune', R: R(24622) }, [30, 0, 0], [1, 0, 0]);
   assert.ok(Math.abs(nep - 7.8) < 0.25, `Neptune ${nep}`);
+});
+
+test('Halley reaches perihelion on its real dates (1986, 2061)', () => {
+  const halley = m.PLANETS.concat(m.DWARFS, m.ASTEROIDS).find((b) => b.id === 'halley') || m.ASTEROIDS.find((b) => b.id === 'halley');
+  assert.ok(halley && halley.perihelia, 'Halley with perihelion anchors');
+  const out = new Float64Array(3);
+  for (const iso of ['1986-02-09T11:00:00Z', '2061-07-28T07:00:00Z']) {
+    const days = (Date.parse(iso) - m.EPOCH) / 864e5;
+    const el = halley.el.slice();
+    el[3] = m.anchoredMeanLongitude(halley.perihelia, halley.el, days);
+    el[9] = 0;
+    const r = m.heliocentricPosition(el, days / 36525, out);
+    assert.ok(Math.abs(r - 0.587) < 0.01, `${iso}: r ${r}`);
+  }
+  // aphelion around December 2023 at ~35 AU
+  const days = (Date.parse('2023-12-09T00:00:00Z') - m.EPOCH) / 864e5;
+  const el = halley.el.slice();
+  el[3] = m.anchoredMeanLongitude(halley.perihelia, halley.el, days);
+  el[9] = 0;
+  assert.ok(m.heliocentricPosition(el, days / 36525, out) > 34.8);
 });

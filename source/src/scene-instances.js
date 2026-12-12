@@ -75,6 +75,15 @@ function writeBodyRecord(offset, body, parentSlot = -1, originX = 0, originY = 0
   // Ringed worlds: ring noise seed. Everything else: irregular-shape relief
   // amplitude (0 = smooth ellipsoid), read by bodyShape() in W_BODY.
   data[offset + 31] = body.ring ? body.seed * 13.7 + 3.0 : body.shape || 0;
+  if (body.comet && body.vel) {
+    // Comets have no ring: the ring slots carry the direction of travel,
+    // encoded so the ring tests (g.w > 0, g.z > 1.2 g.y, g.z > 0) stay false.
+    data[offset + 21] = atan2(body.vel[1], body.vel[0]) + 10;
+    data[offset + 22] = -(asin(clamp(body.vel[2], -1, 1)) + 2);
+    data[offset + 23] = 0;
+    data[offset + 29] = body.activity || 0;
+    data[offset + 30] = body.tailLength || 0;
+  }
 }
 
 /** Insertion sort of body indices by camera distance (nearest first). */

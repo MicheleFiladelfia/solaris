@@ -66,7 +66,11 @@ const DWARFS = [
     el: [67.78, 0.436, 44.04, 205.9, 187.4, 35.95, 0, 0, 0, 64.5, 0, 0],
     meta: ['Dwarf Planet', '1.65×10²² kg', '0.82 m/s²', '-243 °C', '25.9 h', '559.0 y'] },
   { id: 'halley', name: '1P/Halley', kind: 29, r: 15, axes: [15, 8, 8], flat: 0.35, pole: [290.0, 45.0], spin: 2.2, seed: 9.7, shape: 0.16, comet: true,
-    el: [17.8341, 0.96714, 162.2627, 236.9, 170.01, 58.42, 0, 0, 0, 477.96, 0, 0],
+    // 1986 osculating elements (q 0.5871 AU); the mean anomaly is anchored to
+    // the real perihelion dates, since planetary perturbations change the
+    // period by more than a year from one return to the next.
+    el: [17.866, 0.96714, 162.2627, 236.9, 169.75, 58.42, 0, 0, 0, 477.96, 0, 0],
+    perihelia: [-59946.5, -32763.29, -5074.04, 22488.79, 49028.0],
     meta: ['Comet', '2.2×10¹⁴ kg', '0.0003 m/s²', '-70 °C', '52.8 h', '75.3 y'] },
 ];
 

@@ -2214,7 +2214,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     r = max(b.c.w * 4.5, 0.17 * distS);
   }
   else if (kind == 16u) { r = b.c.w * 1.32; }
-  else if (kind == 29u) { r = b.c.w * 180.0; }
+  else if (kind == 29u) { r = max(b.c.w * 180.0, b.s.z * 1.15); }
   o.p = projectQuad(b.c.xyz, r, 1.25, 0.004, corner);
   o.id = ii;
   return o;
@@ -2283,33 +2283,73 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     o.col = vec4f(col, 1.0);
     return o;
   }
-  // Comet Halley: anti-sunward warm dust tail + electric-blue ion tail + coma.
-  // Activity falls off sharply beyond ~3 AU; at aphelion only the inert nucleus remains.
+  // Comets: a green C2/CN coma, a straight blue ion tail streaming exactly
+  // anti-sunward with kinks and streamers, and a broad yellow-white dust tail
+  // that curves back along the orbit because its grains are pushed out more
+  // gently. Activity rises as r^-4 inside ~3 AU; far out only the nucleus.
   if (kind == 29u) {
-    let act = smoothstep(0.18, 1.05, b.s.x);
+    let act = b.s.y;
     if (act < 0.002) { discard; }
-    let tailDir = normalize(b.c.xyz - U.sun.xyz);
-    let tailLen = R * clamp(80.0 * sqrt(act * max(b.s.x, 0.05)), 6.0, 150.0);
+    let actB = act / (1.0 + act * 0.6);
+    let tailLen = max(b.s.z, R * 6.0);
+    let antiSun = normalize(b.c.xyz - U.sun.xyz);
+    let az = b.g.y - 10.0;
+    let el = -b.g.z - 2.0;
+    let vel = vec3f(cos(el) * cos(az), cos(el) * sin(az), sin(el));
+    let lagRaw = vel - antiSun * dot(vel, antiSun);
+    let lag = -lagRaw / max(length(lagRaw), 1e-4);
     let oc = U.cam.xyz - b.c.xyz;
-    let bDot = dot(rd, tailDir);
+    // ion tail: closest point between the view ray and the straight tail
+    let bDot = dot(rd, antiSun);
     let denom = max(1.0 - bDot * bDot, 1e-4);
-    let sTail = clamp((dot(oc, tailDir) - dot(oc, rd) * bDot) / denom, 0.0, tailLen);
-    let tRay = dot(b.c.xyz + tailDir * sTail - U.cam.xyz, rd);
-    if (tRay <= 0.0) { discard; }
-    let pt = U.cam.xyz + rd * tRay - b.c.xyz;
-    let along = dot(pt, tailDir);
-    let u = along / tailLen;
-    let rad = length(pt - tailDir * max(along, 0.0));
-    let coma = exp(-pow(length(pt) / (R * 3.2), 1.4)) * 0.24;
-    let wIon = R * (0.9 + max(u, 0.0) * 5.5);
-    let wDust = R * (1.6 + max(u, 0.0) * 14.0);
-    let fade = smoothstep(-0.04, 0.08, u) * pow(clamp01(1.0 - max(u, 0.0)), 1.9);
-    let ion = exp(-pow(rad / wIon, 2.0)) * fade * 0.22;
-    let dust = exp(-pow(rad / wDust, 2.0)) * fade * 0.14;
-    let col = (vec3f(0.38, 0.72, 1.0) * ion + vec3f(1.0, 0.92, 0.78) * (dust + coma)) * b.s.x * act;
+    let sIon = clamp((dot(oc, antiSun) - dot(oc, rd) * bDot) / denom, 0.0, tailLen);
+    let tIon = dot(b.c.xyz + antiSun * sIon - U.cam.xyz, rd);
+    let pIon = U.cam.xyz + rd * max(tIon, 0.0) - b.c.xyz;
+    let uIon = dot(pIon, antiSun) / tailLen;
+    let radIon = length(pIon - antiSun * max(dot(pIon, antiSun), 0.0));
+    // dust tail: a curve bent back along the orbit, as four segments
+    var bestD = 1e30;
+    var bestU = 0.0;
+    var bestT = 0.0;
+    var prev = vec3f(0.0);
+    for (var k = 1; k <= 4; k++) {
+      let u = f32(k) / 4.0;
+      let next = antiSun * (u * tailLen * 0.80) + lag * (u * u * tailLen * 0.30);
+      let seg = next - prev;
+      let segL = max(length(seg), 1e-6);
+      let sd = seg / segL;
+      let w0 = prev - oc;
+      let bb = dot(rd, sd);
+      let den = max(1.0 - bb * bb, 1e-5);
+      let sc = clamp((dot(w0, rd) * bb - dot(w0, sd)) / den, 0.0, segL);
+      let q = prev + sd * sc;
+      let tq = dot(q - oc, rd);
+      let dq = length(oc + rd * max(tq, 0.0) - q);
+      if (dq < bestD) { bestD = dq; bestU = (f32(k - 1) + sc / segL) / 4.0; bestT = tq; }
+      prev = next;
+    }
+    let comaR = tailLen * 0.012 + R * 3.0;
+    let tComa = max(dot(-oc, rd), 0.0);
+    let dComa = length(oc + rd * tComa);
+    // column density of a freely expanding coma falls as 1/rho
+    // (from inside, only the column ahead of the camera is in view)
+    let coma = 0.022 * comaR / (dComa + comaR * 0.06) * exp(-dComa / (comaR * 2.5))
+      // from inside, only the column ahead of the camera is in view
+      * (0.25 + 0.75 * smoothstep(0.0, comaR * 0.6, length(oc)));
+    // ion streamers and disconnection kinks drift down the tail
+    let ionWidth = comaR * 0.5 + tailLen * 0.012 * max(uIon, 0.0);
+    let streamers = 0.55 + 0.75 * fbm(vec3f(radIon / ionWidth * 2.5, uIon * 9.0 - U.cam.w * 0.05, 1.7), 3);
+    let ionFade = smoothstep(-0.02, 0.05, uIon) * pow(clamp01(1.0 - uIon), 1.4);
+    let ion = exp(-pow(radIon / ionWidth, 2.0)) * ionFade * streamers * 0.20;
+    let dustWidth = comaR * 0.8 + tailLen * 0.10 * bestU;
+    let dustFade = smoothstep(0.0, 0.06, bestU) * pow(clamp01(1.0 - bestU), 1.7);
+    let dust = exp(-pow(bestD / dustWidth, 2.0)) * dustFade * 0.16;
+    let col = (vec3f(0.34, 0.66, 1.0) * ion + vec3f(1.0, 0.90, 0.72) * dust
+      + mix(vec3f(0.52, 1.0, 0.66), vec3f(1.0, 0.96, 0.88), 0.45) * coma) * b.s.x * actB;
     if (max(col.r, max(col.g, col.b)) < 1e-5) { discard; }
     o.col = vec4f(col, 1.0);
-    o.d = depthOf(tRay, rd);
+    let tNear = select(tIon, bestT, dust > ion);
+    o.d = depthOf(max(select(tNear, tComa, coma > max(ion, dust)), 1e-4), rd);
     return o;
   }
   if (b.g.x <= 0.0) { discard; }

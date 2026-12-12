@@ -7,6 +7,7 @@
 const moonMatrix = identityMatrix3();
 const moonOffset = new Float64Array(5);
 const tmpPosition = new Float64Array(3);
+const anchoredElements = new Array(12).fill(0);
 let simDaysNow = 0; // last simulated day, used by the moon-orbit path builder
 
 // ---------------------------------------------------------------------------
@@ -25,9 +26,16 @@ function updateHeliocentricBodies(days) {
 
     const bodyDays = days - lightDelay[i];
     const vsop = vsop87Position(body.id, bodyDays, tmpPosition);
+    let elements = body.el;
+    if (body.perihelia) {
+      for (let k = 0; k < 12; k++) anchoredElements[k] = body.el[k];
+      anchoredElements[3] = anchoredMeanLongitude(body.perihelia, body.el, bodyDays);
+      anchoredElements[9] = 0;
+      elements = anchoredElements;
+    }
     const distanceAU = vsop
       ? vsop.radius
-      : heliocentricPosition(body.el, bodyDays / JULIAN_CENTURY_DAYS, tmpPosition);
+      : heliocentricPosition(elements, bodyDays / JULIAN_CENTURY_DAYS, tmpPosition);
     if (!body.au) body.au = new Float64Array(3);
     body.au[0] = tmpPosition[0]; body.au[1] = tmpPosition[1]; body.au[2] = tmpPosition[2];
     const displayRadius = compressHeliocentricRadius(distanceAU);
@@ -37,12 +45,37 @@ function updateHeliocentricBodies(days) {
     body.pos[1] = tmpPosition[1] / eclipticRadius * displayRadius;
     body.pos[2] = tmpPosition[2] / eclipticRadius * displayRadius;
     body.rAU = distanceAU;
+    if (body.comet) updateCometState(body, elements, bodyDays, distanceAU);
     // Physical inverse-square solar irradiance, normalised to 1 at 1 AU.
     // Exposure adaptation below turns this into a usable image while keeping
     // the relative brightness of bodies at different heliocentric distances
     // honest (the old 1/r^0.8 expression compressed the outer system).
     body.flux = 1.0 / max(distanceAU * distanceAU, 1e-6);
   }
+}
+
+/**
+ * Comet activity and tail geometry. Gas and dust production climb roughly as
+ * r^-4 inside ~3 AU (activity 1 at 1 AU); the tail grows to ~0.2 AU near
+ * perihelion. The tail is radial, so its display length uses the radial
+ * derivative of the display compression. The dust tail lags behind the
+ * motion, so the shader also needs the direction of travel.
+ */
+const cometScratch = new Float64Array(3);
+function updateCometState(body, elements, days, distanceAU) {
+  const activity = 1 / max(distanceAU ** 4, 1e-6) * smoothstep(5.5, 2.5, distanceAU);
+  body.activity = activity;
+  const tailAU = min(0.085 * sqrt(activity), 0.26);
+  const radialScale = trueScale ? AU_IN_EARTH_RADII : ORBIT_SCALE * ORBIT_EXPONENT * pow(distanceAU, ORBIT_EXPONENT - 1);
+  body.tailLength = tailAU * radialScale;
+  if (!body.vel) body.vel = new Float64Array(3);
+  const ahead = body.perihelia ? anchoredElements : body.el;
+  if (body.perihelia) ahead[3] = anchoredMeanLongitude(body.perihelia, body.el, days + 0.5);
+  heliocentricPosition(ahead, (days + 0.5) / JULIAN_CENTURY_DAYS, cometScratch);
+  if (body.perihelia) ahead[3] = anchoredMeanLongitude(body.perihelia, body.el, days);
+  const vx = cometScratch[0] - tmpPosition[0], vy = cometScratch[1] - tmpPosition[1], vz = cometScratch[2] - tmpPosition[2];
+  const v = hypot(vx, vy, vz) || 1;
+  body.vel[0] = vx / v; body.vel[1] = vy / v; body.vel[2] = vz / v;
 }
 
 /**

@@ -687,3 +687,9 @@ window.__lookAt = (id, fov = 30, dyaw = 0, dpitch = 0) => {
   const dx = b.pos[0] - camera.x, dy = b.pos[1] - camera.y, dz = b.pos[2] - camera.z;
   return window.__look(atan2(dy, dx) + dyaw, atan2(dz, hypot(dx, dy)) + dpitch, fov);
 };
+
+/** State of a body for checks: __body('halley'). */
+window.__body = (id) => {
+  const b = BODY.find((x) => x.id === id);
+  return JSON.stringify({ rAU: b.rAU, flux: b.flux, R: b.R, pos: Array.from(b.pos) });
+};

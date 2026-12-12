@@ -205,3 +205,14 @@ function l2ProbePosition(earth, offset, l2Distance) {
     earth[2] + outward[2] * r + y[2] * offset[1] + zh[2] * offset[2],
   ];
 }
+
+/**
+ * Mean longitude (deg) of a comet whose mean anomaly is anchored to a list of
+ * perihelion dates (days since J2000): uniform within each return.
+ */
+function anchoredMeanLongitude(perihelia, elements, days) {
+  let k = 0;
+  while (k < perihelia.length - 2 && days > perihelia[k + 1]) k++;
+  const t0 = perihelia[k], t1 = perihelia[k + 1];
+  return elements[4] + 360 * (days - t0) / (t1 - t0);
+}

@@ -50,7 +50,7 @@ function appendHeliocentricBody(planet, group, idToIndex) {
     meridian: iauMeridianOffset(iauPoleToEcliptic(planet.pole[0], planet.pole[1]), planet.pole[0]),
     wdot: planet.wdot != null ? planet.wdot : null,
     seed: planet.seed, flux: 0, rAU: planet.el[0],
-    el: planet.el, comet: !!planet.comet,
+    el: planet.el, comet: !!planet.comet, perihelia: planet.perihelia || null,
     atmo: ATMO[planet.kind] || null,
     ring: planet.ring || null,
     phase: 0, meta: planet.meta,
