@@ -601,3 +601,9 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Lune retrograde (Tritone): l'asse del corpo è la normale all'orbita, quindi punta al sud IAU. In `surf()` Tritone usa `pI = (p.x, -p.y, -p.z)` per lat/lon IAU e riporta il gradiente con lo stesso segno.
 - `__pose` non aggiorna le label DOM: nelle shot headless possono restare quelle della posa precedente.
 - Pose: `jupitersl9` (1994-07-25) e `neptunegds` (sorvolo Voyager 1989) hanno una data propria.
+
+## Note 2026-12-12 (quinta parte)
+
+- Eventi: `EVENTS` accetta un quinto campo opzionale `{ look, fov }`; `startTravel(index, instant, view)` lo applica sia nel volo animato sia nello snap con `prefers-reduced-motion` (Chrome headless e questo Mac lo hanno attivo: senza il ramo snap la vista verrebbe ignorata).
+- Voyager: `flybys` in `data.js` (pianeta, istante del massimo avvicinamento, distanza dal centro in km). `flybyCruisePosition()` (`vsop87.js`, testata) interpola raggio e direzione tra i waypoint; `placeProbeAtEncounter()` (`ephemeris.js`) entro ±40 giorni disegna la sonda rispetto al pianeta, sul lato illuminato, alla distanza vera. Quattro anni dopo l'ultimo incontro riprende la traccia rettilinea.
+- Le shot headless con `?shot=1` non animano i voli: per provare un evento apri la pagina senza `shot=1`, clicca il pulsante e attendi.
