@@ -516,7 +516,30 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let aurView = clamp(dot(normalize(p), vObj) * 0.92 + 0.08, 0.0, 1.0);
     aurEmit = aurCol * aurEdge * aurRays * aurCurtain * 0.58 * aurView;
   }
-  s.emis = lightTint * cityLights + aurEmit;
+  // Lightning: ~45 flashes a second worldwide (LIS/OTD), three quarters of
+  // them over land, crowded along the ITCZ, which follows the Sun north and
+  // south through the year. Storm cells live a few minutes; inside one a
+  // flash lights the cloud tops from below for a fraction of a second.
+  var boltEmit = vec3f(0.0);
+  if (onNight && s.cloud > 0.15) {
+    let itcz = -0.13 * winterN;
+    let tropic = exp(-pow((lat - itcz) / 0.30, 2.0)) + 0.35 * exp(-pow((alat - 0.62) / 0.16, 2.0)) * (1.0 - winterHere) * 0.5;
+    let cellUV = vec2f(lon, lat) / 0.045;
+    let cell = floor(cellUV);
+    let epoch = floor(U.cam.w / 150.0 + hash13(vec3f(cell, 3.0)));
+    let storm = step(hash13(vec3f(cell, epoch)), tropic * mix(0.05, 0.22, land));
+    if (storm > 0.0) {
+      let h = hash13(vec3f(cell, epoch + 17.0));
+      let centre = cell + 0.25 + 0.5 * vec2f(h, fract(h * 7.31));
+      let d = length(cellUV - centre);
+      let beat = fract(U.cam.w * (0.35 + 0.5 * h) + h * 11.0);
+      let flash = exp(-beat * 30.0) + 0.6 * exp(-abs(beat - 0.12) * 45.0);
+      // the cloud deck diffuses the flash into a soft glow
+      boltEmit = vec3f(0.80, 0.86, 1.0) * flash * exp(-d * d * 5.0) * 1.6
+        * smoothstep(0.15, 0.75, s.cloud) / max(1.0 - 0.75 * s.cloud, 0.25);
+    }
+  }
+  s.emis = lightTint * cityLights + aurEmit + boltEmit;
   if ((i32(U.origin.w + 0.5) & 2) != 0) { s.cloud = 0.0; }
   return s;
 }
