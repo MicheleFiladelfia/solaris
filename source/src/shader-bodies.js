@@ -2433,10 +2433,19 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       let loops = fbm(dir * 9.0 + vec3f(1.0, -tm, tm), 3);
       let win = smoothstep(4.5, 1.6, x);
       let edge = smoothstep(0.985, 1.004, x);
-      // K-corona: steep radial fall-off, brighter in the equatorial streamers
-      let eq = 0.65 + 0.70 * exp(-pow(dir.z / 0.45, 2.0));
+      // K-corona: steep radial fall-off, shaped by the 11-year cycle (the
+      // same phase as the sunspots). At minimum the streamers lie along the
+      // equator in long wings and fine plumes fan out of the polar coronal
+      // holes (eclipses of 2008, 2019); at maximum streamers stand at every
+      // latitude and the corona is round and brighter (1980, 2024).
+      let cycC = 0.5 + 0.5 * cos(TAU * (U.misc.x - 9040.0) / 4017.6);
+      let eqA = mix(1.15, 0.12, cycC);
+      let eq = 1.0 - 0.45 * eqA + eqA * exp(-pow(dir.z / mix(0.30, 0.60, cycC), 2.0))
+        * (1.0 + (1.0 - cycC) * 0.9 * smoothstep(1.4, 3.5, x));
+      let plumes = (1.0 - cycC) * smoothstep(0.72, 0.94, abs(dir.z)) * smoothstep(0.50, 0.80, rays) * 1.4;
       let k = (0.11 * exp(-(x - 1.0) * 9.0) + 0.034 / pow(max(x, 1.0), 3.4))
-        * (0.30 + 1.20 * smoothstep(0.30, 0.75, streamer)) * (0.25 + 1.50 * smoothstep(0.28, 0.76, rays)) * eq;
+        * ((0.30 + 1.20 * smoothstep(0.30, 0.75, streamer)) * (0.25 + 1.50 * smoothstep(0.28, 0.76, rays)) * eq + plumes)
+        * (0.75 + 0.50 * cycC);
       col = mix(vec3f(1.0, 0.62, 0.28), vec3f(0.98, 0.90, 0.80), smoothstep(1.0, 1.7, x)) * k * win * edge;
       // chromosphere and prominences: thin, H-alpha red, only here and there
       let chromo = exp(-(x - 1.0) * 130.0) * edge;
