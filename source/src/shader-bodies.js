@@ -1147,20 +1147,23 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
       let dv = length(vec2f(dlon(lonF, (h.x - 0.5) * TAU) / 0.075, (lat + 0.66 - (h.y - 0.5) * 0.10) / 0.028));
       c = mix(c, vec3f(0.018, 0.044, 0.118), clamp01(exp(-dv * dv)) * 0.34 * aaS);
     }
+    // Neptune's bright clouds track the solar cycle two years late (Chavez et
+    // al. 2023): plentiful near maximum, almost gone around 2019-2022.
+    let cloudAct = 0.25 + 0.85 * clamp(solarActivity(t - 730.0).x, 0.0, 1.2);
     for (var i = 0; i < 5; i++) {
       let h = hash33(vec3f(f32(i) * 7.3 + 2.0, 6.0, 1.0));
       let dv = length(vec2f(dlon(lonF, (h.x - 0.5) * TAU) / 0.085, (lat + 0.44 + (h.y - 0.5) * 0.11) / 0.026));
-      c = mix(c, vec3f(0.380, 0.420, 0.470), clamp01(exp(-dv * dv)) * 0.42 * smoothstep(0.35, 0.70, h.z) * aaS);
+      c = mix(c, vec3f(0.380, 0.420, 0.470), clamp01(exp(-dv * dv)) * 0.42 * smoothstep(0.35, 0.70, h.z) * aaS * min(cloudAct, 1.0));
     }
     // wind-sheared methane cirrus streaks: long, thin and confined to mid latitudes
     let cirrus = smoothstep(0.52, 0.86, fbmL(p * vec3f(6.0, 6.0, 40.0) + 2.0, oct, fpe * 40.0))
       * smoothstep(0.10, 0.50, abs(lat)) * (1.0 - smoothstep(0.85, 1.20, abs(lat)));
-    c = mix(c, vec3f(0.360, 0.400, 0.455), cirrus * 0.55 * calm);
+    c = mix(c, vec3f(0.360, 0.400, 0.455), cirrus * 0.55 * calm * cloudAct);
     // Fine convective cells and small bright cirrus: the methane deck is thin,
     // so the resolvable clouds are small, high and hand-shaped by the shear.
     let fine = fbmL(p * vec3f(9.0, 9.0, 54.0) + 11.0, max(oct - 1, 2), fpe * 54.0);
     let fleck = smoothstep(0.62, 0.90, fine) * smoothstep(0.06, 0.45, abs(lat)) * (1.0 - smoothstep(1.05, 1.35, abs(lat)));
-    c = mix(c, vec3f(0.300, 0.352, 0.410), fleck * 0.55 * calm);
+    c = mix(c, vec3f(0.300, 0.352, 0.410), fleck * 0.55 * calm * cloudAct);
     c *= 0.94 + 0.10 * fine;
     // dark polar hoods with a narrow bright collar at their equatorward edge
     c = mix(c, vec3f(0.034, 0.084, 0.205), smoothstep(1.05, 1.45, abs(lat)) * 0.45);
