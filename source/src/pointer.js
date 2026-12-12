@@ -8,6 +8,7 @@ let previousPinchDistance = 0;
 let pointerDragged = false;
 let hadPointerLock = false;
 let touchPadElement = null;
+let tourSwipe = null;
 
 function requestPointerLockOnCanvas() {
   ensureAudioStarted();
@@ -29,6 +30,12 @@ function bindPointerDown() {
   canvas.addEventListener('pointerdown', (event) => {
     if (menuOpen || document.pointerLockElement === canvas) return;
     if (activePopover) openPopover(null);
+    // On a phone the tour reads swipes (skip) and a tap (take the controls)
+    // when the finger lifts; a mouse click still stops it at once.
+    if (tour && event.pointerType === 'touch') {
+      tourSwipe = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      return;
+    }
     stopTour();
     if (event.button === 2) {
       orbitDrag = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
@@ -75,6 +82,14 @@ function bindPointerMove() {
       pointerDragged = true;
     }
 
+    if (activePointers.size === 1 && pointerDragged && event.pointerType === 'touch' && !freeView) {
+      // Touch: one finger orbits the selected world, the natural phone gesture.
+      travel = null;
+      cinematicOrbitTime = 0;
+      orbitCameraBy(dx * 1.15, dy * 1.15);
+      return;
+    }
+
     if (activePointers.size === 1 && pointerDragged) {
       travel = null;
       cinematicOrbitTime = 0;
@@ -91,6 +106,12 @@ function bindPointerMove() {
         travel = null;
         cinematicOrbitTime = 0;
         zoomTowardFocus((distance - previousPinchDistance) * 0.005);
+        // two fingers moving together look around (each finger reports
+        // its own move, so half the motion per event)
+        if (event.pointerType === 'touch') {
+          look.pendingX -= dx * 0.7;
+          look.pendingY -= dy * 0.7;
+        }
       }
       previousPinchDistance = distance;
       pointerDragged = true;
@@ -98,6 +119,16 @@ function bindPointerMove() {
   });
 
   const endPointer = (event) => {
+    if (tourSwipe && tourSwipe.id === event.pointerId) {
+      const dx = event.clientX - tourSwipe.x;
+      const dy = event.clientY - tourSwipe.y;
+      tourSwipe = null;
+      if (tour && event.type === 'pointerup') {
+        if (abs(dx) > 60 && abs(dx) > abs(dy) * 1.5) skipTourShot(dx < 0 ? 1 : -1);
+        else if (hypot(dx, dy) < 12) stopTour();
+      }
+      return;
+    }
     if (orbitDrag && orbitDrag.pointerId === event.pointerId) orbitDrag = null;
     activePointers.delete(event.pointerId);
     if (activePointers.size < 2) previousPinchDistance = 0;

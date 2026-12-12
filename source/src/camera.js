@@ -141,6 +141,7 @@ function diveIntoRings() {
   cinematicOrbitTime = 0;
   followFocus = true;
   freeView = false;
+  applyBodyClass();
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
   lookAt(...at(1.75, 0, 0.0005), ...at(1.751, 0.006, -0.0002));
   // roll the view so that the rings are the floor, whichever face is sunlit
@@ -343,7 +344,8 @@ function toggleFreeView(on = !freeView) {
   followFocus = !on;
   cinematicOrbitTime = 0;
   if (on) travel = null;
-  showToast(on ? T('freeOn') : T('freeOff'), 3200);
+  showToast(on ? T(touchDevice ? 'freeOnTouch' : 'freeOn') : T('freeOff'), 3200);
+  applyBodyClass();
   updateHud();
 }
 

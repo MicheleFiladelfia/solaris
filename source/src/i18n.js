@@ -24,6 +24,7 @@ const I18N = {
     toastPhoto: 'Photo mode · Press F or Esc to exit', noMatch: 'No matching worlds',
     followOn: 'Follow target on · G to release', followOff: 'Free camera · G to follow target',
     freeOn: 'Free view · no reference world · mouse to turn, Q/E to roll · G to return',
+    freeOnTouch: 'Free view · no reference world · drag to turn, use the flight pad',
     freeOff: 'Following the selected world again',
     regionKuiper: 'Kuiper belt', regionHeliosheath: 'heliosheath', regionInterstellar: 'interstellar space', regionOort: 'Oort cloud',
     tourStart: 'Cinematic tour · Esc or any flight key to leave', tourEnd: 'Tour complete · you have the controls', tourSkip: 'Esc exit · → next · ← previous', toastRangeEnd: 'Ephemerides cover 1800–2100: time paused at the edge',
@@ -34,6 +35,15 @@ const I18N = {
     temp: 'Temp', day: 'Day', year: 'Orbit', dist: 'Camera distance', sunDist: 'From Sun', phase: 'Phase angle', illum: 'Illuminated', fov: 'FOV', speed: 'Camera speed',
     orbVel: 'Orbital speed', lightTime: 'Light time', relEarth: 'vs Earth', parent: 'Parent', moons: 'Moons & probes',
     gStar: 'Star', gPlanets: 'Planets', gDwarfs: 'Dwarf Planets & Comet', gAsteroids: 'Asteroids', gMoons: 'Moons', gProbes: 'Spacecraft',
+    keysTouch: [
+      ['One finger', 'Orbit the selected world'],
+      ['Pinch', 'Zoom in and out'],
+      ['Two fingers', 'Drag to look around'],
+      ['Tap a name', 'Fly to that world · tap the world name at the top for all 61'],
+      ['Tour', 'Swipe left / right to skip · tap to take the controls'],
+      ['Free view', 'The flight pad appears: fly anywhere, no reference world'],
+    ],
+    hintTouch: 'drag orbit · pinch zoom · two fingers look ·',
     keys: [
       ['W A S D', 'Fly · <b>Space</b> up · <b>Shift</b> down · <b>Ctrl</b> fast · <b>Scroll</b> zoom'],
       ['1 – 9, 0', 'Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 61 worlds'],

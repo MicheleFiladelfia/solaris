@@ -10,6 +10,8 @@ const mapCanvas = $('map');
 const mapContext = mapCanvas.getContext('2d');
 const info = $('i');
 const bodyElement = document.body;
+/** Phones and tablets: touch-first controls (orbit, pinch, swipe). */
+const touchDevice = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 $('s').textContent = T('loadingWake');

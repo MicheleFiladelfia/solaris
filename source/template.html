@@ -181,7 +181,7 @@ body.tour #tourbar{opacity:1}
 /* ---------- touch fly pad (coarse pointers only) ---------- */
 #touch{display:none;position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(84px,calc(env(safe-area-inset-bottom) + 70px));z-index:3;
   grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,44px);gap:6px;touch-action:none;opacity:0;pointer-events:none;transition:opacity .3s}
-body.g #touch{opacity:1;pointer-events:auto}
+body.g.fv #touch{opacity:1;pointer-events:auto}
 #touch button{all:unset;box-sizing:border-box;display:grid;place-items:center;width:48px;height:44px;border:1px solid #ffffff2a;
   border-radius:3px;background:rgba(8,9,12,.62);color:#dad3c8;font:500 15px/1 ui-monospace,monospace;cursor:pointer;
   -webkit-user-select:none;user-select:none;touch-action:none}

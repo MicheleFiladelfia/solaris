@@ -37,7 +37,8 @@ let menuOpen = true;
 let hud = false;
 let labels = true;
 let orbits = true;
-let minimapVisible = !headlessMode;
+// the minimap would cover the clock on a phone; N or the Map button shows it
+let minimapVisible = !headlessMode && !(typeof innerWidth === "number" && innerWidth < 600);
 let infoVisible = false;
 let photoMode = false;
 let photoFilter = 0; // 0 none, 1 mono, 2 warm, 3 cool

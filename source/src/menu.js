@@ -41,7 +41,8 @@ function setMenuOpen(open) {
 function applyBodyClass() {
   bodyElement.className = (menuOpen ? 'm' : 'g')
     + (photoMode && !menuOpen ? ' photo' : '')
-    + (tour && !menuOpen ? ' tour' : '');
+    + (tour && !menuOpen ? ' tour' : '')
+    + (freeView ? ' fv' : '');
 }
 
 /** Start the cinematic tour straight from the start menu. */

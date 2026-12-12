@@ -197,9 +197,9 @@ function applyLanguage() {
   $('sp').textContent = SPEED_LABELS[speedIndex];
   $('pks').setAttribute('aria-label', T('searchLabel'));
   $('map').setAttribute('aria-label', T('mapLabel'));
-  $('keys').innerHTML = (T('keys') || []).map(([key, value]) => `<b>${key}</b><div>${value}</div>`).join('');
+  $('keys').innerHTML = (T(touchDevice ? 'keysTouch' : 'keys') || []).map(([key, value]) => `<b>${key}</b><div>${value}</div>`).join('');
   $('ft').innerHTML = T('footer');
-  $('hint').innerHTML = T('hint');
+  $('hint').innerHTML = T(touchDevice ? 'hintTouch' : 'hint');
 
   for (const [id, text] of Object.entries(T('tips') || {})) {
     const element = $(id);
