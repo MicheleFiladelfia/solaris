@@ -13,4 +13,7 @@ const EVENTS = [
   ['merc32', '2032 Transit of Mercury', '2032-11-13T08:54:00Z', 'mercury'],
   ['align40', '2040 Planetary Alignment', '2040-09-08T12:00:00Z', 'sun'],
   ['halley61', '2061 Halley Perihelion', '2061-07-28T12:00:00Z', 'halley'],
+  ['oumuamua17', 'ʻOumuamua Perihelion', '2017-09-09T11:42:00Z', 'oumuamua'],
+  ['atlas25', '3I/ATLAS Perihelion', '2025-10-29T11:30:00Z', 'atlas3i'],
+  ['atlas26', '3I/ATLAS Passes Jupiter', '2026-03-16T12:00:00Z', 'atlas3i'],
 ];
