@@ -150,10 +150,10 @@ fn zodiacalLight(dir: vec3f, jitter: f32) -> f32 {
   let cam = -normalize(U.sun.xyz) * camAU;
   let smax = camAU + 6.0;
   var tot = 0.0;
-  for (var k = 0; k < 20; k++) {
-    let u0 = f32(k) / 20.0;
-    let u1 = f32(k + 1) / 20.0;
-    let um = (f32(k) + jitter) / 20.0;
+  for (var k = 0; k < 12; k++) {
+    let u0 = f32(k) / 12.0;
+    let u1 = f32(k + 1) / 12.0;
+    let um = (f32(k) + jitter) / 12.0;
     let sAU = smax * um * um;
     let p = cam + dir * sAU;
     let r = max(length(p), 0.05);
@@ -167,7 +167,7 @@ fn zodiacalLight(dir: vec3f, jitter: f32) -> f32 {
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let dir = normalize(U.fwd.xyz + U.rgt.xyz * (in.ndc.x * U.rgt.w) + U.upv.xyz * (in.ndc.y * U.fwd.w));
   let jitter = hash13(vec3f(in.p.xy, 7.0));
-  let zod = zodiacalLight(dir, jitter);
+  let zod = zodiacalLight(dir, 0.5);
   return vec4f((textureSample(tSky, sSky, dir).rgb + vec3f(0.98, 0.90, 0.78) * zod + outerContext(dir, jitter)) * U.misc2.y, 1.0);
 }
 `;
