@@ -1,6 +1,7 @@
 // ============================================================================
 // events.js — curated astronomical events used by the Events popover.
-// Each entry: [id, title, ISO instant, target body id].
+// Each entry: [id, title, ISO instant, target body id, optional arrival view
+// { look: body id to face, fov: degrees }].
 // ============================================================================
 
 const EVENTS = [
@@ -25,7 +26,8 @@ const EVENTS = [
   ['voyager80', 'Voyager 1 at Saturn', '1980-11-12T23:46:00Z', 'voyager1'],
   ['voyager86', 'Voyager 2 at Uranus', '1986-01-24T17:59:00Z', 'voyager2'],
   ['voyager89', 'Voyager 2 at Neptune', '1989-08-25T03:56:00Z', 'voyager2'],
-  ['palebluedot', 'Pale Blue Dot (Voyager 1)', '1990-02-14T04:48:00Z', 'voyager1'],
+  // Voyager 1 turned round from 40 AU and photographed Earth 3.3 deg from the Sun
+  ['palebluedot', 'Pale Blue Dot (Voyager 1)', '1990-02-14T04:48:00Z', 'voyager1', { look: 'earth', fov: 6 }],
   ['sl9', 'Shoemaker-Levy 9 Hits Jupiter', '1994-07-18T10:00:00Z', 'jupiter'],
   ['gws11', "Saturn's Great White Storm", '2011-01-15T12:00:00Z', 'saturn'],
   ['dust18', '2018 Mars Global Dust Storm', '2018-07-01T12:00:00Z', 'mars'],

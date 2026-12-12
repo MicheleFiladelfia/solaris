@@ -110,7 +110,7 @@ function buildEvents() {
 
   const events = [...EVENTS].sort((a, b) => Date.parse(a[2]) - Date.parse(b[2]));
   for (const event of events) {
-    const [, title, isoDate, targetId] = event;
+    const [, title, isoDate, targetId, view] = event;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'pi';
@@ -124,7 +124,7 @@ function buildEvents() {
       setSpeed(REALTIME_INDEX);
       const targetIndex = BODY.findIndex((body) => body.id === targetId);
       openPopover(null);
-      if (targetIndex >= 0) startTravel(targetIndex);
+      if (targetIndex >= 0) startTravel(targetIndex, false, view);
     };
     list.appendChild(button);
   }

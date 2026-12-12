@@ -78,7 +78,7 @@ function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 
 }
 
 /** Start the eased fly-to animation toward body `index`. */
-function startTravel(index, instant) {
+function startTravel(index, instant, view) {
   focus = index;
   camera.upside = 1;
   cinematicOrbitTime = 0;
@@ -93,6 +93,12 @@ function startTravel(index, instant) {
   if (instant || reducedMotion) {
     snapPose(index);
     travel = null;
+    const lookIndex = view ? BODY.findIndex((body) => body.id === view.look) : -1;
+    if (lookIndex >= 0) {
+      const target = BODY[lookIndex];
+      lookAt(camera.x, camera.y, camera.z, target.pos[0], target.pos[1], target.pos[2]);
+      setFov(view.fov);
+    }
     return;
   }
 
@@ -108,6 +114,9 @@ function startTravel(index, instant) {
     dur: clamp(0.85 + Math.log10(1 + travelDistance / max(BODY[index].R, 0.1)) * 0.72, 1.05, 4.2),
     sx: camera.x, sy: camera.y, sz: camera.z,
     fx0: cp * cy, fy0: cp * sy, fz0: sp,
+    // an event can arrive looking at another body through a narrow field
+    lookIndex: view ? BODY.findIndex((body) => body.id === view.look) : -1,
+    fov0: fovDegrees, fov1: view ? view.fov : fovDegrees,
   };
 }
 
@@ -215,7 +224,8 @@ function updateTravelCamera(dt) {
   camera.z = travel.sz + (destination[2] - travel.sz) * eased;
   pushCameraOutOfBodies(1.12, false);
 
-  const body = BODY[focus];
+  const body = BODY[travel.lookIndex >= 0 ? travel.lookIndex : focus];
+  if (travel.fov1 !== travel.fov0) setFov(travel.fov0 * Math.pow(travel.fov1 / travel.fov0, smoothstep(0.4, 1, progress)));
   const dx = body.pos[0] - camera.x;
   const dy = body.pos[1] - camera.y;
   const dz = body.pos[2] - camera.z;
