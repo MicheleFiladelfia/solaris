@@ -597,7 +597,8 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     // calendar is only evaluated in the few cells that could host a meteor
     if (prog < 1.0 && mRoll < 170.0 * 2.0e-5) {
       let mAnom = radians(357.529 + 0.98560028 * U.misc.x);
-      let solLon = fract((280.46 + 0.9856474 * U.misc.x + 1.915 * sin(mAnom) + 0.020 * sin(2.0 * mAnom)) / 360.0) * 360.0;
+      // apparent solar longitude, referred to the J2000 equinox as IMO lists it
+      let solLon = fract((280.46 + (0.9856474 - 0.0000382) * U.misc.x + 1.915 * sin(mAnom) + 0.020 * sin(2.0 * mAnom) - 0.0057) / 360.0) * 360.0;
       var zhr = 8.0;
       for (var i = 0; i < 8; i++) {
         let sh = METEOR_SHOWERS[i];
