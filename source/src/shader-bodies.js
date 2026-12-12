@@ -680,6 +680,12 @@ const NDS_TABLE = array<vec4f, 8>(
   vec4f(5598.5, 6633.5, -0.79, 2.40), vec4f(0.090, 0.045, 0.0003, 0.6),
   vec4f(6817.5, 8186.5, 0.40, -0.80), vec4f(0.170, 0.080, 0.0004, 1.0)
 );
+// Jupiter SEB fades: (fade starts, fully faded, revival outbreak) in days
+// from J2000, and the depth of the fade.
+const SEB_TABLE = array<vec4f, 3>(
+  vec4f(-3958.5, -3836.5, -3451.5, 1.0), vec4f(-2678.5, -2556.5, -2459.5, 0.6),
+  vec4f(3407.5, 3772.5, 3964.5, 1.0)
+);
 fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
@@ -852,7 +858,25 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     // pattern is carried with it; the GRS sits at lonF = -0.68.
     let lonF = lon + fract((0.0053833 * t - 1.82372) / TAU) * TAU;
     let neb = bandW(latW, 0.210, 0.088);   // North Equatorial Belt, 12 N
-    let seb = bandW(latW, -0.230, 0.092);  // South Equatorial Belt, 13 S
+    // SEB fades and revivals: every few years the South Equatorial Belt turns
+    // white over a few months (the GRS then stands alone in a pale band) and
+    // revives in a violent outbreak whose dark front spreads east and west
+    // from one longitude until it rings the planet in about two months.
+    var sebFade = 0.0;
+    var revFront = 0.0;
+    for (var k = 0; k < 3; k++) {
+      let e = SEB_TABLE[k];
+      let fade = smoothstep(e.x, e.y, t) * e.w;
+      if (fade > 0.0 && t < e.z + 140.0) {
+        let reach = max(t - e.z, 0.0) * 0.055;
+        let off = abs(dlon(lonF, 0.9 + f32(k) * 2.1));
+        let back = select(smoothstep(reach + 0.25, reach - 0.25, off), 1.0, reach > PI + 0.3);
+        sebFade = fade * (1.0 - back * smoothstep(e.z, e.z + 10.0, t));
+        revFront = exp(-pow((off - reach) / 0.30, 2.0)) * step(e.z, t) * (1.0 - smoothstep(e.z + 70.0, e.z + 120.0, t)) * e.w;
+      }
+    }
+    let sebRaw = bandW(latW, -0.230, 0.092);
+    let seb = sebRaw * (1.0 - 0.85 * sebFade);  // South Equatorial Belt, 13 S
     let ntb = bandW(latW, 0.405, 0.055);   // North Temperate Belt, 23 N
     let stb = bandW(latW, -0.415, 0.052);  // South Temperate Belt, 24 S
     let nntb = bandW(latW, 0.650, 0.028);  // North North Temperate Belt, 37 N
@@ -896,6 +920,12 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let fringe = smoothstep(0.34, 0.70, 0.5 - abs(beltN - 0.5) + (turb - 0.5) * 0.55);
     c = mix(c, c * 0.90 + vec3f(0.050, 0.033, 0.019), fringe * 0.34);
     c = mix(c, c * 1.06 + vec3f(0.020, 0.016, 0.010), smoothstep(0.52, 0.80, turb2) * 0.20);
+    // revival outbreak: dark turbulent columns with bright convective plumes
+    if (revFront > 0.0) {
+      let rv = clamp01(sebRaw * 1.4) * revFront * jaa;
+      c = mix(c, vec3f(0.300, 0.165, 0.090), rv * smoothstep(0.35, 0.70, turb) * 0.85);
+      c = mix(c, vec3f(0.950, 0.930, 0.880), rv * smoothstep(0.70, 0.90, turb2) * 0.70);
+    }
     // One high-frequency field carries the small eddies, festoons and the GRS
     // wake, so the extra noise cost stays at a single evaluation.
     let fine = fbmL(sph * vec3f(11.0, 11.0, 34.0) + seed * 3.1, min(oct, 3), fpe * 34.0);
