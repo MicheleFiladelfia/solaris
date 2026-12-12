@@ -689,7 +689,7 @@ fn bandW(lat: f32, c: f32, w: f32) -> f32 {
   return exp(-d * d);
 }
 
-fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
+fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ: f32) -> vec3f {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
   let t = U.misc.x;
@@ -883,11 +883,15 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32) -> v
     c *= 1.0 - 0.10 * clamp01(beltN) * (1.0 - turb2 * 0.35);
   } else if (kind == 8u) {
     // True colour (Irwin et al. 2024): a pale greenish cyan with very faint
-    // banding and a brighter, whiter polar hood over the sunlit pole.
+    // banding and a brighter, whiter polar hood over the sunlit pole. The hood
+    // follows the season: Voyager saw it in the south (1986), Hubble watched
+    // it fade by the 2007 equinox and grow in the north towards 2028.
     c = vec3f(0.355, 0.600, 0.645);
     c *= 1.0 + 0.030 * (zone - 0.5);
-    c = mix(c, vec3f(0.520, 0.695, 0.720), smoothstep(0.62, 1.30, lat) * 0.70);
-    c = mix(c, vec3f(0.430, 0.665, 0.700), exp(-pow((lat - 0.74) / 0.07, 2.0)) * 0.40);
+    let latH = lat * select(-1.0, 1.0, sunZ >= 0.0);
+    let hoodA = smoothstep(0.08, 0.55, abs(sunZ));
+    c = mix(c, vec3f(0.520, 0.695, 0.720), smoothstep(0.62, 1.30, latH) * 0.70 * hoodA);
+    c = mix(c, vec3f(0.430, 0.665, 0.700), exp(-pow((latH - 0.74) / 0.07, 2.0)) * 0.40 * hoodA);
     c = mix(c, vec3f(0.315, 0.555, 0.620), exp(-pow(lat / 0.22, 2.0)) * 0.22);
   } else {
     // Neptune is the opposite of Jupiter: one thin methane deck and no ammonia
@@ -1063,6 +1067,14 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
   if (kind == 3u) { return earthA(p, vObj, sunObj, fp, oct); }
   if (kind == 7u) {
     s.alb = saturnBands(p, seed, fp, oct, abs(dot(p, vObj)));
+    // Seasonal colour (Cassini ISS 2004-2017): the winter hemisphere, in the
+    // ring shadow and starved of ultraviolet, loses its photochemical haze and
+    // turns azure at mid and high latitudes; the summer side stays gold.
+    let latS = asin(clamp(p.z, -1.0, 1.0));
+    let winter = clamp(-sunObj.z * sign(latS) / 0.40, 0.0, 1.0);
+    let blueBand = smoothstep(0.42, 0.85, abs(latS)) * (1.0 - smoothstep(1.28, 1.45, abs(latS)));
+    let lumS = dot(s.alb, vec3f(0.30, 0.55, 0.15));
+    s.alb = mix(s.alb, lumS * vec3f(0.66, 0.95, 1.45), winter * blueBand * 0.70);
     // Saturn's aurora is an ultraviolet phenomenon: only a whisper of cold cyan
     // survives in true colour, hugging the 77 deg oval.
     let alat = abs(asin(clamp(p.z, -1.0, 1.0)));
@@ -1073,7 +1085,7 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     return s;
   }
   if (kind == 6u || kind == 8u || kind == 9u) {
-    s.alb = gasBands(p, kind, seed, fp, oct, abs(dot(p, vObj)));
+    s.alb = gasBands(p, kind, seed, fp, oct, abs(dot(p, vObj)), sunObj.z);
     if (kind == 6u) {
       let alat = abs(asin(clamp(p.z, -1.0, 1.0)));
       let lon = atan2(p.y, p.x);
