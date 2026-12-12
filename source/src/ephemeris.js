@@ -76,9 +76,13 @@ function marsDustFactor(position) {
  */
 const cometScratch = new Float64Array(3);
 function updateCometState(body, elements, days, distanceAU) {
-  const activity = 1 / max(distanceAU ** 4, 1e-6) * smoothstep(5.5, 2.5, distanceAU);
+  // A big nucleus (Hale-Bopp) is more active at every distance and wakes up
+  // farther out, where CO rather than water ice drives it.
+  const scale = body.cometScale || 1;
+  const onset = 5.5 + 1.5 * Math.log2(scale);
+  const activity = scale / max(distanceAU ** 4, 1e-6) * smoothstep(onset, 2.5, distanceAU);
   body.activity = activity;
-  const tailAU = min(0.085 * sqrt(activity), 0.26);
+  const tailAU = min(0.085 * sqrt(activity), 0.26 * min(sqrt(scale), 3));
   const radialScale = trueScale ? AU_IN_EARTH_RADII : ORBIT_SCALE * ORBIT_EXPONENT * pow(distanceAU, ORBIT_EXPONENT - 1);
   body.tailLength = tailAU * radialScale;
   if (!body.vel) body.vel = new Float64Array(3);

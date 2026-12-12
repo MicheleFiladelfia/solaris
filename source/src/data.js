@@ -75,6 +75,17 @@ const DWARFS = [
     el: [17.866, 0.96714, 162.2627, 236.9, 169.75, 58.42, 0, 0, 0, 477.96, 0, 0],
     perihelia: [-59946.5, -32763.29, -5074.04, 22488.79, 49028.0],
     meta: ['Comet', '2.2×10¹⁴ kg', '0.0003 m/s²', '-70 °C', '52.8 h', '75.3 y'] },
+  // Two great comets on their JPL osculating orbits (perihelion 1997-04-01 and
+  // 2020-07-03). Hale-Bopp's 60 km nucleus made it ~25x as active as Halley
+  // at the same distance, and active far beyond Jupiter's orbit.
+  { id: 'halebopp', name: 'C/1995 O1 Hale-Bopp', kind: 29, r: 30, axes: [33, 29, 28], pole: [30.0, 40.0], spin: 0.47, seed: 3.3, shape: 0.12, comet: true, cometScale: 25,
+    el: [186.0, 0.995086, 89.43, 0, 53.06, 282.47, 0, 0, 0, 0, 0, 0],
+    perihelia: [-927535.69, -1005.36, 925524.97],
+    meta: ['Comet', '~10¹⁶ kg', '—', '—', '11.3 h', '~2,530 y'] },
+  { id: 'neowise', name: 'C/2020 F3 NEOWISE', kind: 29, r: 2.5, axes: [2.8, 2.4, 2.3], pole: [150.0, -30.0], spin: 0.32, seed: 7.1, shape: 0.14, comet: true, cometScale: 3,
+    el: [359.4, 0.99918, 128.94, 0, 98.29, 61.01, 0, 0, 0, 0, 0, 0],
+    perihelia: [-2481123.64, 7489.18, 2496102.0],
+    meta: ['Comet', '~10¹³ kg', '—', '—', '7.6 h', '~6,800 y'] },
   // The three known interstellar visitors, on their real unbound orbits (JPL
   // SBDB osculating elements). For e > 1 the slots read [q, e, i, perihelion
   // time in days from J2000, longitude of perihelion, node].

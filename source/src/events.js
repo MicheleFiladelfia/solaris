@@ -15,6 +15,8 @@ const EVENTS = [
   ['halley10', '1910 Halley Perihelion', '1910-04-20T05:02:00Z', 'halley'],
   ['halley86', '1986 Halley Perihelion', '1986-02-09T11:02:00Z', 'halley'],
   ['halley61', '2061 Halley Perihelion', '2061-07-28T12:00:00Z', 'halley'],
+  ['halebopp97', 'Comet Hale-Bopp at Perihelion', '1997-04-01T03:21:00Z', 'halebopp'],
+  ['neowise20', 'Comet NEOWISE at Perihelion', '2020-07-03T16:19:00Z', 'neowise'],
   ['oumuamua17', 'ʻOumuamua Perihelion', '2017-09-09T11:42:00Z', 'oumuamua'],
   ['atlas25', '3I/ATLAS Perihelion', '2025-10-29T11:30:00Z', 'atlas3i'],
   ['atlas26', '3I/ATLAS Passes Jupiter', '2026-03-16T12:00:00Z', 'atlas3i'],

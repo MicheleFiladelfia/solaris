@@ -29,7 +29,7 @@ const I18N = {
     regionKuiper: 'Kuiper belt', regionHeliosheath: 'heliosheath', regionInterstellar: 'interstellar space', regionOort: 'Oort cloud',
     tourStart: 'Cinematic tour · Esc or any flight key to leave', tourEnd: 'Tour complete · you have the controls', tourSkip: 'Esc exit · → next · ← previous', toastRangeEnd: 'Ephemerides cover 1800–2100: time paused at the edge',
     srTourStart: 'Cinematic tour started. Press Escape to stop.', srTourStop: 'Tour: {name}.', srTourEnd: 'Tour complete.',
-    search: 'Search 64 worlds & probes…', type: 'Type', radius: 'Radius', mass: 'Mass', grav: 'Gravity',
+    search: 'Search 66 worlds & probes…', type: 'Type', radius: 'Radius', mass: 'Mass', grav: 'Gravity',
     canvasLabel: 'Interactive 3D solar system, focused on {name}. Use Tab for the world picker and the HUD buttons for navigation.',
     srWorld: 'Focused on {name}.', srTime: 'Time speed: {speed}.', srScale: 'Scale: {scale}.',
     temp: 'Temp', day: 'Day', year: 'Orbit', dist: 'Camera distance', sunDist: 'From Sun', phase: 'Phase angle', meteors: 'Meteors', sporadic: 'Sporadic', lunarPhase: 'Lunar phase', season: 'Season', subsolar: 'Sun overhead at', seasonNSpring: 'Northern spring', seasonNSummer: 'Northern summer', seasonNAutumn: 'Northern autumn', seasonNWinter: 'Northern winter', dustSeason: 'dust season', phaseNew: 'New Moon', phaseWaxingCrescent: 'Waxing crescent', phaseFirstQuarter: 'First quarter', phaseWaxingGibbous: 'Waxing gibbous', phaseFull: 'Full Moon', phaseWaningGibbous: 'Waning gibbous', phaseLastQuarter: 'Last quarter', phaseWaningCrescent: 'Waning crescent', illum: 'Illuminated', fov: 'FOV', speed: 'Camera speed',
@@ -49,7 +49,7 @@ const I18N = {
     hintTouch: 'drag orbit · pinch zoom · two fingers look ·',
     keys: [
       ['W A S D', 'Fly · <b>Space</b> up · <b>Shift</b> down · <b>Ctrl</b> fast · <b>Scroll</b> zoom'],
-      ['1 – 9, 0', 'Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 64 worlds'],
+      ['1 – 9, 0', 'Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 66 worlds'],
       ['[ ] · R · G', 'Previous / next world · recenter view · <b>\\</b> orbit cam · <b>G</b> free view (Q/E roll) · <b>Y</b> cinematic tour · <b>B</b> inside Saturn’s rings'],
       [', . · P T', 'Reverse / speed up / pause / real-time Now'],
       ['Z X C', 'Telescope FOV zoom in / out / reset 50° · <b>+ / -</b> exposure EV'],

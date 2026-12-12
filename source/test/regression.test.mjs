@@ -482,7 +482,7 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
 
 test('heliocentric orbit paths are closed, epoch-aware, and sample every catalogue body', () => {
   const paths = m.buildHeliocentricOrbitPaths();
-  const bodyCount = 20; // 9 planets (incl. Pluto) + 5 dwarfs/comet + 3 interstellar + 3 asteroids
+  const bodyCount = 22; // 9 planets (incl. Pluto) + 4 dwarfs + 3 comets + 3 interstellar + 3 asteroids
   assert.equal(paths.length, bodyCount * m.ORBIT_N * 4);
 
   const catalogue = [...m.PLANETS, ...m.DWARFS, ...m.ASTEROIDS];
@@ -497,6 +497,19 @@ test('heliocentric orbit paths are closed, epoch-aware, and sample every catalog
 
   const future = m.buildHeliocentricOrbitPaths(36525);
   assert.notDeepEqual(Array.from(paths.slice(0, 8)), Array.from(future.slice(0, 8)));
+});
+
+test('great comets reach their perihelion on the recorded day', () => {
+  const out = new Float64Array(3);
+  const byId = Object.fromEntries(m.DWARFS.map((b) => [b.id, b]));
+  for (const [id, q] of [['halebopp', 0.914], ['neowise', 0.2947]]) {
+    const body = byId[id];
+    const el = Float64Array.from(body.el);
+    const day = body.perihelia[1];
+    el[3] = m.anchoredMeanLongitude(body.perihelia, body.el, day);
+    const r = m.heliocentricPosition(el, day / 36525, out);
+    assert.ok(Math.abs(r - q) < 0.01, `${id} at perihelion ${r}`);
+  }
 });
 
 test('interstellar visitors follow their unbound orbits', () => {

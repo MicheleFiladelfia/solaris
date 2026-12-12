@@ -2787,8 +2787,12 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let dustWidth = comaR * 0.8 + tailLen * 0.10 * bestU;
     let dustFade = smoothstep(0.0, 0.06, bestU) * pow(clamp01(1.0 - bestU), 1.7);
     let dust = exp(-pow(bestD / dustWidth, 2.0)) * dustFade * 0.16;
+    // Deep inside the coma the exposure is set for the dark nucleus, and the
+    // glow all around would wash the frame out: Giotto saw a dark sky with
+    // the lit nucleus and its jets. Fade the diffuse light near the nucleus.
+    let inside = mix(0.06, 1.0, smoothstep(comaR * 0.05, comaR * 0.9, length(oc)));
     let col = (vec3f(0.34, 0.66, 1.0) * ion + vec3f(1.0, 0.90, 0.72) * dust
-      + mix(vec3f(0.52, 1.0, 0.66), vec3f(1.0, 0.96, 0.88), 0.45) * coma) * b.s.x * actB;
+      + mix(vec3f(0.52, 1.0, 0.66), vec3f(1.0, 0.96, 0.88), 0.45) * coma) * b.s.x * actB * inside;
     if (max(col.r, max(col.g, col.b)) < 1e-5) { discard; }
     o.col = vec4f(col, 1.0);
     let tNear = select(tIon, bestT, dust > ion);
