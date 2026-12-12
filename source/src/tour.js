@@ -64,10 +64,12 @@ const TOUR_KEYS = [
   { body: 'sun', dt: 3.6, az: 0.80, el: 0.12, d: 3.5, fov: 42, music: 0.24 },
   { body: 'sun', dt: 4.8, az: 1.20, el: 0.06, d: 2.9, fov: 46, music: 0.32 },
   // --- Mercury: a transit, the planet a black disc on the Sun, then around ---
-  { body: 'mercury', dt: 3.2, az: PI - 0.42, el: 0.02, d: 95, fov: 8, ev: -1.2, music: 0.45,
+  // At true scale the Sun is only ~0.7 deg across from here: stand far back
+  // with a long lens so the planet is a small disc on it (az/el = separation).
+  { body: 'mercury', dt: 3.2, az: PI - 0.30, el: 0.02, d: 700, fov: 3.0, ev: -1.2, music: 0.45,
     cap: { k: 'A transit · 0.39 AU', t: 'Mercury', p: 'Silhouetted on the Sun. A solar day here lasts 176 Earth days — longer than its year.' } },
-  { body: 'mercury', dt: 3.0, az: PI - 0.012, el: 0.004, d: 80, fov: 7.5, ev: -1.4, music: 0.4 },
-  { body: 'mercury', dt: 3.6, az: PI - 0.02, el: 0.01, d: 48, fov: 10, ev: -0.8, music: 0.42 },
+  { body: 'mercury', dt: 3.0, az: PI - 0.003, el: 0.0015, d: 620, fov: 2.6, ev: -1.4, music: 0.4 },
+  { body: 'mercury', dt: 3.6, az: PI - 0.009, el: 0.004, d: 380, fov: 3.4, ev: -0.8, music: 0.42 },
   { body: 'mercury', dt: 3.0, az: 2.05, el: 0.22, d: 8.5, fov: 34 },
   { body: 'mercury', dt: 4.4, az: 1.45, el: 0.14, d: 4.6, fov: 38 },
   // --- Venus: day side, then into its shadow where the air rings the Sun ------
@@ -168,7 +170,7 @@ const TOUR_KEYS = [
   { body: 'pluto', dt: 7.0, az: 0.72, el: 0.38, d: 44, fov: 44, rate: 0.3, labels: true, zoomOut: true, music: 0.6 },
   // --- Finale: the whole system, a year every dozen seconds -------------------
   { body: 'sun', frame: 'ecliptic', system: true, dt: 6.0, az: 2.20, el: 0.70, d: 1.20, fov: 50, rate: 36, music: 1,
-    cap: { k: 'Eight planets · five dwarfs · dozens of moons', t: 'The Solar System', p: 'Every world is moving on its real orbit. Now the controls are yours.' } },
+    cap: { k: 'Eight planets · five dwarfs · dozens of moons', t: 'The Solar System', p: 'Every world on its real orbit, at its true distance.' } },
   { body: 'sun', dt: 6.0, az: 2.45, el: 0.80, d: 1.38, fov: 50, rate: 36, music: 0.9 },
   { body: 'sun', dt: 0, az: 2.60, el: 0.86, d: 1.48, fov: 50, rate: 36, music: 0.6 },
 ];
@@ -662,15 +664,26 @@ function tourTurn(qa, qb, w, reference) {
   if (w >= 1) return qb;
   const fa = quatForward(qa), fb = quatForward(qb);
   const ua = quatRotate(qa, [0, 1, 0]), ub = quatRotate(qb, [0, 1, 0]);
-  let n = null;
+  // The turn axis is the reference axis made perpendicular to the view; when
+  // the view swings close to that axis, hand over smoothly to the great-circle
+  // axis (a hard switch here made the view jump for a frame).
+  let n = tourTurnAxis(fa, fb, null);
   if (reference?.axis) {
     const r = reference.axis;
     const d = dot3(r, fa);
     const p = [r[0] - fa[0] * d, r[1] - fa[1] * d, r[2] - fa[2] * d];
     const pl = Math.hypot(p[0], p[1], p[2]);
-    if (pl > 0.05) n = [p[0] / pl, p[1] / pl, p[2] / pl];
+    const k = smoothstep(0.03, 0.25, pl);
+    if (k >= 1) n = [p[0] / pl, p[1] / pl, p[2] / pl];
+    else if (k > 0) {
+      const side = dot3(p, n) < 0 ? -1 : 1; // never blend through opposite axes
+      n = normalize3([
+        n[0] * side * (1 - k) + p[0] / pl * k,
+        n[1] * side * (1 - k) + p[1] / pl * k,
+        n[2] * side * (1 - k) + p[2] / pl * k,
+      ]);
+    }
   }
-  if (!n) n = tourTurnAxis(fa, fb, null);
   const e1 = fa;
   const e2 = normalize3(cross3(n, e1));
   const phi = atan2(dot3(fb, e2), dot3(fb, e1));
@@ -934,7 +947,10 @@ function startTour() {
   cinematicOrbitTime = 0;
   orbitDrag = null;
   releaseMovementKeys();
-  const saved = { days: clock.simDays, speedIndex, orbits, labels, fov: fovDegrees, freeView, followFocus, minimapVisible };
+  const saved = { days: clock.simDays, speedIndex, orbits, labels, fov: fovDegrees, freeView, followFocus, minimapVisible, trueScale, focus };
+  // The tour flies at true distances: the scale the user had is restored after.
+  setTrueScale(true);
+  $('fade').style.transition = '';
   buildTourPlan();
   tour = { t: 0, saved, caption: -1, labels: false, speed: tourSpeed, cue: 0 };
   freeView = false;
@@ -950,7 +966,11 @@ function startTour() {
   announceSr(T('srTourStart'));
 }
 
-/** Leave the tour, restoring the user's clock and view toggles. */
+/**
+ * Leave the tour, restoring the user's clock, scale and view toggles. An
+ * interrupted tour leaves the camera where it was relative to the world in
+ * view; a finished one goes back to the title screen.
+ */
 function stopTour(completed = false) {
   if (!tour) return;
   const saved = tour.saved;
@@ -958,8 +978,18 @@ function stopTour(completed = false) {
   stopMusic(completed ? 3.5 : 1.2);
   sunRadiusScale = 1;
   updateSunRadius();
+  const held = BODY[focus];
+  const offset = [camera.x - held.pos[0], camera.y - held.pos[1], camera.z - held.pos[2]];
   clock.simDays = saved.days;
+  const rescaled = setTrueScale(saved.trueScale);
+  updateWorld(clock.simDays);
+  lastSimulatedDay = clock.simDays;
   worldNeedsUpdate = true;
+  camera.x = held.pos[0] + offset[0];
+  camera.y = held.pos[1] + offset[1];
+  camera.z = held.pos[2] + offset[2];
+  // Mid-flight, a 1:1 offset means nothing in the compressed layout.
+  if (rescaled && Math.hypot(offset[0], offset[1], offset[2]) > 200 * held.R) snapPose(focus, 0.9, 0.3);
   setSpeed(saved.speedIndex);
   orbits = saved.orbits;
   labels = saved.labels;
@@ -979,9 +1009,28 @@ function stopTour(completed = false) {
   bodyElement.classList.remove('tl', 'tq');
   applyBodyClass();
   if (completed) {
+    // Back to the title screen, over the world the user started from, with
+    // the slow menu orbit fading in out of the tour's last black frame.
+    focus = saved.focus;
+    snapPose(focus, 0.95, 0.30);
+    travel = null;
+    lastFocusIndex = focus;
+    lastFocusPosition[0] = BODY[focus].pos[0];
+    lastFocusPosition[1] = BODY[focus].pos[1];
+    lastFocusPosition[2] = BODY[focus].pos[2];
+    exposure = exposureTarget = computeExposureTarget();
+    cinematicOrbitTime = 0;
+    experienceBegun = false;
+    const fade = $('fade');
+    fade.style.transition = '';
+    fade.style.opacity = '1';
+    void fade.offsetWidth; // commit the black frame before fading out of it
+    fade.style.transition = 'opacity 1.6s ease';
+    fade.style.opacity = '0';
+    $('d').innerHTML = `<span></span>${T('begin')}`;
     playUiTone(392, 0.03);
     announceSr(T('srTourEnd'));
-    showToast(T('tourEnd'), 3200);
+    setMenuOpen(true);
   }
   updateHud();
 }
@@ -1131,7 +1180,8 @@ function updateTourCamera(dt = 0) {
   const forward = quatForward(q);
   const up = quatRotate(q, [0, 1, 0]);
   camera.yaw = atan2(forward[1], forward[0]);
-  camera.pitch = clamp(Math.asin(clamp(forward[2], -1, 1)), -1.5, 1.5);
+  // no pitch limit: a turn may pass close to the zenith, and the roll below keeps the basis exact
+  camera.pitch = Math.asin(clamp(forward[2], -0.9999999, 0.9999999));
   const cp = cos(camera.pitch), sp = sin(camera.pitch), cy = cos(camera.yaw), sy = sin(camera.yaw);
   const r0 = [sy, -cy, 0], u0 = [-sp * cy, -sp * sy, cp];
   camera.roll = atan2(-dot3(up, r0), dot3(up, u0));

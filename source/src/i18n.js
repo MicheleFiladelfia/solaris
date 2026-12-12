@@ -27,7 +27,7 @@ const I18N = {
     freeOnTouch: 'Free view · no reference world · drag to turn, use the flight pad',
     freeOff: 'Following the selected world again',
     regionKuiper: 'Kuiper belt', regionHeliosheath: 'heliosheath', regionInterstellar: 'interstellar space', regionOort: 'Oort cloud',
-    tourStart: 'Cinematic tour · Esc or any flight key to leave', tourEnd: 'Tour complete · you have the controls', tourSkip: 'Esc exit · → next · ← previous', tourSpeed: 'Tour speed', toastRangeEnd: 'Ephemerides cover 1800–2100: time paused at the edge',
+    tourStart: 'Cinematic tour · Esc or any flight key to leave', tourSkip: 'Esc exit · → next · ← previous', tourSpeed: 'Tour speed', toastRangeEnd: 'Ephemerides cover 1800–2100: time paused at the edge',
     srTourStart: 'Cinematic tour started. Press Escape to stop.', srTourStop: 'Tour: {name}.', srTourEnd: 'Tour complete.',
     search: 'Search 66 worlds & probes…', type: 'Type', radius: 'Radius', mass: 'Mass', grav: 'Gravity',
     canvasLabel: 'Interactive 3D solar system, focused on {name}. Use Tab for the world picker and the HUD buttons for navigation.',

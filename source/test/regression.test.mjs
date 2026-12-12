@@ -1250,6 +1250,13 @@ test('tour eclipse of 20 March 2034 is total over Chad and the tour wires speed 
   assert.match(tourSrc, /startMusic\(\)/);
   assert.match(tourSrc, /stopMusic\(/);
   assert.match(tourSrc, /sunRadiusScale = 1/);
+  // the tour flies at 1:1, restores the user's scale and ends on the title screen
+  assert.match(tourSrc, /setTrueScale\(true\)/);
+  assert.match(tourSrc, /setTrueScale\(saved\.trueScale\)/);
+  assert.match(tourSrc, /experienceBegun = false;[\s\S]*setMenuOpen\(true\)/);
+  assert.doesNotMatch(tourSrc, /camera\.pitch = clamp\(Math\.asin/);
+  const actionsSrc = readFileSync(path.join(src, 'actions.js'), 'utf8');
+  assert.match(actionsSrc, /function setTrueScale\(on\)/);
   const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
   for (const speed of ['0.5', '1', '2', '5']) assert.match(html, new RegExp(`data-speed="${speed}"`));
   assert.match(html, /body\.tour\.tq #cap/);

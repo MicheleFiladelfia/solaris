@@ -4,14 +4,25 @@
 // leaves the UI refreshed.
 // ============================================================================
 
-/** Toggle compressed vs 1:1 heliocentric distances. */
-function toggleTrueScale() {
-  trueScale = !trueScale;
+/**
+ * Switch between compressed and 1:1 heliocentric distances and rebuild what
+ * depends on them (orbit paths, body positions). Leaves the camera alone.
+ */
+function setTrueScale(on) {
+  if (trueScale === !!on) return false;
+  trueScale = !!on;
   orbitEpochDays = clock.simDays;
   orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays);
   gpuQueue.writeBuffer(orbitPathBuffer, 0, orbitPathData);
   updateWorld(clock.simDays);
+  lastSimulatedDay = clock.simDays;
   worldNeedsUpdate = true;
+  return true;
+}
+
+/** Toggle compressed vs 1:1 heliocentric distances. */
+function toggleTrueScale() {
+  setTrueScale(!trueScale);
   snapPose(focus, 0.82, 0.30);
   travel = null;
   showToast(trueScale ? T('scaleTrueTip') : T('scaleCompressedTip'), 2600);

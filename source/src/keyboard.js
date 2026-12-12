@@ -132,7 +132,7 @@ function handleCommandKey(event) {
     case 'Tab': event.preventDefault(); openPopover('pick'); break;
     case 'KeyF': togglePhotoMode(); break;
     case 'KeyK': if (photoMode) saveSnapshot(); else togglePhotoMode(); break;
-    case 'KeyV': travel = null; toggleTrueScale(); break;
+    case 'KeyV': stopTour(); travel = null; toggleTrueScale(); break;
     case 'KeyZ': setFov(fovDegrees * 0.82); break;
     case 'KeyX': setFov(fovDegrees / 0.82); break;
     case 'KeyC': setFov(50); break;
