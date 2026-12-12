@@ -97,7 +97,7 @@ function updateLabels() {
 
   const candidates = [];
   for (let i = 0; i < BODY.length; i++) {
-    if (shouldShowLabel(BODY[i], i, closeUp)) candidates.push(i);
+    if (!BODY[i].unlaunched && shouldShowLabel(BODY[i], i, closeUp)) candidates.push(i);
   }
   // Focus first, then the Sun, planets, then the rest: important labels win the space.
   candidates.sort((a, b) => (a === focus ? -1 : b === focus ? 1 : BODY[a].kind - BODY[b].kind));

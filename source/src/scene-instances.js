@@ -251,7 +251,7 @@ function uploadMarkers() {
   let count = 0;
   for (let i = 0; i < BODY.length && count < MAX_MARKERS; i++) {
     const body = BODY[i];
-    if (body.kind === 0) continue;
+    if (body.kind === 0 || body.unlaunched) continue;
 
     const distance = max(bodyDistances[i], 1e-6);
     const angularRadius = body.R / distance;

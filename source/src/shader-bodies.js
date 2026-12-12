@@ -520,7 +520,14 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let towns = mix(smoothstep(0.66, 0.90, fbmL(popP * 240.0 + 41.0, 3, fp * 240.0)), 0.16, smoothstep(0.12, 0.5, fp * 240.0))
       * (settled * 1.6 + 0.025 * smoothstep(0.30, 0.62, moisture));
     let sparks = mix(smoothstep(0.70, 0.92, fbmL(p * 460.0 + 17.0, 2, fp * 460.0)), 0.12, smoothstep(0.12, 0.5, fp * 460.0)) * (clamp01(hubSum * 1.5) + settled);
-    cityLights = (metro * 1.15 + towns * 0.75 + sparks * 1.10) * land * popLat * (1.0 - empty);
+    // Electric light by era: almost nothing before 1880 (gas and oil lamps
+    // are invisible from orbit), cities then grow brighter through the 20th
+    // century, and lit area still grows ~2 % a year (Kyba et al. 2017).
+    // Small towns light up later than the metropolises.
+    let eraY = 2000.0 + U.misc.x / 365.25;
+    let metroEra = pow(smoothstep(1885.0, 1990.0, eraY), 2.5) * mix(0.82, 1.0, smoothstep(1990.0, 2025.0, eraY));
+    let townEra = pow(smoothstep(1915.0, 2010.0, eraY), 2.0);
+    cityLights = (metro * 1.15 * metroEra + (towns * 0.75 + sparks * 1.10) * townEra) * land * popLat * (1.0 - empty);
     let led = smoothstep(0.45, 0.75, fbmL(popP * 30.0 + 61.0, 2, fp * 30.0));
     lightTint = mix(vec3f(1.0, 0.60, 0.24), vec3f(0.96, 0.86, 0.70), led * 0.6);
   }

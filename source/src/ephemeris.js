@@ -257,6 +257,8 @@ function updateSpacecraft(days) {
     if (!body.probe) continue;
 
     const probe = body.probe;
+    // nothing to show before launch
+    body.unlaunched = !!probe.launch && days < (Date.parse(probe.launch) - EPOCH) / MS_PER_DAY;
     const parent = BODY[body.parent];
     if (probe.mode === 'kepler-earth') positionProbeInLowEarthOrbit(body, probe, parent, days);
     else if (probe.mode === 'l2') positionProbeAtLagrangePoint(body, probe, parent);
