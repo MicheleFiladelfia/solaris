@@ -34,6 +34,7 @@ const I18N = {
     srWorld: 'Focused on {name}.', srTime: 'Time speed: {speed}.', srScale: 'Scale: {scale}.',
     temp: 'Temp', day: 'Day', year: 'Orbit', dist: 'Camera distance', sunDist: 'From Sun', phase: 'Phase angle', meteors: 'Meteors', sporadic: 'Sporadic', lunarPhase: 'Lunar phase', season: 'Season', subsolar: 'Sun overhead at', seasonNSpring: 'Northern spring', seasonNSummer: 'Northern summer', seasonNAutumn: 'Northern autumn', seasonNWinter: 'Northern winter', dustSeason: 'dust season', phaseNew: 'New Moon', phaseWaxingCrescent: 'Waxing crescent', phaseFirstQuarter: 'First quarter', phaseWaxingGibbous: 'Waxing gibbous', phaseFull: 'Full Moon', phaseWaningGibbous: 'Waning gibbous', phaseLastQuarter: 'Last quarter', phaseWaningCrescent: 'Waning crescent', illum: 'Illuminated', fov: 'FOV', speed: 'Camera speed',
     dustStorm: 'global dust storm',
+    sunspots: 'Sunspot number', cycleMin: 'solar minimum', cycleRising: 'cycle rising', cycleMax: 'solar maximum', cycleFalling: 'cycle declining',
     orbVel: 'Orbital speed', lightTime: 'Light time', relEarth: 'vs Earth', parent: 'Parent', moons: 'Moons & probes',
     gStar: 'Star', gPlanets: 'Planets', gDwarfs: 'Dwarf Planets & Comets', gAsteroids: 'Asteroids', gMoons: 'Moons', gProbes: 'Spacecraft',
     keysTouch: [

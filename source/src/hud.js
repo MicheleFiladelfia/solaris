@@ -129,6 +129,7 @@ function informationRows(body, phase, cameraDistance, cameraSpeed) {
     [T('phase'), phaseLabel(phase)],
     [T('speed'), formatVelocity(cameraSpeed)],
     ...meteorRow(body),
+    ...sunspotRow(body),
     ...lunarPhaseRow(body),
     ...seasonRow(body),
   ];
@@ -167,6 +168,14 @@ function meteorRow(body) {
   const activity = meteorShowerActivity(clock.simDays);
   if (activity.zhr < 5) return [[T('meteors'), `${T('sporadic')} · ZHR ${SPORADIC_ZHR}`]];
   return [[T('meteors'), `${activity.name} · ZHR ${Math.round(activity.zhr)}`]];
+}
+
+/** Sun: smoothed sunspot number and where the current cycle stands. */
+function sunspotRow(body) {
+  if (body.kind !== 0) return [];
+  const { activity, phase } = solarActivity(clock.simDays);
+  const stage = phase < 0.12 || phase > 0.9 ? T('cycleMin') : phase < 0.33 ? T('cycleRising') : phase < 0.5 ? T('cycleMax') : T('cycleFalling');
+  return [[T('sunspots'), `≈ ${Math.round(activity * 180)} · ${stage}`]];
 }
 
 /** Update (or hide) the scientific info card for the focused body. */

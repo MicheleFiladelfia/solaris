@@ -10,7 +10,11 @@
 // W_RINGS — analytic ring-plane intersection and ring shadows.
 // W_BIND — the shared scene bindings (camera, bodies, shadow casters).
 // W_QUAD — the fullscreen triangle used by the post chain.
-const W_LIB = /*wgsl*/`
+// The solar-cycle record is shared with solarActivity() in math.js.
+const W_SOLAR_TABLE = 'const SOLAR_N = ' + SOLAR_CYCLES.length + ';\nconst SOLAR_CYCLES = array<vec2f, ' + SOLAR_CYCLES.length + '>('
+  + SOLAR_CYCLES.map(([year, peak]) => 'vec2f(' + ((year - 2000) * 365.25 - 0.5).toFixed(1) + ', ' + (peak / 180).toFixed(3) + ')').join(', ')
+  + ');\n';
+const W_LIB = W_SOLAR_TABLE + /*wgsl*/`
 const PI: f32 = 3.14159265;
 const TAU: f32 = 6.28318531;
 const ORBIT_SCALE: f32 = ${ORBIT_SCALE.toFixed(3)};
@@ -19,6 +23,34 @@ const KM_W: f32 = ${KM_TO_EARTH_RADII.toFixed(9)};
 const AU_IN_EARTH_RADII: f32 = ${AU_IN_EARTH_RADII.toFixed(3)};
 
 fn clamp01(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
+// Fast-rise, slow-decay profile of one cycle, 1 at maximum (x = 0.40).
+fn cycleShape(x: f32) -> f32 {
+  let w = select(0.30, 0.17, x < 0.4);
+  let q = (x - 0.4) / w;
+  return select(0.0, exp(-q * q), x >= 0.0 && x < 1.6);
+}
+// x: activity (1 = a typical maximum), y: phase of the current cycle (0 at
+// minimum, ~0.40 at maximum, 1 at the next minimum).
+fn solarActivity(t: f32) -> vec2f {
+  var act = 0.0;
+  var phase = 0.0;
+  for (var k = 0; k < SOLAR_N; k++) {
+    let e = SOLAR_CYCLES[k];
+    let len = select(SOLAR_CYCLES[min(k + 1, SOLAR_N - 1)].x - e.x, 4017.6, k == SOLAR_N - 1);
+    let x = (t - e.x) / len;
+    if (x >= 0.0 && x < 1.6) {
+      act += e.y * cycleShape(x);
+      if (x < 1.0) { phase = x; }
+    }
+  }
+  let last = SOLAR_CYCLES[SOLAR_N - 1].x + 4017.6;
+  if (t >= last) {
+    let x = fract((t - last) / 4017.6);
+    act = 0.778 * (cycleShape(x) + cycleShape(x + 1.0));
+    phase = x;
+  }
+  return vec2f(act, phase);
+}
 // Visible fraction of the solar disc during an occultation. Exact overlap of
 // two circles: a larger caster produces a true umbra (0), a smaller one an
 // antumbra, and the partial phase follows the lens area rather than a linear

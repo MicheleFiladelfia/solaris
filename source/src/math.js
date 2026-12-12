@@ -308,3 +308,48 @@ function planetSeason(pole, position, inclinationDeg = 0, nodeDeg = 0) {
   else key = rising ? 'seasonNWinter' : 'seasonNAutumn';
   return { key, subsolarDeg };
 }
+
+// ---------------------------------------------------------------------------
+// Solar cycles 5-26: year of minimum and peak 13-month smoothed sunspot number
+// (SILSO v2.0). Cycle 25 peaked near 160 in late 2024; cycle 26 is a
+// projection, and later cycles repeat an average 11-year, 140 cycle. The
+// sunspot, corona and aurora shaders read the same table (W_SOLAR_TABLE).
+const SOLAR_CYCLES = [
+  [1798.3, 82.0], [1810.6, 81.2], [1823.3, 119.2], [1833.9, 244.9], [1843.5, 219.9],
+  [1855.9, 186.2], [1867.2, 234.0], [1878.9, 124.4], [1890.2, 146.5], [1902.0, 107.1],
+  [1913.6, 175.7], [1923.6, 130.2], [1933.8, 198.6], [1944.2, 218.7], [1954.3, 285.0],
+  [1964.9, 156.6], [1976.5, 232.9], [1986.8, 212.5], [1996.4, 180.3], [2008.9, 116.4],
+  [2019.9, 160.0], [2030.9, 140.0],
+];
+
+/** Fast-rise, slow-decay profile of one cycle, 1 at maximum (x = 0.40). */
+function cycleShape(x) {
+  if (x < 0 || x >= 1.6) return 0;
+  const w = x < 0.4 ? 0.17 : 0.30;
+  return Math.exp(-(((x - 0.4) / w) ** 2));
+}
+
+/**
+ * Solar activity at `days` from J2000: { activity } with 1 = sunspot number
+ * 180, { phase } of the current cycle (0 at minimum). Mirrors the WGSL
+ * solarActivity() in shader-lib.js.
+ */
+function solarActivity(days) {
+  const n = SOLAR_CYCLES.length;
+  const start = (k) => (SOLAR_CYCLES[k][0] - 2000) * 365.25 - 0.5;
+  let activity = 0;
+  let phase = 0;
+  for (let k = 0; k < n; k++) {
+    const length = k === n - 1 ? 4017.6 : start(k + 1) - start(k);
+    const x = (days - start(k)) / length;
+    activity += SOLAR_CYCLES[k][1] / 180 * cycleShape(x);
+    if (x >= 0 && x < 1) phase = x;
+  }
+  const last = start(n - 1) + 4017.6;
+  if (days >= last) {
+    const x = (((days - last) / 4017.6) % 1 + 1) % 1;
+    activity = 0.778 * (cycleShape(x) + cycleShape(x + 1));
+    phase = x;
+  }
+  return { activity, phase };
+}

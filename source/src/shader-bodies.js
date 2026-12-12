@@ -541,7 +541,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let dipole = geoDir(80.8, -72.6);
   let magLat = asin(clamp(dot(p, dipole), -1.0, 1.0));
   let amLat = abs(magLat);
-  let cycA = 0.5 + 0.5 * cos(TAU * (U.misc.x - 9040.0) / 4017.6);
+  let cycA = clamp(solarActivity(U.misc.x).x, 0.0, 1.6);
   let spell = floor(U.misc.x / 1.5);
   let hk = hash13(vec3f(spell, 3.7, 1.9));
   let gstorm = select(0.0, 3.5 + 2.0 * hash13(vec3f(spell, 8.1, 0.3)), hash13(vec3f(spell, 5.3, 2.2)) < 0.02 + 0.07 * cycA);
@@ -2287,15 +2287,17 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
       let warp = vec3f(fbmL(sp * 31.0, 2, fp * 31.0), fbmL(sp * 31.0 + 5.0, 2, fp * 31.0), fbmL(sp * 31.0 + 9.0, 2, fp * 31.0)) - 0.5;
       gran += (granule(sp + warp * 0.03, 24.0) - 0.5) * 0.13 * wS;
     }
-    // 11-year cycle (maximum near late 2024): sunspot number and latitude.
-    let cyc = 0.5 + 0.5 * cos(TAU * (U.misc.x - 9040.0) / 4017.6);
-    let activeLat = 0.14 + 0.28 * (1.0 - cyc);
+    // The real cycle record: sunspot number, and the butterfly diagram (new
+    // spots appear near 30 deg at minimum and drift toward 8 deg).
+    let sAct = solarActivity(U.misc.x);
+    let cyc = clamp(sAct.x, 0.0, 1.6);
+    let activeLat = 0.50 - 0.36 * clamp01(sAct.y * 1.15);
     var umbra = 0.0;
     var penumbra = 0.0;
     var facula = 0.0;
     // ragged outlines: real spots are never circles
     let sw = normalize(nObj + (vec3f(fbmL(nObj * 60.0, 3, fp * 60.0), fbmL(nObj * 60.0 + 7.0, 3, fp * 60.0), fbmL(nObj * 60.0 + 13.0, 3, fp * 60.0)) - 0.5) * 0.022);
-    let groups = i32(2.0 + 9.0 * cyc);
+    let groups = i32(1.0 + 14.0 * cyc);
     for (var i = 0; i < groups; i++) {
       // each group lives for a few weeks, then another one appears elsewhere
       let life = floor(U.misc.x / 24.0 + f32(i) * 0.37);
@@ -2307,7 +2309,7 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
       let far = length(nObj - c0);
       if (far > 0.17) { continue; }
       facula = max(facula, smoothstep(0.15, 0.02, far) * smoothstep(0.50, 0.72, fbmL(nObj * 90.0 + f32(i), 3, fp * 90.0)));
-      let radius = 0.012 + 0.030 * h2.x * h2.x;
+      let radius = (0.010 + 0.028 * h2.x) * (0.75 + 0.35 * cyc);
       // leader and follower of a bipolar pair, plus small pores around them
       let east = normalize(vec3f(-c0.y, c0.x, 0.0));
       for (var k = 0; k < 4; k++) {
@@ -2692,7 +2694,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       // equator in long wings and fine plumes fan out of the polar coronal
       // holes (eclipses of 2008, 2019); at maximum streamers stand at every
       // latitude and the corona is round and brighter (1980, 2024).
-      let cycC = 0.5 + 0.5 * cos(TAU * (U.misc.x - 9040.0) / 4017.6);
+      let cycC = clamp(solarActivity(U.misc.x).x, 0.0, 1.0);
       let eqA = mix(1.15, 0.12, cycC);
       let eq = 1.0 - 0.45 * eqA + eqA * exp(-pow(dir.z / mix(0.30, 0.60, cycC), 2.0))
         * (1.0 + (1.0 - cycC) * 0.9 * smoothstep(1.4, 3.5, x));
