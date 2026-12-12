@@ -46,12 +46,25 @@ function updateHeliocentricBodies(days) {
     body.pos[2] = tmpPosition[2] / eclipticRadius * displayRadius;
     body.rAU = distanceAU;
     if (body.comet) updateCometState(body, elements, bodyDays, distanceAU);
+    if (body.id === 'mars') body.dust = marsDustFactor(tmpPosition);
     // Physical inverse-square solar irradiance, normalised to 1 at 1 AU.
     // Exposure adaptation below turns this into a usable image while keeping
     // the relative brightness of bodies at different heliocentric distances
     // honest (the old 1/r^0.8 expression compressed the outer system).
     body.flux = 1.0 / max(distanceAU * distanceAU, 1e-6);
   }
+}
+
+/**
+ * Mars' dust season. Solar longitude Ls is the heliocentric longitude minus
+ * 85.06 deg (perihelion, at varpi 336.06, falls at Ls 251). Regional storms
+ * and the global ones (2001, 2007, 2018) cluster in southern spring and
+ * summer, Ls 180-330: the column optical depth roughly triples then.
+ */
+function marsDustFactor(position) {
+  const ls = ((Math.atan2(position[1], position[0]) / DEG - 85.06) % 360 + 360) % 360;
+  const d = ((ls - 245 + 540) % 360) - 180;
+  return 1 + 1.6 * Math.exp(-((d / 55) ** 2));
 }
 
 /**

@@ -2113,6 +2113,13 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
       s.rough = mix(s.rough, k.rough, bakeW);
     }
   }
+  if (kind == 5u) {
+    // Martian dust season: airborne dust (b.s.y above its clear-sky 0.22)
+    // veils the albedo features in butterscotch and flattens their contrast
+    let veil = clamp((b.s.y - 0.22) * 0.9, 0.0, 0.45);
+    s.alb = mix(s.alb, vec3f(0.56, 0.36, 0.20), veil);
+    s.bump *= 1.0 - veil;
+  }
   // Universal close-range albedo detail. Each class already has its own
   // meteorological/geological layers, but this screen-space octave is what
   // keeps a 2,000 km flyby from turning into a flat gouache patch.
