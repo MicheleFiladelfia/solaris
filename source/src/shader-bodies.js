@@ -671,6 +671,15 @@ const GWS_TABLE = array<vec3f, 6>(
   vec3f(-44949.5, 0.03, 0.40), vec3f(-35264.5, 0.63, 2.10), vec3f(-24257.5, 0.04, 4.00),
   vec3f(-14520.5, 1.01, 5.20), vec3f(-3386.5, 0.21, 0.90), vec3f(3990.5, 0.615, 1.55)
 );
+// Neptune's observed dark spots, two vec4 each: (first day, last day from
+// J2000, latitude rad, longitude at J2000 rad), (half-length rad, half-height
+// rad, westward drift rad/day, companion cloud strength).
+const NDS_TABLE = array<vec4f, 8>(
+  vec4f(-4383.5, -1979.5, -0.32, -1.85), vec4f(0.235, 0.100, 0.0004, 1.0),
+  vec4f(-1887.5, -1126.5, 0.56, 0.60), vec4f(0.170, 0.075, 0.0004, 1.0),
+  vec4f(5598.5, 6633.5, -0.79, 2.40), vec4f(0.090, 0.045, 0.0003, 0.6),
+  vec4f(6817.5, 8186.5, 0.40, -0.80), vec4f(0.170, 0.080, 0.0004, 1.0)
+);
 fn saturnBands(p: vec3f, seed: f32, fp: f32, oct: i32, viewMu: f32) -> vec3f {
   let lat = asin(clamp(p.z, -1.0, 1.0));
   let lon = atan2(p.y, p.x);
@@ -1023,33 +1032,47 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     c = mix(belt, zon, zoneN * 0.58 + 0.30);
     c = mix(c, vec3f(0.030, 0.082, 0.196), exp(-pow(lat / 0.26, 2.0)) * 0.30);
     c = mix(c, vec3f(0.115, 0.196, 0.348), exp(-pow((lat + 0.62) / 0.13, 2.0)) * 0.26);
-    let lonF = lon - 0.0004 * t; // the GDS drifts westward at ~1 deg/day
-    // Great Dark Spot (22 S, Voyager 1989): a 13 000 x 6 600 km anticyclone, a
-    // dark core inside a slightly darker rim, wrapped by bright methane cirrus.
-    let gdx = dlon(lonF, -1.85);
-    let gdy = lat + 0.32;
-    let ge = length(vec2f(gdx / 0.235, gdy / 0.100));
-    let ds = exp(-ge * ge * 1.55);
-    // A second, weaker dark oval on the opposite hemisphere keeps the Voyager
-    // "dark spots" visible from the standard three-quarter presentation.
-    let gdx2 = dlon(lonF, 1.20);
-    let ge2 = length(vec2f(gdx2 / 0.150, (lat + 0.30) / 0.075));
-    let ds2 = exp(-ge2 * ge2 * 1.8) * 0.55;
-    let rimG = exp(-pow((ge - 1.05) / 0.22, 2.0));
+    let lonF = lon - 0.0004 * t; // dark spots drift westward at ~1 deg/day
+    // Neptune's dark spots are short-lived: Voyager's Great Dark Spot (1988-94,
+    // 22 S, 13 000 x 6 600 km) had gone when Hubble looked in 1994, NGDS-32
+    // followed in the north (1994-96), then SDS-2015 and NDS-2018. Outside the
+    // observed years a spot is drawn for some ~4.5-year epochs from a hash.
+    var spA = 0.0;
+    var sp = vec4f(-0.32, -1.85, 0.235, 0.100);
+    var spComp = 1.0;
+    for (var k = 0; k < 4; k++) {
+      let e0 = NDS_TABLE[k * 2];
+      let e1 = NDS_TABLE[k * 2 + 1];
+      let f = smoothstep(e0.x, e0.x + 120.0, t) * (1.0 - smoothstep(e0.y - 200.0, e0.y, t));
+      if (f > spA) { spA = f; sp = vec4f(e0.z, e0.w + e1.z * t, e1.x, e1.y); spComp = e1.w; }
+    }
+    if (t < -4600.0 || t > 8400.0) {
+      let ep = t / 1650.0;
+      let h = hash33(vec3f(floor(ep), 3.1, 7.7));
+      if (h.z < 0.55) {
+        spA = smoothstep(0.05, 0.15, fract(ep)) * (1.0 - smoothstep(0.80, 0.95, fract(ep)));
+        let a = 0.13 + 0.10 * fract(h.y * 13.0);
+        sp = vec4f(select(-1.0, 1.0, h.x > 0.5) * (0.30 + 0.30 * h.y), fract(h.x * 7.0) * TAU + 0.0004 * t, a, a * 0.45);
+        spComp = 0.5 + 0.5 * fract(h.z * 11.0);
+      }
+    }
+    let pole = select(-1.0, 1.0, sp.x > 0.0);
+    // a dark core inside a slightly darker rim, wrapped by bright methane cirrus
+    let gdx = dlon(lon, sp.y);
+    let gdy = lat - sp.x;
+    let ge = length(vec2f(gdx / sp.z, gdy / sp.w));
+    let ds = exp(-ge * ge * 1.55) * spA;
+    let rimG = exp(-pow((ge - 1.05) / 0.22, 2.0)) * spA;
     let rim = smoothstep(0.30, 0.72, turb2) * 0.55 + 0.45;
-    // the companion cirrus is a bright, thin east-west band hugging the south rim
-    let companion = exp(-pow(length(vec2f(dlon(lonF, -1.70) / 0.205, (lat + 0.435) / 0.021)), 2.0))
-      * (0.55 + 0.45 * smoothstep(0.30, 0.72, fbmL(p * vec3f(9.0, 9.0, 34.0) + 5.0, 3, fpe * 34.0)));
-    let cirrE = exp(-pow(length(vec2f(dlon(lonF, -1.40) / 0.13, (lat + 0.400) / 0.016)), 2.0));
-    // a second dark spot in the northern hemisphere and the bright "scooters"
-    let spot2 = exp(-pow(length(vec2f(dlon(lonF, 1.55) / 0.150, (lat - 0.42) / 0.068)), 2.0));
-    // Voyager's Great Dark Spot needs a genuinely dark core and a bright
-    // methane-cirrus collar; the old 0.94 mix disappeared under exposure.
-    // A broad southern dark belt makes the Voyager hemisphere readable at
-    // moderate distance even when the discrete GDS is on the far side.
+    // the companion cirrus is a bright, thin east-west band hugging the poleward rim
+    let companion = exp(-pow(length(vec2f(dlon(lon, sp.y + 0.64 * sp.z) / (0.87 * sp.z), (lat - sp.x - pole * 1.15 * sp.w) / (0.21 * sp.w))), 2.0))
+      * (0.55 + 0.45 * smoothstep(0.30, 0.72, fbmL(p * vec3f(9.0, 9.0, 34.0) + 5.0, 3, fpe * 34.0))) * spA * spComp;
+    let cirrE = exp(-pow(length(vec2f(dlon(lon, sp.y + 1.9 * sp.z) / (0.55 * sp.z), (lat - sp.x - pole * 0.8 * sp.w) / (0.16 * sp.w))), 2.0)) * spA * spComp;
+    // A broad southern dark belt makes the hemisphere readable at moderate
+    // distance even when no discrete spot is in view.
     let southBelt = exp(-pow((lat + 0.34) / 0.105, 2.0));
     c = mix(c, vec3f(0.006, 0.018, 0.055), southBelt * 0.32 * aaS);
-    c = mix(c, vec3f(0.0025, 0.008, 0.038), clamp01(ds * 1.08 + ds2 + spot2 * 0.70) * aaS);
+    c = mix(c, vec3f(0.0025, 0.008, 0.038), clamp01(ds * 1.08) * aaS);
     c = mix(c, c * 0.72 + vec3f(0.003, 0.006, 0.010), rimG * rim * 0.48 * aaS);
     c = mix(c, vec3f(0.46, 0.52, 0.60), clamp01((companion + cirrE * 0.7) * 0.92) * aaS);
     // small dark ovals in the temperate belts and bright white ovals between them

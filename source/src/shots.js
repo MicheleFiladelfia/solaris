@@ -57,7 +57,7 @@ const SHOT_POSES = {
   // Neptune: the full disc, a close pass over the Great Dark Spot, and the
   // night hemisphere where the HST aurora shows.
   neptuneclose: ['neptune', 0.8, 0.18, 0.62],
-  neptunegds: ['neptune', 0.05, 0.10, 0.52],
+  neptunegds: ['neptune', 0.05, 0.10, 0.52, -3781.5], // Voyager 2 flyby
   neptunenight: ['neptune', 3.94, 0.18, 0.8],
   moonclose: ['moon', 0.9, 0.14, 0.28], jupiterclose: ['jupiter', 0.85, 0.20, 0.26], jupiterwide: ['jupiter', 0.85, 0.20, 0.72], marsclose: ['mars', 0.8, 0.18, 0.26],
   // Jupiter's polar caps: the circumpolar cyclones only read from high elevation.
