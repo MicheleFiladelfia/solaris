@@ -1017,11 +1017,22 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     c = mix(c, vec3f(0.905, 0.865, 0.790), clamp01(wake * smoothstep(0.58, 0.92, fine)) * 0.42 * jaa);
     c = mix(c, mix(vec3f(0.600, 0.285, 0.155), vec3f(0.770, 0.480, 0.300), spiralV), clamp01(grs));
     c = mix(c, vec3f(0.540, 0.240, 0.135), hollow * grs * 0.55);
-    // Oval BA (the "red spot junior" at 33 S) and the white ovals of the STB.
-    let baE = length(vec2f(dlon(lonF, -1.90) / 0.085, (latW + 0.575) / 0.048));
-    let ba = smoothstep(1.05, 0.80, baE) + exp(-pow((baE - 1.18) / 0.26, 2.0)) * 0.45;
-    c = mix(c, vec3f(0.795, 0.585, 0.470), clamp01(ba) * 0.80 * jaa);
-    c = mix(c, vec3f(0.910, 0.800, 0.660), smoothstep(0.85, 0.35, baE) * 0.55 * jaa);
+    // Oval BA (the "red spot junior" at 33 S) and its history: the three
+    // white ovals FA, BC and DE formed in 1939-40, BC and DE merged in 1998,
+    // the result swallowed FA in 2000 to make Oval BA, which turned red in
+    // late 2005.
+    let ovalYr = 2000.0 + t / 365.25;
+    let baRed = smoothstep(2005.75, 2006.15, ovalYr);
+    let ovalsOn = smoothstep(1939.3, 1940.3, ovalYr);
+    for (var k = 0; k < 3; k++) {
+      let alive = select(select(select(1.0, step(ovalYr, 1998.2), k == 2), step(ovalYr, 2000.2), k == 1), 1.0, k == 0) * ovalsOn;
+      if (alive <= 0.0) { continue; }
+      let baE = length(vec2f(dlon(lonF, -1.90 + f32(k) * 1.05) / 0.085, (latW + 0.575) / 0.048));
+      let ba = smoothstep(1.05, 0.80, baE) + exp(-pow((baE - 1.18) / 0.26, 2.0)) * 0.45;
+      let red = select(0.0, baRed, k == 0);
+      c = mix(c, mix(vec3f(0.900, 0.865, 0.790), vec3f(0.795, 0.585, 0.470), red), clamp01(ba) * 0.80 * jaa * alive);
+      c = mix(c, mix(vec3f(0.960, 0.940, 0.890), vec3f(0.910, 0.800, 0.660), red), smoothstep(0.85, 0.35, baE) * 0.55 * jaa * alive);
+    }
     for (var i = 0; i < 8; i++) {
       let h = hash33(vec3f(f32(i) + 2.0, 7.0, 3.0));
       let sl = vec2f(dlon(lonF, (h.x - 0.5) * TAU), latW + 0.415 + (h.y - 0.5) * 0.16);
