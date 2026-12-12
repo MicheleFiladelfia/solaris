@@ -184,6 +184,15 @@ body.tour.tl #lab{opacity:.8!important;transition:opacity .9s}
 body.tour #tourx{opacity:1}
 #tourbar{position:fixed;left:0;bottom:9.5vh;height:1px;background:#ffb76577;z-index:4;width:0;opacity:0;transition:opacity 1s}
 body.tour #tourbar{opacity:1}
+#tourspeed{position:fixed;left:50%;top:max(calc(4.75vh - 15px),env(safe-area-inset-top));transform:translateX(-50%);z-index:5;display:flex;gap:4px;opacity:0;visibility:hidden;transition:opacity 1s,visibility 1s}
+body.tour #tourspeed{opacity:.72;visibility:visible}
+body.tour #tourspeed:hover,body.tour #tourspeed:focus-within{opacity:1}
+#tourspeed button{all:unset;box-sizing:border-box;min-width:44px;min-height:30px;padding:0 10px;display:grid;place-items:center;font:500 10px/1 ui-monospace,monospace;letter-spacing:.16em;color:#8f887e;border:1px solid #ffffff1a;border-radius:2px;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
+#tourspeed button:hover{color:#f4efe7;border-color:#ffffff44}
+#tourspeed button[aria-pressed=true]{color:#ffd9a8;border-color:#ffb76599;background:#ffb7651c}
+#tourspeed button:focus-visible{outline:2px solid #ffb765;outline-offset:2px}
+body.tour.tq #cap,body.tour.tq #tourx,body.tour.tq #lab{opacity:0!important;visibility:hidden}
+@media (pointer:coarse){#tourspeed button{min-height:44px}}
 /* ---------- touch fly pad (coarse pointers only) ---------- */
 #touch{display:none;position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(84px,calc(env(safe-area-inset-bottom) + 70px));z-index:3;
   grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,44px);gap:6px;touch-action:none;opacity:0;pointer-events:none;transition:opacity .3s}
@@ -308,7 +317,8 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 <div class="lbx" id="lbt" aria-hidden="true"></div><div class="lbx" id="lbb" aria-hidden="true"></div>
 <div id="fade" aria-hidden="true"></div>
 <div id="cap" aria-hidden="true"><div class="k" id="capk"></div><h2 id="capt"></h2><p id="capp"></p></div>
-<div id="tourx" aria-hidden="true">Esc exit · ← → shot</div>
+<div id="tourx" aria-hidden="true">Esc exit · ← → shot · 1–4 speed</div>
+<div id="tourspeed" role="group" aria-label="Tour speed"><button type="button" data-speed="0.5" aria-pressed="false" aria-keyshortcuts="1">0.5×</button><button type="button" data-speed="1" aria-pressed="true" aria-keyshortcuts="2">1×</button><button type="button" data-speed="2" aria-pressed="false" aria-keyshortcuts="3">2×</button><button type="button" data-speed="5" aria-pressed="false" aria-keyshortcuts="4">5×</button></div>
 <div id="tourbar" aria-hidden="true"></div>
 <div id="sr" class="sr" role="status" aria-live="polite"></div>
 <div id="toast" role="status" aria-live="polite"></div>

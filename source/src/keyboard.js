@@ -182,6 +182,11 @@ function handleKeyState(event) {
     skipTourShot(event.code === 'ArrowRight' ? 1 : -1);
     return;
   }
+  // 1-4 pick the tour speed (0.5x, 1x, 2x, 5x) instead of a world
+  if (tour && /^Digit[1-4]$/.test(event.code)) {
+    setTourSpeed(TOUR_SPEEDS[event.code.charCodeAt(5) - 49]);
+    return;
+  }
   if (applyMovementKey(event.code, 1)) return;
   if (event.repeat) return;
   handleCommandKey(event);
@@ -201,7 +206,18 @@ function bindButton(id, handler) {
   });
 }
 
+function bindTourSpeedButtons() {
+  $('tourspeed').setAttribute('aria-label', T('tourSpeed'));
+  for (const button of document.querySelectorAll('#tourspeed button')) {
+    button.addEventListener('click', (event) => {
+      setTourSpeed(Number(button.dataset.speed));
+      if (event.detail) button.blur();
+    });
+  }
+}
+
 function bindHudButtons() {
+  bindTourSpeedButtons();
   bindButton('bn', () => { clock.simDays = currentSimulationDay(); });
   bindButton('bev', () => openPopover('evp'));
   bindButton('bslow', () => setSpeed(speedIndex - 1));

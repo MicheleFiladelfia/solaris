@@ -70,7 +70,7 @@ quality.js → constants.js → math.js → time.js → kepler.js → lunar.js �
 events.js → i18n.js → app-state.js → dom.js → gpu.js →
 landmap.js → shader-lib.js → shader-sky.js → shader-bodies.js →
 shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js →
-body-pose.js → orbits.js → belts.js → star-catalog.js → stars.js → rings.js → audio.js →
+body-pose.js → orbits.js → belts.js → star-catalog.js → stars.js → rings.js → audio.js → music.js →
 gpu-buffers.js → gpu-textures.js → surface-bake.js → gpu-bindings.js → gpu-pipelines.js →
 sky.js → camera.js → scene-instances.js → scene-uniforms.js →
 render-targets.js → renderer.js → labels.js → minimap.js → hud.js →
@@ -128,6 +128,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `labels.js` / `minimap.js` / `hud.js` / `panels.js` | UI |
 | `actions.js` | comandi multi-sistema (scale, photo, share, snap) |
 | `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt/__tour/__tourPlan`; `__shot('tour:<t>')` rende il tour all'istante t |
+| `music.js` | colonna sonora sintetizzata del tour (archi, ostinato, ottoni, coro, timpani, riser, riverbero a convoluzione), scheduler con lookahead |
 | `tour.js` | tour cinematico continuo: `TOUR_KEYS` (run per corpo + voli), `buildTourPlan()` (orologio precalcolato, attese nascoste nei voli), Bezier di volo, svolte in quaternioni (`tourTurn`), filtro della posa, `updateTourCamera()` |
 | `surface-bake.js` | cubemap cotta della superficie del mondo statico a fuoco (`BAKEABLE_KINDS`) |
 | `shader-lib.js` | W_LIB, W_RINGS, W_BIND, W_QUAD |
@@ -615,3 +616,11 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Bake della superficie: `BAKE_JOBS` divide ogni faccia in bande di righe da al massimo `BAKE_TEXELS_PER_FRAME` texel (`BK.b.y`/`BK.b.z` = prima/ultima riga); un dispatch non deve mai superare il budget, o il cambio di focus torna a scattare.
 - Ombre: nel body shader `shadowCast`/`ringShadow` sono valutati solo dove `ndl > -max(termWidth, 0.02)`; nell'atmosfera solo per i campioni con `sunSide > 0`. Altrove il loro contributo è moltiplicato per zero. Non riportarli dentro `select()`, che valuta entrambi i rami.
 - Misure GPU su questo Mac: il clock della GPU cambia (stessa posa a 6 ms o a 30 ms). Confronta il **minimo** di `__gpuTotalHistory()` su più ripetizioni, e controlla che non ci siano Chrome headless orfani (`pgrep -fl remote-debugging-port`) prima di misurare.
+
+## Note 2026-12-12 (settima parte: tour 2034)
+
+- Il tour è ancorato all'eclissi totale del 20 marzo 2034 (Ciad, `findGreatestEclipse`, cache in `tourGreatestEclipse()`). La chiave d'arrivo `arrive: { eclipse: 'totality', lead }` risolve il giorno di partenza; il frame `'site'` (`tourFrame`) è il punto della linea centrale nel frame della Terra, `ground: true` disattiva la collisione con la Terra (`pushCameraOutOfBodies(…, skipIndex)`).
+- In scala cinematica il Sole è 2,4° visto dalla Terra: per l'eclissi `sunRadiusScale` (`ephemeris.js`) lo riduce al diametro angolare vero (`tourTrueSunScale()`); `stopTour()` lo riporta a 1. Le ombre usano già `U.misc.z`.
+- Velocità: `TOUR_SPEEDS` [0.5, 1, 2, 5], `setTourSpeed()`; a 5× la classe `tq` sul body nasconde didascalie ed etichette. Musica: `startMusic`/`stopMusic`/`updateMusic(intensità, bloom, dt)`/`playMusicCue` in `music.js`; il parametro `music` delle chiavi è l'intensità; `ambienceGain` (`audio.js`) abbassa l'ambiente durante il tour.
+- Le corse con anelli illuminati da sud (Saturno 2034) usano `run.south` (alto = −z eclittico), esteso alle lune che seguono, altrimenti la camera si capovolge.
+- Anelli di Saturno vicini: il foglio di `W_RING` sfuma in distanza logaritmica 0,022–0,17 R con rumore a grumi, lascia un pavimento traslucido scuro (`nearC`/`nearA`) e non sfuma se la camera è oltre 0,045 R dal piano. Quando è assottigliato scrive la profondità appena davanti al pianeta (`planetHit`), non 1e-9: altrimenti il test di profondità lo taglia davanti al globo. I frammenti di `W_RINGNEAR` hanno la tinta regionale e un'uscita sfalsata nell'ultima cascata.

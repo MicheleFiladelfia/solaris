@@ -49,6 +49,7 @@ const FILES = [
   'stars.js',         // bright-star catalogue + synthetic sky
   'rings.js',         // ring-boulder instance data
   'audio.js',         // procedural ambience
+  'music.js',         // the tour's synthesized score
   // --- GPU resources -------------------------------------------------------
   'gpu-buffers.js',   // scene/orbit/belt/marker buffers
   'gpu-textures.js',

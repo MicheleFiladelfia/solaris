@@ -1230,3 +1230,37 @@ test('shaders avoid pow with a possibly negative base and select() over costly p
   assert.doesNotMatch(bodies, /select\(shadowCast|select\(1\.0, ringShadow/);
   assert.match(bodies, /if \(sunSide > 0\.0\) \{/);
 });
+
+test('tour eclipse of 20 March 2034 is total over Chad and the tour wires speed and music', () => {
+  // NASA: greatest eclipse 10:17:30 UT (10:18:45 TD), 16.1 N 22.2 E, 4 m 09 s
+  const guess = (Date.parse('2034-03-20T10:18:00Z') - m.EPOCH) / 864e5;
+  const greatest = m.findGreatestEclipse(guess, 0.25);
+  const timeError = Math.abs(greatest.day - (Date.parse('2034-03-20T10:17:30Z') - m.EPOCH) / 864e5) * 86400;
+  assert.ok(timeError < 300, `time error ${timeError.toFixed(0)} s`);
+  assert.ok(Math.abs(greatest.latitude - 16.1) < 2, `latitude ${greatest.latitude}`);
+  assert.ok(Math.abs(greatest.longitude - 22.2) < 2, `longitude ${greatest.longitude}`);
+  const local = m.eclipseLocal(greatest.day, greatest.latitude, greatest.longitude, { noHorizon: true });
+  assert.ok(local.total, 'the tour site must see totality');
+  const contacts = m.eclipseContacts(greatest.day, greatest.latitude, greatest.longitude);
+  assert.ok(Math.abs(contacts.duration - 249) < 25, `duration ${contacts.duration}`);
+
+  const tourSrc = readFileSync(path.join(src, 'tour.js'), 'utf8');
+  assert.match(tourSrc, /const TOUR_SPEEDS = \[0\.5, 1, 2, 5\]/);
+  assert.match(tourSrc, /eclipse: 'totality'/);
+  assert.match(tourSrc, /startMusic\(\)/);
+  assert.match(tourSrc, /stopMusic\(/);
+  assert.match(tourSrc, /sunRadiusScale = 1/);
+  const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
+  for (const speed of ['0.5', '1', '2', '5']) assert.match(html, new RegExp(`data-speed="${speed}"`));
+  assert.match(html, /body\.tour\.tq #cap/);
+  assert.equal(typeof m.I18N.en.tourSpeed, 'string');
+  const build = readFileSync(path.resolve(here, '../build.mjs'), 'utf8');
+  assert.ok(build.indexOf("'audio.js'") < build.indexOf("'music.js'"), 'music.js follows audio.js');
+});
+
+test('Saturn ring sheet dissolves into fragments without being cut out in front of the planet', () => {
+  const shader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(shader, /let behind = select\(1e-9, depthOf\(planetHit\.x \/ rdoELen/);
+  assert.match(shader, /o\.d = select\(depthOf\(t, rd\), behind, nearA < 0\.999\)/);
+  assert.doesNotMatch(shader, /near \*= near \* near;/);
+});

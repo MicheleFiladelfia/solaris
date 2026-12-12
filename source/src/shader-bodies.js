@@ -3277,17 +3277,34 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
   let shine = alb * ringPlanetShine(b, pe, sd) * clamp(tau, 0.0, 1.0);
   let selfShadow = select(1.0, ringSelfShadow(b, p, sd), (i32(U.origin.w + 0.5) & 4) == 0);
   // Close to the camera the continuous sheet gives way to the individual
-  // fragments of W_RINGNEAR: what is left of it stands for the fine material.
-  var near = 1.0;
-  // Far from the camera the fragments merge into the sheet; close by there
-  // are only fragments (W_RINGNEAR reaches 0.12 R). The sheet is very bright
-  // at grazing incidence, so the fade must reach true zero.
-  if (b.k.w < 0.5) { near = smoothstep(0.03, 0.16, t / b.e.x); near *= near * near; }
-  if (near < 0.004) { discard; }
-  o.col = vec4f(hue * b.s.x * ((refl * lane + trans) * shadow * selfShadow + shine) * edgeFade * near, opacity * edgeFade * near);
+  // fragments of W_RINGNEAR (they reach 0.12 R). A fade on distance alone is
+  // a circle around the camera, which at grazing view is a ruler-straight
+  // line across the screen; so the crossover runs in log distance over a wide
+  // band and is broken into clumps by noise fixed in the ring plane, as if the
+  // sheet dissolved into its self-gravity wakes. What is left near the camera
+  // is a dim, translucent floor of fine material between the boulders: the
+  // full sheet is very bright at grazing incidence, so the floor darkens the
+  // background more than it adds light.
+  var nearC = 1.0;
+  var nearA = 1.0;
+  if (b.k.w < 0.5) {
+    let q = vec3f(p.xy / b.e.x, 0.0);
+    let clump = vnoise(q * 45.0) * 0.65 + vnoise(q * 160.0 + 17.0) * 0.35;
+    let x = (log2(max(t / b.e.x, 1e-6)) - log2(0.022)) / (log2(0.17) - log2(0.022));
+    var near = smoothstep(-0.15, 1.15, x + (clump - 0.5) * 0.45);
+    near *= near;
+    // high above the plane there are no fragments to hand over to
+    near = max(near, smoothstep(0.012, 0.045, abs(ro.z) / b.e.x));
+    nearC = mix(0.07, 1.0, near);
+    nearA = mix(0.30 * clamp(tau, 0.0, 1.0), 1.0, near);
+  }
+  if (nearA < 0.004) { discard; }
+  o.col = vec4f(hue * b.s.x * ((refl * lane + trans) * shadow * selfShadow + shine) * edgeFade * nearC, opacity * edgeFade * nearA);
   // The fragments sit on both sides of the plane, so a thinned sheet must not
-  // hide the ones below it.
-  o.d = select(depthOf(t, rd), 1e-9, near < 0.999);
+  // hide the ones below it; it still has to pass the depth test of the planet
+  // behind it (a far depth would cut it out wherever the globe is behind).
+  let behind = select(1e-9, depthOf(planetHit.x / rdoELen * 0.9995, rd), planetHit.x > 0.0);
+  o.d = select(depthOf(t, rd), behind, nearA < 0.999);
   return o;
 }
 `;
@@ -3509,7 +3526,10 @@ struct O {
   let size = cell * Rp * (0.05 + 0.42 * pow(h2.y, 4.0));
   let dist = length(d);
   let rDist = dist / Rp;
-  var fade = 1.0 - smoothstep(reach * 0.68, reach * 0.98, rDist);
+  // The outermost cascade hands over to the sheet: each fragment leaves at its
+  // own distance, so the boundary is ragged instead of a circle.
+  let leave = select(0.0, fract(h3.x * 7.13 + h3.z * 3.7) - 0.5, level == 4u);
+  var fade = 1.0 - smoothstep(reach * (0.68 + 0.26 * leave), reach * 0.98, rDist);
   if (level > 0u) { fade *= smoothstep(reach * 0.12, reach * 0.24, rDist); }
   fade *= smoothstep(size * 1.8, size * 3.0, dist) * smoothstep(size * 1.4, size * 2.2, zf);
   if (fade <= 0.01 || size <= 0.0 || dist < size * 1.8 || zf <= size * 1.4) { return o; }
@@ -3540,10 +3560,14 @@ struct O {
   let sz = w2b(b, L).z;
   let pole = b2w(b, vec3f(0.0, 0.0, select(-1.0, 1.0, sz >= 0.0)));
   o.fill = vec4f(pole, clamp(tau, 0.0, 1.5) * clamp(abs(sz) * 3.0, 0.0, 1.0) * shadow);
-  // water ice, stained tan by dust and organics, more so in the C ring
-  var ice = mix(vec3f(0.93, 0.88, 0.80), vec3f(0.96, 0.95, 0.93), h.z);
-  ice *= mix(vec3f(0.70, 0.62, 0.52), vec3f(1.0), smoothstep(1.44, 1.62, r));
-  o.col = ice * (0.80 + 0.30 * h2.z) * b.s.x * shadow;
+  // Water ice stained by dust and organics, with the regional hue of the
+  // sheet they merge into: brown in the C ring, tan in the B ring, greyer in
+  // the Cassini division and the A ring. Albedos scatter from piece to piece,
+  // so the field is not a uniform white.
+  var ice = mix(vec3f(0.90, 0.84, 0.74), vec3f(0.95, 0.92, 0.86), h.z);
+  ice *= mix(vec3f(0.66, 0.58, 0.48), vec3f(1.0), smoothstep(1.44, 1.62, r));
+  ice *= mix(vec3f(1.0), vec3f(0.90, 0.90, 0.90), smoothstep(1.93, 2.06, r));
+  o.col = ice * (0.55 + 0.45 * h2.z) * b.s.x * shadow;
   o.fade = fade;
   return o;
 }
@@ -3602,7 +3626,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   // light from the sunlit ring sheet and a touch of Saturnshine
   let ringFill = in.fill.w * 0.16 * (0.5 + 0.5 * dot(n, Fl));
   let tex = 0.80 + 0.40 * vnoise(pl * 9.0 + in.axes.w) - 0.07 * smoothstep(0.55, 0.85, vnoise(pl * 3.0 - in.axes.w));
-  let col = in.col * tex * (direct * 1.6 + ringFill + 0.012);
+  let col = in.col * tex * (direct * 1.05 + ringFill + 0.012);
   let alpha = cover * in.fade;
   o.col = vec4f(col * alpha, alpha);
   // only the solid core writes depth, so a soft rim never hides a fragment

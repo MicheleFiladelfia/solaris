@@ -651,6 +651,24 @@ window.__look = (yaw, pitch, fov = 50, x, y, z) => {
   return window.__info();
 };
 
+/** Totality seen from the ground on the shadow axis: __eclipseView('2033-03-30T18:02Z', 0.5, 4, 1). */
+window.__eclipseView = (iso, altitudeKm = 0.5, fov = 4, scaleSun = 1, pitchOffset = 0) => {
+  window.__day(iso);
+  sunRadiusScale = scaleSun ? tourTrueSunScale() : 1;
+  updateWorld(clock.simDays);
+  const axis = tourEclipseAxis();
+  const earth = BODY[3];
+  const lift = 1 + altitudeKm / 6371;
+  camera.x = earth.pos[0] + axis.point[0] + axis.normal[0] * (lift - 1) * earth.R;
+  camera.y = earth.pos[1] + axis.point[1] + axis.normal[1] * (lift - 1) * earth.R;
+  camera.z = earth.pos[2] + axis.point[2] + axis.normal[2] * (lift - 1) * earth.R;
+  focus = 3;
+  const s = BODY[0].pos;
+  const dx = s[0] - camera.x, dy = s[1] - camera.y, dz = s[2] - camera.z;
+  const out = window.__look(atan2(dy, dx), atan2(dz, hypot(dx, dy)) + pitchOffset, fov);
+  return JSON.stringify({ miss: axis.miss, sunScale: sunRadiusScale, info: out });
+};
+
 /** Set the simulation date for checks: __day('2026-07-15T12:00:00Z'). */
 window.__day = (iso) => {
   clock.simDays = (Date.parse(iso) - EPOCH) / 864e5;

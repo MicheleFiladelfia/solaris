@@ -205,8 +205,11 @@ function innerRadius(body) {
   return body.axes ? min(body.axes[0], body.axes[1], body.axes[2]) : body.R;
 }
 
-function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
-  for (const body of BODY) {
+function pushCameraOutOfBodies(clearanceScale, cancelVelocity, skipIndex = -1) {
+  for (let index = 0; index < BODY.length; index++) {
+    // the tour's eclipse stands on the ground, under the atmosphere
+    if (index === skipIndex) continue;
+    const body = BODY[index];
     const dx = camera.x - body.pos[0];
     const dy = camera.y - body.pos[1];
     const dz = camera.z - body.pos[2];
@@ -490,7 +493,7 @@ function updateFreeFlightCamera(dt) {
 
 /** Update the camera for this frame. */
 function updateCamera(dt) {
-  if (updateTourCamera()) return;
+  if (updateTourCamera(dt)) return;
   if (updateTravelCamera(dt)) return;
   if (cinematicOrbitTime || (menuOpen && !headlessMode && !experienceBegun)) {
     updateCinematicCamera(dt, BODY[focus]);

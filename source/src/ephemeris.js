@@ -14,8 +14,12 @@ let simDaysNow = 0; // last simulated day, used by the moon-orbit path builder
 // Per-day integration
 // ---------------------------------------------------------------------------
 
+// The tour's eclipse shrinks the display Sun to its true angular size as seen
+// from the Earth, so the Moon can cover it (1 everywhere else).
+let sunRadiusScale = 1;
+
 function updateSunRadius() {
-  BODY[0].R = BODY[0].pol = trueScale ? SUN_RADIUS_TRUE : SUN_RADIUS_DISPLAY;
+  BODY[0].R = BODY[0].pol = (trueScale ? SUN_RADIUS_TRUE : SUN_RADIUS_DISPLAY) * sunRadiusScale;
 }
 
 /** Heliocentric planets, dwarf planets, asteroids, and Halley. */

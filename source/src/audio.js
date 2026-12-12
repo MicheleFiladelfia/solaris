@@ -6,6 +6,7 @@
 
 let audioContext = null;
 let masterGain = null;
+let ambienceGain = null; // drone, wind and sonification: ducked under the tour's music
 let droneFilter = null;
 let windFilter = null;
 let windGain = null;
@@ -115,15 +116,28 @@ function ensureAudioStarted() {
     master.gain.value = 0;
     master.connect(audioContext.destination);
     masterGain = master;
+    const ambience = audioContext.createGain();
+    ambience.connect(master);
+    ambienceGain = ambience;
 
-    createDroneVoices(audioContext, master);
-    createSolarWind(audioContext, master);
-    createSonification(audioContext, master);
+    createDroneVoices(audioContext, ambience);
+    createSolarWind(audioContext, ambience);
+    createSonification(audioContext, ambience);
+    if (tour) { setAmbienceLevel(0.25, 0.1); startMusic(); }
     master.gain.linearRampToValueAtTime(muted ? 0 : 0.5, audioContext.currentTime + 4);
     scheduleSonificationEvents();
   } catch (error) {
     console.warn('audio:', error.message);
   }
+}
+
+/** Duck (or restore) the ambience bus over `seconds`. */
+function setAmbienceLevel(level, seconds = 1) {
+  if (!audioContext || !ambienceGain) return;
+  const now = audioContext.currentTime;
+  ambienceGain.gain.cancelScheduledValues(now);
+  ambienceGain.gain.setValueAtTime(ambienceGain.gain.value, now);
+  ambienceGain.gain.linearRampToValueAtTime(level, now + seconds);
 }
 
 /** Adapt the drone/wind to the current scene. */
@@ -284,7 +298,7 @@ function playChirp(now, f0, f1, duration, volume) {
   env.gain.exponentialRampToValueAtTime(volume, now + duration * 0.3);
   env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
   pan.pan.value = Math.random() * 1.2 - 0.6;
-  osc.connect(env); env.connect(pan); pan.connect(masterGain);
+  osc.connect(env); env.connect(pan); pan.connect(ambienceGain || masterGain);
   osc.start(now); osc.stop(now + duration + 0.05);
 }
 
@@ -308,6 +322,6 @@ function playRadioBurst(now, volume) {
       env.gain.setValueAtTime(0.0001, now + t + 0.008);
     }
   }
-  src.connect(band); band.connect(env); env.connect(masterGain);
+  src.connect(band); band.connect(env); env.connect(ambienceGain || masterGain);
   src.start(now, Math.random() * 0.5, dur + 0.1);
 }
