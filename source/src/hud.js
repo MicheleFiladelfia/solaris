@@ -56,7 +56,7 @@ function formatVelocity(earthRadiiPerSecond) {
 /** Orbital speed for the info card: heliocentric vis-viva or moon circumference / period. */
 function orbitalSpeedLabel(body) {
   if (body.probe) return '—';
-  if (body.el) return `${orbitalSpeedKmS(body.rAU, body.el[0]).toFixed(1)} km/s`;
+  if (body.el) return `${orbitalSpeedKmS(body.rAU, body.el[1] >= 1 ? body.el[0] / (1 - body.el[1]) : body.el[0]).toFixed(1)} km/s`;
   if (body.orbit) return `${(TAU * (body.orbit.a * EARTH_RADIUS_KM) / (abs(body.orbit.P) * SECONDS_PER_DAY)).toFixed(2)} km/s`;
   return '—';
 }

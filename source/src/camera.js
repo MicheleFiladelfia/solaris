@@ -164,8 +164,10 @@ function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
     // Atmospheres are part of the collision volume: a 1.035 R sphere let the
     // camera glide inside Earth's blue limb and through Venus' haze.
     const atmosphereClearance = body.atmo ? 1 + body.atmo[0] + 0.02 : 1;
+    // 0.02 (127 km) above a planet, but a tenth of the size of a small world
+    const margin = min(0.02, body.R * 0.1);
     let surfaceRadius = body.R;
-    if (distance < body.R * max(clearanceScale, atmosphereClearance) + 0.02 && body.axes) {
+    if (distance < body.R * max(clearanceScale, atmosphereClearance) + margin && body.axes) {
       // Elongated bodies: measure the clearance from the ellipsoid along the
       // radial line, not from the bounding sphere (Hyperion's short axis is
       // 0.68 of its long one, so the sphere kept the camera far off its side).
@@ -176,7 +178,7 @@ function pushCameraOutOfBodies(clearanceScale, cancelVelocity) {
       const scaled = hypot(lx, ly, lz);
       if (scaled > 1e-12) surfaceRadius = distance / scaled;
     }
-    const minimumDistance = surfaceRadius * max(clearanceScale, atmosphereClearance) + 0.02;
+    const minimumDistance = surfaceRadius * max(clearanceScale, atmosphereClearance) + margin;
     if (distance >= minimumDistance || distance <= 1e-9) continue;
 
     const nx = dx / distance;

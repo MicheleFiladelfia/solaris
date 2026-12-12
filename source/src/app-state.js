@@ -66,7 +66,11 @@ const lastFocusPosition = new Float64Array(3);
 // ---------------------------------------------------------------------------
 let fovDegrees = 50;
 let tanHalfFov = tan(0.5 * 50 * DEG);
-const NEAR = 0.01;
+// Near plane. 0.01 (64 km) unless a small world is closer than that: then a
+// power of two below 30% of the gap to its surface, so a camera a few km over
+// Phobos or a comet nucleus does not clip it (see updateNearPlane).
+const NEAR_MAX = 0.01;
+let NEAR = NEAR_MAX;
 
 // ---------------------------------------------------------------------------
 // Time controls. The palette is ordered from 10 years/s backwards to 10

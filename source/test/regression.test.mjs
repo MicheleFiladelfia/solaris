@@ -482,10 +482,12 @@ test('irregular moons match JPL 2026 vectors and stay bounded by 2050', () => {
 
 test('heliocentric orbit paths are closed, epoch-aware, and sample every catalogue body', () => {
   const paths = m.buildHeliocentricOrbitPaths();
-  const bodyCount = 17; // 9 planets (incl. Pluto) + 5 dwarfs/comet + 3 asteroids
+  const bodyCount = 20; // 9 planets (incl. Pluto) + 5 dwarfs/comet + 3 interstellar + 3 asteroids
   assert.equal(paths.length, bodyCount * m.ORBIT_N * 4);
 
+  const catalogue = [...m.PLANETS, ...m.DWARFS, ...m.ASTEROIDS];
   for (let body = 0; body < bodyCount; body++) {
+    if (catalogue[body].el[1] >= 1) continue; // interstellar paths are open
     const first = body * m.ORBIT_N * 4;
     const last = first + m.ORBIT_SEG * 4;
     assert.equal(paths[last], paths[first]);
@@ -495,6 +497,21 @@ test('heliocentric orbit paths are closed, epoch-aware, and sample every catalog
 
   const future = m.buildHeliocentricOrbitPaths(36525);
   assert.notDeepEqual(Array.from(paths.slice(0, 8)), Array.from(future.slice(0, 8)));
+});
+
+test('interstellar visitors follow their unbound orbits', () => {
+  const out = new Float64Array(3);
+  const byId = Object.fromEntries(m.DWARFS.map((b) => [b.id, b]));
+  const atPerihelion = (id) => m.heliocentricPosition(byId[id].el, byId[id].el[3] / 36525, out);
+  assert.ok(Math.abs(atPerihelion('oumuamua') - 0.2559) < 1e-3);
+  assert.ok(Math.abs(atPerihelion('borisov') - 2.0065) < 1e-3);
+  assert.ok(Math.abs(atPerihelion('atlas3i') - 1.3565) < 1e-3);
+  // 3I/ATLAS was found on 2025-07-01 about 4.5 AU from the Sun
+  const found = (Date.UTC(2025, 6, 1) / 86400000 + 2440587.5 - 2451545) / 36525;
+  const r = m.heliocentricPosition(byId.atlas3i.el, found, out);
+  assert.ok(r > 4.3 && r < 4.7, `3I at discovery ${r}`);
+  // and it leaves: far beyond Jupiter by 2030
+  assert.ok(m.heliocentricPosition(byId.atlas3i.el, (11000 - 0) / 36525 + 0.03, out) > 10);
 });
 
 test('every tracked body has a headless verification pose', () => {

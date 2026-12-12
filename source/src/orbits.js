@@ -13,8 +13,9 @@ function orbitSampleContext(elements, centuries = 0) {
   // Sample the osculating ellipse at the current epoch, not at J2000: JPL's
   // secular rates otherwise leave the line visibly offset from the planet
   // after a jump to 1800 or 2100.
-  const a = elements[0] + (elements[6] || 0) * centuries;
   const e = elements[1] + (elements[7] || 0) * centuries;
+  // unbound orbits store q: a(1 - e²) must equal the semi-latus rectum q(1 + e)
+  const a = e >= 1 ? elements[0] / (1 - e) : elements[0] + (elements[6] || 0) * centuries;
   const inclination = (elements[2] + (elements[8] || 0) * centuries) * DEG;
   const longitudeOfPerihelion = (elements[4] + (elements[10] || 0) * centuries) * DEG;
   const ascendingNode = (elements[5] + (elements[11] || 0) * centuries) * DEG;
@@ -71,6 +72,9 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
     // ellipse is visually identical and ~50x cheaper to rebuild every second.
     const usesVsop = !fast && !!VSOP87_DATA[planet.id];
     const periodDays = 365.25 * pow(planet.el[0], 1.5);
+    const unbound = planet.el[1] >= 1;
+    // an interstellar path is open: sample the true anomaly out to ~60 AU
+    const nuMax = unbound ? Math.acos(clamp((planet.el[0] * (1 + planet.el[1]) / 60 - 1) / planet.el[1], -1, 1)) : 0;
     const samplePoint = new Float64Array(3);
     const raw = orbitRawScratch;
 
@@ -81,6 +85,9 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
         // planet sits exactly on it (in the middle of the window).
         vsop87Position(planet.id, epochDays + (sample / ORBIT_SEG - 0.5) * periodDays, samplePoint);
         raw[sample * 3] = samplePoint[0]; raw[sample * 3 + 1] = samplePoint[1]; raw[sample * 3 + 2] = samplePoint[2];
+      } else if (unbound) {
+        const [x, y, z] = orbitPoint(context, (sample / ORBIT_SEG * 2 - 1) * nuMax);
+        raw[sample * 3] = x; raw[sample * 3 + 1] = y; raw[sample * 3 + 2] = z;
       } else {
         const [x, y, z] = orbitPoint(context, (sample === ORBIT_SEG ? 0 : sample / ORBIT_SEG) * TAU);
         raw[sample * 3] = x; raw[sample * 3 + 1] = y; raw[sample * 3 + 2] = z;
@@ -90,7 +97,7 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
     // is not the true one): spread the mismatch along the path, zero at the
     // planet and half at each end, so the ends meet on the far side instead
     // of drawing a doubled line next to the planet.
-    closeSampledLoop(raw, ORBIT_SEG, 3);
+    if (!unbound) closeSampledLoop(raw, ORBIT_SEG, 3);
 
     for (let sample = 0; sample < ORBIT_N; sample++) {
       const x = raw[sample * 3], y = raw[sample * 3 + 1], z = raw[sample * 3 + 2];

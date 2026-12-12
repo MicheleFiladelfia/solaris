@@ -305,8 +305,21 @@ function mapInkStrength() {
     * smoothstep(0.12, 0.42, abs(camera.z) / distance) * crowding;
 }
 
+/** Shrink the near plane when the camera is closer than 64 km to a surface. */
+function updateNearPlane() {
+  let gap = Infinity;
+  for (let i = 0; i < BODY.length; i++) {
+    const body = BODY[i];
+    const d = hypot(camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]) - body.R;
+    if (d < gap) gap = d;
+  }
+  const target = clamp(gap * 0.3, 1e-6, NEAR_MAX);
+  NEAR = target >= NEAR_MAX ? NEAR_MAX : 2 ** Math.floor(Math.log2(target));
+}
+
 /** Prepare the scene, write the uniform block, and upload every instance array. */
 function updateFrameUniforms() {
+  updateNearPlane();
   const camX = camera.x;
   const camY = camera.y;
   const camZ = camera.z;

@@ -307,7 +307,7 @@ Checklist:
 4. **UI/Picker**: `group` corretto; `i18n` (nome/tipo); `search` placeholder se cambi il conteggio.
 5. **Pose**: aggiungi una voce in `SHOT_POSES` (`shots.js`) per test/screenshot.
 6. **Test**: elementi, determinismo, pose range, i18n; eventuale accuratezza.
-7. **README**: tabella 61 mondi, features, limiti.
+7. **README**: tabella 64 mondi, features, limiti.
 8. **Minimap**: `body.el`/`tint`/`group`.
 9. **Audio**: se il corpo è un gigante/ghiacciato, `updateSceneAudio` usa `kind`; verifica.
 10. **Performance**: nuovo corpo = nuovo draw/record; resta sotto `MAX_BODIES` (128).

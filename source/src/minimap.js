@@ -49,7 +49,7 @@ function drawMapOrbits(context, mapBodies, hotBody, toMap) {
       if (sample === 0) context.moveTo(point[0], point[1]);
       else context.lineTo(point[0], point[1]);
     }
-    context.closePath();
+    if (body.el[1] < 1) context.closePath();
     context.strokeStyle = bodyIndex === hotBody
       ? 'rgba(205,205,200,0.30)'
       : body.group === 'dwarf'

@@ -51,6 +51,7 @@ function solveKepler(meanAnomaly, eccentricity) {
  * Returns the heliocentric distance in AU.
  */
 function heliocentricPosition(elements, T, out) {
+  if (elements[1] >= 1) return hyperbolicPosition(elements, T * JULIAN_CENTURY_DAYS, out);
   const a = elements[0] + elements[6] * T;
   const e = elements[1] + elements[7] * T;
   const I = (elements[2] + elements[8] * T) * DEG;
@@ -68,6 +69,40 @@ function heliocentricPosition(elements, T, out) {
   const cO = cos(ascendingNode), sO = sin(ascendingNode);
   const cI = cos(I), sI = sin(I);
 
+  out[0] = r * (cO * cu - sO * su * cI);
+  out[1] = r * (sO * cu + cO * su * cI);
+  out[2] = r * (su * sI);
+  return r;
+}
+
+/** Gaussian gravitational constant (rad/day, AU^1.5). */
+const GAUSS_K = 0.01720209895;
+
+/**
+ * Unbound (interstellar) orbits. Elements use the same slots with a
+ * different meaning: [q AU, e > 1, i, perihelion time (days from J2000),
+ * longitude of perihelion, node]. Solves e·sinh H − H = M by Newton from
+ * asinh(M/e), which converges for every e > 1.
+ */
+function hyperbolicPosition(elements, days, out) {
+  const q = elements[0], e = elements[1];
+  const I = elements[2] * DEG;
+  const ascendingNode = elements[5] * DEG;
+  const argumentOfPerihelion = elements[4] * DEG - ascendingNode;
+  const a = q / (e - 1);
+  const M = GAUSS_K / (a * sqrt(a)) * (days - elements[3]);
+  let H = Math.asinh(M / e);
+  for (let i = 0; i < 30; i++) {
+    const delta = (e * Math.sinh(H) - H - M) / (e * Math.cosh(H) - 1);
+    H -= delta;
+    if (abs(delta) < 1e-12) break;
+  }
+  const trueAnomaly = 2 * atan(sqrt((e + 1) / (e - 1)) * Math.tanh(H / 2));
+  const r = q * (1 + e) / (1 + e * cos(trueAnomaly));
+  const u = trueAnomaly + argumentOfPerihelion;
+  const cu = cos(u), su = sin(u);
+  const cO = cos(ascendingNode), sO = sin(ascendingNode);
+  const cI = cos(I), sI = sin(I);
   out[0] = r * (cO * cu - sO * su * cI);
   out[1] = r * (sO * cu + cO * su * cI);
   out[2] = r * (su * sI);
@@ -104,7 +139,8 @@ function moonOrbitOffset(orbit, parentPole, days, plane, out) {
 const EARTH_ORBITAL_SPEED_KMS = 29.7846918;
 /** Heliocentric orbital speed in km/s: v = v_earth · sqrt(2/r − 1/a). */
 function orbitalSpeedKmS(rAU, aAU) {
-  if (!Number.isFinite(rAU) || !Number.isFinite(aAU) || rAU <= 0 || aAU <= 0) return 0;
+  // a < 0 on an unbound (hyperbolic) orbit: v² = GM (2/r + 1/|a|)
+  if (!Number.isFinite(rAU) || !Number.isFinite(aAU) || rAU <= 0 || aAU === 0) return 0;
   return EARTH_ORBITAL_SPEED_KMS * sqrt(max(2 / rAU - 1 / aAU, 0));
 }
 

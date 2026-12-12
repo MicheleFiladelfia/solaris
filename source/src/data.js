@@ -75,6 +75,18 @@ const DWARFS = [
     el: [17.866, 0.96714, 162.2627, 236.9, 169.75, 58.42, 0, 0, 0, 477.96, 0, 0],
     perihelia: [-59946.5, -32763.29, -5074.04, 22488.79, 49028.0],
     meta: ['Comet', '2.2×10¹⁴ kg', '0.0003 m/s²', '-70 °C', '52.8 h', '75.3 y'] },
+  // The three known interstellar visitors, on their real unbound orbits (JPL
+  // SBDB osculating elements). For e > 1 the slots read [q, e, i, perihelion
+  // time in days from J2000, longitude of perihelion, node].
+  { id: 'oumuamua', name: '1I/ʻOumuamua', kind: 28, r: 0.0575, axes: [0.0575, 0.0555, 0.0095], pole: [0.0, 90.0], spin: 0.306, seed: 6.1, shape: 0.08,
+    el: [0.255912, 1.201134, 122.7417, 6460.988, 266.4074, 24.5969, 0, 0, 0, 0, 0, 0],
+    meta: ['Interstellar Object', '—', '—', '—', '7.3 h (tumbling)', 'unbound'] },
+  { id: 'borisov', name: '2I/Borisov', kind: 29, r: 0.4, axes: [0.45, 0.38, 0.36], pole: [40.0, 30.0], spin: 0.4, seed: 2.9, shape: 0.12, comet: true,
+    el: [2.006548, 3.356633, 44.0526, 7281.049, 157.2725, 308.1489, 0, 0, 0, 0, 0, 0],
+    meta: ['Interstellar Comet', '—', '—', '—', '—', 'unbound'] },
+  { id: 'atlas3i', name: '3I/ATLAS', kind: 29, r: 1.0, axes: [1.1, 0.95, 0.9], pole: [120.0, -20.0], spin: 0.673, seed: 4.4, shape: 0.12, comet: true,
+    el: [1.35648, 6.13941, 175.1131, 9432.98, 90.1673, 322.1574, 0, 0, 0, 0, 0, 0],
+    meta: ['Interstellar Comet', '—', '—', '—', '16.2 h', 'unbound'] },
 ];
 
 // The three largest main-belt asteroids: real J2000 elements, radii and IAU poles.
