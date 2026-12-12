@@ -2727,6 +2727,28 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     acc += (sigR * phR + sigM * phM) * sunT * sunSide * sh * tr * ds;
     tr *= exp(-(sigR + sigM * 1.12 + betaO * densH) * ds);
   }
+  // Noctilucent clouds (polar mesospheric clouds): ice on meteoric dust at
+  // 83 km, at 55-75 deg in the summer hemisphere from late May to August (and
+  // late November to February in the south). They shine electric blue only in
+  // deep twilight, sunlit while the ground below is dark. The layer is a few
+  // km thick, far below the raymarch step, so its two crossings are found
+  // analytically and the column through the shell is added directly.
+  if (kind == 3u) {
+    let rN = 1.0 + 83.0 / 6371.0;
+    let hitN = raySphere(ro, rdn, rN);
+    for (var k = 0; k < 2; k++) {
+      let sN = select(hitN.x, hitN.y, k == 1);
+      if (hitN.y <= 0.0 || sN <= 0.0 || (hitP.y > 0.0 && sN > max(hitP.x, 0.0))) { continue; }
+      let upN = (ro + rdn * sN) / rN;
+      let path = 0.0012 / max(abs(dot(upN, rdn)), 0.035);
+      let muSN = dot(upN, sunDirB);
+      let twilight = smoothstep(-0.18, -0.12, muSN) * (1.0 - smoothstep(-0.07, 0.0, muSN));
+      let summer = smoothstep(0.22, 0.36, sunDirB.z * sign(upN.z));
+      let polar = smoothstep(0.80, 0.86, abs(upN.z)) * (1.0 - smoothstep(0.95, 0.975, abs(upN.z)));
+      let billow = smoothstep(0.30, 0.75, fbm(upN * vec3f(45.0, 45.0, 70.0) + vec3f(U.cam.w * 0.002, 0.0, 0.0), 3));
+      acc += vec3f(0.42, 0.68, 1.0) * path * twilight * summer * polar * billow * 7.0;
+    }
+  }
   // faint night-side airglow so the limb never goes perfectly black
   let upV = normalize(ro);
   let nightSky = smoothstep(0.10, -0.25, dot(upV, sunDirB)) * exp(-max(length(ro) - 1.0, 0.0) / max(H * 2.6, 0.004));
