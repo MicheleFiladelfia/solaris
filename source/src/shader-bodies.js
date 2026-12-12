@@ -519,19 +519,35 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let led = smoothstep(0.45, 0.75, fbmL(popP * 30.0 + 61.0, 2, fp * 30.0));
     lightTint = mix(vec3f(1.0, 0.60, 0.24), vec3f(0.96, 0.86, 0.70), led * 0.6);
   }
-  // Polar aurora: a frayed oval curtain a few degrees equatorward of the
-  // geomagnetic pole. The green 557.7 nm edge sits below the red 630 nm fringe,
-  // and along the oval the emission breaks into field-aligned rays.
-  let aurLat = 1.14 + 0.045 * sin(lon + 0.7) + 0.020 * sin(lon * 3.0 + 2.1) + 0.035 * (wisp - 0.5);
-  let aurD = alat - aurLat;
+  // Polar aurora: a frayed oval curtain around the geomagnetic pole (IGRF
+  // 2025 dipole: 80.8 N, 72.6 W; the southern oval is centred on the
+  // antipode). The green 557.7 nm edge sits below the red 630 nm fringe, and
+  // along the oval the emission breaks into field-aligned rays. Geomagnetic
+  // activity comes in day-long spells: Kp is drawn per 1.5-day spell, storms
+  // are commoner near solar maximum, and a strong storm pushes the oval from
+  // 67 deg magnetic latitude down to ~50 (May 2024: Kp 9, aurora over Italy).
+  let dipole = geoDir(80.8, -72.6);
+  let magLat = asin(clamp(dot(p, dipole), -1.0, 1.0));
+  let amLat = abs(magLat);
+  let cycA = 0.5 + 0.5 * cos(TAU * (U.misc.x - 9040.0) / 4017.6);
+  let spell = floor(U.misc.x / 1.5);
+  let hk = hash13(vec3f(spell, 3.7, 1.9));
+  let gstorm = select(0.0, 3.5 + 2.0 * hash13(vec3f(spell, 8.1, 0.3)), hash13(vec3f(spell, 5.3, 2.2)) < 0.02 + 0.07 * cycA);
+  let kp = clamp(1.0 + 3.2 * hk * hk * (0.6 + 0.8 * cycA) + gstorm, 0.0, 9.0);
+  let magLon = atan2(dot(p, normalize(cross(dipole, vec3f(0.0, 0.0, 1.0)))), dot(p, normalize(cross(cross(dipole, vec3f(0.0, 0.0, 1.0)), dipole))));
+  let aurLat = radians(67.5 - 1.9 * kp) + 0.035 * sin(magLon + 0.7) + 0.016 * sin(magLon * 3.0 + 2.1) + 0.035 * (wisp - 0.5);
+  let aurD = amLat - aurLat;
   var aurEmit = vec3f(0.0);
-  if (onNight && abs(aurD) < 0.14) {
-    let aurEdge = exp(-pow(aurD / 0.026, 2.0));
-    let aurRays = smoothstep(0.40, 0.86, fbm(vec3f(lon * 26.0, alat * 150.0, U.cam.w * 0.04), 3));
-    let aurCurtain = smoothstep(0.30, 0.74, fbm(vec3f(lon * 7.0 + U.cam.w * 0.03, alat * 20.0, 3.1), 3));
-    let aurCol = mix(vec3f(0.16, 1.0, 0.46), vec3f(0.90, 0.24, 0.30), smoothstep(-0.010, 0.045, aurD));
+  if (onNight && abs(aurD) < 0.14 + 0.012 * kp) {
+    // the oval widens and brightens with activity; strong storms add the
+    // deep-red 630 nm glow on its equatorward side
+    let aurEdge = exp(-pow(aurD / (0.026 + 0.004 * kp), 2.0));
+    let aurRays = smoothstep(0.40, 0.86, fbm(vec3f(magLon * 26.0, amLat * 150.0, U.cam.w * 0.04), 3));
+    let aurCurtain = smoothstep(0.30, 0.74, fbm(vec3f(magLon * 7.0 + U.cam.w * 0.03, amLat * 20.0, 3.1), 3));
+    let aurCol = mix(vec3f(0.16, 1.0, 0.46), vec3f(0.90, 0.24, 0.30), smoothstep(-0.010 + 0.004 * kp, 0.045 + 0.006 * kp, aurD) * 0.9);
     let aurView = clamp(dot(normalize(p), vObj) * 0.92 + 0.08, 0.0, 1.0);
-    aurEmit = aurCol * aurEdge * aurRays * aurCurtain * 0.58 * aurView;
+    let sar = vec3f(0.85, 0.10, 0.12) * exp(-pow((aurD + 0.05 + 0.006 * kp) / 0.03, 2.0)) * smoothstep(5.0, 8.0, kp) * 0.022;
+    aurEmit = (aurCol * aurEdge * aurRays * aurCurtain * 0.58 + sar) * (0.55 + 0.11 * kp) * aurView;
   }
   // Lightning: ~45 flashes a second worldwide (LIS/OTD), three quarters of
   // them over land, crowded along the ITCZ, which follows the Sun north and
