@@ -682,8 +682,8 @@ window.__mags = () => {
 };
 
 /** Look from the camera toward a world: __lookAt('jupiter', 20). */
-window.__lookAt = (id, fov = 30) => {
+window.__lookAt = (id, fov = 30, dyaw = 0, dpitch = 0) => {
   const b = BODY.find((x) => x.id === id);
   const dx = b.pos[0] - camera.x, dy = b.pos[1] - camera.y, dz = b.pos[2] - camera.z;
-  return window.__look(atan2(dy, dx), atan2(dz, hypot(dx, dy)), fov);
+  return window.__look(atan2(dy, dx) + dyaw, atan2(dz, hypot(dx, dy)) + dpitch, fov);
 };

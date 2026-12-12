@@ -210,7 +210,9 @@ function uploadPlanetPoints() {
     const home = body.orbit ? BODY[body.parent] : body;
     if (!home.au) continue;
     for (let a = 0; a < 3; a++) pointAU[a] = home.au[a] + (body.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
-    const m = apparentMagnitude(body, pointAU, pointObserver);
+    // Brighter than Venus a point is a nearby moon about to resolve: cap it
+    // there so it reads as a brilliant dot, not a flare larger than its disc.
+    const m = max(apparentMagnitude(body, pointAU, pointObserver), -4.5);
     const flux = 0.03 * 10 ** (-0.4 * (m - 6)) * weight;
     if (!(flux > 1e-4)) continue;
     const o = n * 8;

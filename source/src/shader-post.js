@@ -315,6 +315,36 @@ fn fxaa(uv: vec2f) -> vec3f {
     let ang = atan2(d.y, d.x * U.scr.x * U.scr.w);
     let spikes = pow(abs(cos(ang * 3.0)), 34.0) + 0.35 * pow(abs(cos(ang * 3.0 + 0.52)), 60.0);
     col += vec3f(1.0, 0.92, 0.78) * spikes * exp(-da * 22.0) * (0.016 * sv / expComp);
+    // Ciliary corona, as in the eye: fine radial streaks scattered by the
+    // lens fibres, a slightly different set at every angle.
+    let aStep = ang * 57.2958 * 1.6;
+    let s0 = hash(vec2f(floor(aStep), 3.7));
+    let s1 = hash(vec2f(floor(aStep) + 1.0, 3.7));
+    let streak = pow(mix(s0, s1, smoothstep(0.0, 1.0, fract(aStep))), 7.0);
+    col += vec3f(1.0, 0.94, 0.84) * streak * exp(-da * 7.0) * smoothstep(0.004, 0.03, da) * (0.010 * sv / expComp);
+    // Lenticular halo: a faint ring, blue inside and red outside.
+    let ringR = 0.24;
+    let ringT = (da - ringR) / 0.018;
+    let ringCol = mix(vec3f(0.35, 0.55, 1.0), vec3f(1.0, 0.55, 0.30), clamp(ringT * 0.5 + 0.5, 0.0, 1.0));
+    col += ringCol * exp(-ringT * ringT) * (0.0040 * sv / expComp);
+    // Lens ghosts: internal reflections image the Sun along the line
+    // through the optical centre, each a soft hexagonal aperture tinted by
+    // the coatings; the farther ones are larger and fainter.
+    var ghostAt = array<f32, 5>(0.45, 0.82, 1.18, 1.46, 2.05);
+    var ghostR = array<f32, 5>(0.018, 0.045, 0.030, 0.085, 0.060);
+    var ghostCol = array<vec3f, 5>(vec3f(0.55, 0.85, 1.0), vec3f(1.0, 0.70, 0.35), vec3f(0.45, 1.0, 0.60),
+      vec3f(0.65, 0.55, 1.0), vec3f(1.0, 0.85, 0.55));
+    let aspect = vec2f(U.scr.x * U.scr.w, 1.0);
+    let toCentre = vec2f(0.5) - sunUV;
+    for (var k = 0; k < 5; k++) {
+      let gp = (uv - (sunUV + toCentre * 2.0 * ghostAt[k])) * aspect;
+      // hexagon distance, rotated a little like a six-blade iris
+      let q = abs(vec2f(gp.x * 0.966 - gp.y * 0.259, gp.x * 0.259 + gp.y * 0.966));
+      let hexD = max(q.x * 0.866 + q.y * 0.5, q.y);
+      let disc = smoothstep(ghostR[k], ghostR[k] * 0.72, hexD);
+      let rim = exp(-pow((hexD - ghostR[k] * 0.9) / (ghostR[k] * 0.10), 2.0)) * 0.6;
+      col += ghostCol[k] * (disc * 0.5 + rim) * (0.0024 * sv / expComp) * (0.055 / ghostR[k]) * 2.6;
+    }
   }
   col *= U.misc2.z;
   col = tonemap(col);
