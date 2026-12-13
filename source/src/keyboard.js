@@ -42,6 +42,12 @@ function travelNextBody() {
   startTravel((focus + 1) % BODY.length);
 }
 
+/** Back to the present, running at real time (what "Now" promises). */
+function jumpToNow() {
+  clock.simDays = currentSimulationDay();
+  setSpeed(REALTIME_INDEX);
+}
+
 function togglePause() {
   setSpeed(speedIndex === PAUSE_INDEX ? resumeSpeedIndex : PAUSE_INDEX);
 }
@@ -136,7 +142,7 @@ function handleCommandKey(event) {
     case 'KeyZ': setFov(fovDegrees * 0.82); break;
     case 'KeyX': setFov(fovDegrees / 0.82); break;
     case 'KeyC': setFov(50); break;
-    case 'KeyT': clock.simDays = currentSimulationDay(); break;
+    case 'KeyT': jumpToNow(); break;
     case 'KeyU':
       if (photoMode) {
         photoFilter = (photoFilter + 1) % 4;
@@ -218,7 +224,7 @@ function bindTourSpeedButtons() {
 
 function bindHudButtons() {
   bindTourSpeedButtons();
-  bindButton('bn', () => { clock.simDays = currentSimulationDay(); });
+  bindButton('bn', jumpToNow);
   bindButton('bev', () => openPopover('evp'));
   bindButton('bslow', () => setSpeed(speedIndex - 1));
   bindButton('bpause', togglePause);

@@ -5,6 +5,22 @@
 
 const mapPoints = []; // [screenX, screenY, bodyIndex] for hit-testing
 let lastMinimapTime = -1;
+// CSS size of the minimap, cached by a ResizeObserver: reading clientWidth at
+// 15 Hz, right after the labels have written their transforms, forced a
+// synchronous style/layout flush in the frame loop.
+let mapCssSize = 0;
+// Marker colours as CSS strings, built once per body instead of per redraw.
+const mapBodyColors = new Map();
+
+function mapBodyColor(body) {
+  let color = mapBodyColors.get(body.id);
+  if (!color) {
+    const [r, g, b] = markerColorFor(body);
+    color = `rgb(${round(r * 255)},${round(g * 255)},${round(b * 255)})`;
+    mapBodyColors.set(body.id, color);
+  }
+  return color;
+}
 
 /** Build a world-XY -> minimap-CSS-pixel projector for the current size. */
 function createMapProjection(cssSize) {
@@ -92,9 +108,7 @@ function drawMapBody(context, body, bodyIndex, point, isHot, half) {
   const dotRadius = bodyIndex === 0 ? 3.5 : isHot ? 3.0 : body.group === 'dwarf' ? 1.8 : 2.1;
   context.beginPath();
   context.arc(point[0], point[1], dotRadius, 0, TAU);
-  context.fillStyle = bodyIndex === 0
-    ? '#ffd480'
-    : `rgb(${markerColorFor(body).map((v) => round(v * 255)).join(',')})`;
+  context.fillStyle = bodyIndex === 0 ? '#ffd480' : mapBodyColor(body);
   context.fill();
 
   if (!isHot) return;
@@ -114,7 +128,7 @@ function drawMinimap() {
   if (!mapContext) return;
   lastMinimapTime = performance.now();
 
-  const cssSize = mapCanvas.clientWidth || 164;
+  const cssSize = mapCssSize || 164;
   const dpr = min(devicePixelRatio || 1, 2);
   const pixelSize = round(cssSize * dpr);
   if (mapCanvas.width !== pixelSize || mapCanvas.height !== pixelSize) {
@@ -155,6 +169,12 @@ function drawMinimap() {
 
 /** Click a world to travel there; Enter/Space opens the world picker. */
 function initMinimapInteraction() {
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver((entries) => {
+      const size = entries[entries.length - 1].contentRect.width;
+      if (size > 0) mapCssSize = size;
+    }).observe(mapCanvas);
+  }
   mapCanvas.addEventListener('click', (event) => {
     if (menuOpen) return;
     if (activePopover) openPopover(null);

@@ -248,8 +248,13 @@ function uploadPlanetPoints() {
   gpuQueue.writeBuffer(starBuffer, starCount * 32, planetPointData);
 }
 
-/** Screen-space splats for sub-pixel worlds and tracked spacecraft. */
-function uploadMarkers() {
+/**
+ * Screen-space splats for sub-pixel worlds and tracked spacecraft. Centres are
+ * camera-relative (subtracted in double precision), like the body records: an
+ * absolute float32 position is ~0.8 km coarse at Earth and hundreds of km in
+ * 1:1 scale, which made a spacecraft marker seen from close range jump.
+ */
+function uploadMarkers(camX, camY, camZ) {
   let count = 0;
   for (let i = 0; i < BODY.length && count < MAX_MARKERS; i++) {
     const body = BODY[i];
@@ -266,9 +271,9 @@ function uploadMarkers() {
     const color = markerColorFor(body);
     const offset = count * 8;
 
-    markerFloats[offset] = body.pos[0];
-    markerFloats[offset + 1] = body.pos[1];
-    markerFloats[offset + 2] = body.pos[2];
+    markerFloats[offset] = body.pos[0] - camX;
+    markerFloats[offset + 1] = body.pos[1] - camY;
+    markerFloats[offset + 2] = body.pos[2] - camZ;
     markerFloats[offset + 3] = major ? 3.4 : isFocused ? 3.0 : body.probe ? 2.0 : body.orbit ? 1.3 : 1.7;
     markerFloats[offset + 4] = color[0];
     markerFloats[offset + 5] = color[1];
@@ -407,7 +412,7 @@ function fillSceneBuffers() {
   drawCounts.ring = ringCount;
   drawCounts.thickRing = thickRingCount;
 
-  uploadMarkers();
+  uploadMarkers(camX, camY, camZ);
   uploadPlanetPoints();
   uploadShadowCasters(camX, camY, camZ);
   uploadVelocityBodies();

@@ -63,6 +63,9 @@ function formatDistance(earthRadii) {
   const numLocale = 'en-US';
   if (kilometers > 1.5e7) return (kilometers / AU_KM).toFixed(2) + ' AU';
   if (kilometers > 1e4) return round(kilometers).toLocaleString(numLocale) + ' km';
+  // close to a spacecraft or skimming a small moon, whole kilometres read 0
+  if (kilometers < 1) return round(kilometers * 1000) + ' m';
+  if (kilometers < 100) return kilometers.toFixed(1) + ' km';
   return kilometers.toFixed(0) + ' km';
 }
 
@@ -222,7 +225,7 @@ function updateInfoCard() {
   setText($('ct'), (T('types') || {})[metadata[0]] || metadata[0]);
 
   const cameraDistance = max(
-    hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R,
+    hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - physicalRadius(body),
     0,
   );
   const cameraSpeed = hypot(camera.velocityX, camera.velocityY, camera.velocityZ);
@@ -323,12 +326,13 @@ function updateHud() {
   const refIdx = freeView ? max(0, proximityBodyState().nearIdx) : focus;
   const refBody = BODY[refIdx];
   const cameraDistance = max(
-    hypot(refBody.pos[0] - camera.x, refBody.pos[1] - camera.y, refBody.pos[2] - camera.z) - refBody.R,
+    hypot(refBody.pos[0] - camera.x, refBody.pos[1] - camera.y, refBody.pos[2] - camera.z) - physicalRadius(refBody),
     0,
   );
-  $('distt').textContent = travel
+  const region = travel ? '' : heliosphereRegion();
+  setText($('distt'), travel
     ? `${T('traveling')} ${Math.min(99, round(100 * travel.t / travel.dur))}%`
-    : formatDistance(cameraDistance) + (heliosphereRegion() ? ` · ${heliosphereRegion()}` : '');
+    : formatDistance(cameraDistance) + (region ? ` · ${region}` : ''));
 
   if (mapCanvas.className !== (minimapVisible ? 'on' : '')) mapCanvas.className = minimapVisible ? 'on' : '';
   mapCanvas.inert = menuOpen || !minimapVisible || photoMode;

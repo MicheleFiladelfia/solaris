@@ -147,7 +147,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 - **Frame eliocentrico:** eclittica J2000, `z` = nord eclittico. Le posizioni planetarie sono in AU, poi compresse in display.
 - **Poli IAU:** `iauPoleToEcliptic(raDeg, decDeg)` converte il polo equatoriale in vettore eclittico. `bodyRotationMatrix(pole, spin, out)` produce la matrice body→world.
 - **Corpo locale:** unit sphere; l'ellissoide è `p / axes`; il raggio `b.e` è in world units.
-- **Camera-relative:** le posizioni dei corpi sono scritte come `body.pos - camera` in float32; la posizione assoluta della camera è `U.origin.xyz` per orbit/belt/marker. Non violare questa regola: è ciò che evita il jitter vicino alle superfici.
+- **Camera-relative:** le posizioni dei corpi sono scritte come `body.pos - camera` in float32; la posizione assoluta della camera è `U.origin.xyz` per orbit/belt. Anche i marker (`uploadMarkers`, `W_MARK`) sono camera-relativi e vengono scartati al `NEAR` vivo (`U.upv.w`), non a una costante: una sonda vista da 10 km resta visibile. Non violare questa regola: è ciò che evita il jitter vicino alle superfici.
 - **Depth:** `depthOf(t, rd) = NEAR / (t * dot(rd, fwd))`, clamp 0..0.99999; `depthCompare: 'greater'` (valori più grandi = più vicini).
 - **Display scale:** `compressHeliocentricRadius(rAU)` (`ORBIT_SCALE * rAU^ORBIT_EXPONENT`, oppure 1:1 con `trueScale`). Le distanze lunari sono in unità reali rispetto al pianeta. Il Sole è `SUN_DISPLAY_SCALE = 0.5` in cinematic, 1 in true scale.
 - **Raggi:** attualmente `body.R` è il raggio di bounding/medio e `body.pol` il polare. Il piano R2 introduce `axes = [a,b,c]`; se lo implementi, aggiorna **tutti** i punti che leggono `R`, `pol`, `b.e`, ring shadow, collisioni e marker.
@@ -318,7 +318,7 @@ Checklist:
 ## 7. Come modificare la UI
 
 - Markup e CSS stanno in `source/template.html`; gli ID sono usati da `dom.js`/`hud.js`/`keyboard.js`.
-- Le stringhe vanno in `i18n.js` per `en` e `it`; il test controlla la parità.
+- Le stringhe vanno in `i18n.js`, dizionario `en` (l'italiano è stato rimosso il 2026-12-11).
 - I bottoni HUD hanno `bindButton(id, handler)` in `keyboard.js`; i tooltip in `tips`.
 - Il picker è costruito da `panels.js`; i gruppi in `pickerGroups()`.
 - La minimappa è `minimap.js` (canvas 2D); non mischiare con il canvas WebGPU.
@@ -501,7 +501,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati, lune irregolari Phoebe/Hyperion/Nereid/Proteus e le 12 Uraniane/Nettuniane con elementi osculanti JPL 2026 e test di drift 2050, sonde con state vector JPL 2026 (LEO/L2/interstellari).
 - TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con Hi-Z occlusion culling, compute sky bake/mip, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 59 verdi; matrice di pose headless e istanti del tour senza errori WGSL.
+- Test: 80 verdi; matrice di pose headless (101 pose) e istanti del tour senza errori WGSL.
 
 ### P1 — prossimo
 
@@ -537,7 +537,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - [ ] Ho verificato la scena con almeno 2 pose headless e, se UI, nel browser.
 - [ ] Nessun errore/warning WGSL nuovo.
 - [ ] Nessuna nuova allocazione per frame.
-- [ ] Ho aggiornato i18n (EN+IT), README, AGENTS se serve.
+- [ ] Ho aggiornato i18n (`en`), README, AGENTS se serve.
 - [ ] Ho aggiunto/aggiornato i test.
 - [ ] Ho misurato la performance se ho toccato shader/particelle.
 - [ ] Ho aggiornato il piano se ho scoperto un nuovo bug o cambiato una decisione.
@@ -636,3 +636,13 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Il tour gira sempre in scala 1:1: `startTour()` salva `trueScale` e chiama `setTrueScale(true)` (`actions.js`, ricostruisce orbite e posizioni senza toccare la camera); `stopTour()` ripristina la scala dell'utente tenendo la camera allo stesso offset dal corpo a fuoco (posa standard se l'offset è oltre 200 R). Se il tour finisce (`stopTour(true)`, anche saltando oltre l'ultimo capitolo) torna alla schermata del titolo: focus iniziale, `experienceBegun = false` (orbita lenta del menu), dissolvenza dal nero.
 - Le pose del tour vanno pensate in 1:1: il Sole visto da Mercurio è largo ~0,7°, per questo il transito usa d 380–700 R e un obiettivo di 2,6–3,4°.
 - `updateTourCamera` non limita il pitch: un limite a ±86° creava uno scatto quando una svolta passava vicino allo zenit (volo Encelado→Urano).
+
+## Note 2026-12-12 (decima parte: sonde, tempo-luce, piccoli fix)
+
+- Sonde: `R = 0.012` (~76 km) serve solo a etichette e picking. Collisione, piano `NEAR`, zoom (`innerRadius`) e distanze HUD usano `physicalRadius(body)` (`body-pose.js`, ~100 m per le sonde): con `R` la camera veniva respinta a 84 km e l'inquadratura a 2 km di `viewDistanceFor` non era mai raggiunta.
+- `body.mode` non esiste: il modo orbitale di una sonda è `body.probe.mode` (il ramo LEO di `__shot` non girava mai).
+- Teletrasporti: `snapPose()` e `__shot` chiamano prima `settleWorldForTeleport()`, che riporta le posizioni a quelle geometriche (ciò che vede un osservatore accanto alla destinazione). Senza, le posizioni restano ritardate per la camera di partenza (anche ore luce) e un'ISS o una luna veloce salta di gran parte dell'orbita al frame successivo.
+- Marker (`W_MARK`): centri camera-relativi, scartati a `U.upv.w`, non a 0.01.
+- `Now`/`T` riportano anche la velocità al tempo reale (`jumpToNow()`).
+- Minimappa: la dimensione CSS arriva da un `ResizeObserver` (`mapCssSize`), mai da `clientWidth` nel frame loop.
+- Posa `iapetus`: guarda dritto (sunBias 0) a −0,75 rad, dentro l'emisfero scuro vicino al confine; con sunBias 0,5 la camera scivolava sul lato chiaro e il disco era tutto bianco.

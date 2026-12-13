@@ -1295,3 +1295,45 @@ test('fly-to, wheel and orbit glide: curved log-polar travel, eased input, zoom 
   // zoom in along the ray under the cursor
   assert.match(cam, /function zoomTowardFocus\(fraction, ndcX = null, ndcY = null\)/);
 });
+
+test('spacecraft are framed at their own scale and their markers survive close range', () => {
+  const read = (file) => readFileSync(path.join(src, file), 'utf8');
+  const shots = read('shots.js');
+  // `mode` lives on body.probe: the LEO branch (Earth behind the ISS) never ran
+  assert.match(shots, /probeBody\.probe\.mode === 'kepler-earth'/);
+  assert.doesNotMatch(shots, /probeBody\.mode/);
+  // a ~100 m spacecraft, not its 76 km label radius, is what the camera collides with
+  const pose = read('body-pose.js');
+  const radiusKm = Number(pose.match(/PROBE_PHYSICAL_RADIUS = ([\d.]+) \* KM_TO_EARTH_RADII/)[1]);
+  const leoFrame = Number(pose.match(/kepler-earth' \? ([\d.]+)/)[1]) * 6371;
+  assert.ok(radiusKm * 10 < leoFrame, `probe radius ${radiusKm} km vs LEO framing ${leoFrame} km`);
+  const camera = read('camera.js');
+  const push = camera.slice(camera.indexOf('function pushCameraOutOfBodies'), camera.indexOf('// Rings are swarms'));
+  assert.match(push, /physicalRadius\(body\)/);
+  assert.doesNotMatch(push, /body\.R\b/);
+  const nearest = camera.slice(camera.indexOf('function nearestSurface'));
+  assert.match(nearest.slice(0, 400), /physicalRadius\(body\)/);
+  const uniforms = read('scene-uniforms.js');
+  assert.match(uniforms.slice(uniforms.indexOf('function updateNearPlane')), /^[\s\S]{0,300}physicalRadius\(body\)/);
+  // markers: camera-relative centres, culled at the live near plane
+  const scene = read('shader-scene.js');
+  const mark = scene.slice(scene.indexOf('const W_MARK'), scene.indexOf('`;', scene.indexOf('const W_MARK')));
+  assert.doesNotMatch(mark, /zf <= 0\.01|U\.origin/);
+  assert.match(mark, /zf <= U\.upv\.w/);
+  const instances = read('scene-instances.js');
+  assert.match(instances, /markerFloats\[offset\] = body\.pos\[0\] - camX;/);
+  // a teleport reads the destination as a nearby observer sees it (light time ~0)
+  assert.match(camera, /function snapPose\([^)]*\) \{\s*settleWorldForTeleport\(\);/);
+});
+
+test('Now returns to real time and the minimap never reads layout', () => {
+  const keyboard = readFileSync(path.join(src, 'keyboard.js'), 'utf8');
+  assert.match(keyboard, /function jumpToNow\(\) \{[^}]*currentSimulationDay\(\);[^}]*setSpeed\(REALTIME_INDEX\);/);
+  assert.match(keyboard, /case 'KeyT': jumpToNow\(\); break;/);
+  assert.match(keyboard, /bindButton\('bn', jumpToNow\);/);
+  const minimap = readFileSync(path.join(src, 'minimap.js'), 'utf8');
+  const draw = minimap.slice(minimap.indexOf('function drawMinimap'), minimap.indexOf('function initMinimapInteraction'));
+  assert.doesNotMatch(draw, /clientWidth|clientHeight|getBoundingClientRect|\.map\(/);
+  const hud = readFileSync(path.join(src, 'hud.js'), 'utf8');
+  assert.doesNotMatch(hud, /\$\('distt'\)\.textContent =/);
+});

@@ -186,7 +186,9 @@ function lunarEclipseDay(baseDay) {
 function featureAimFor(name) {
   const t = clock.simDays;
   if (name === 'pluto') return [-1.9, -0.20, 0.35];          // Sputnik Planitia heart
-  if (name === 'iapetus') return [1.55, 0.05, 0.5];          // two-tone split
+  // the dark leading hemisphere (Cassini Regio) is centred on 270° E, the
+  // bright trailing one on 90° E: the sub-Saturn meridian frames the split
+  if (name === 'iapetus') return [-0.75, 0.05, 0.0];
   if (name === 'mars') return [2.45, -0.02, 0.5];            // Syrtis / Valles Marineris
   if (name === 'charon') return [0.0, 1.05, 0.55];           // Mordor Macula north cap
   if (name === 'neptunegds') return [-1.85 + 0.0004 * t, -0.32, 0.45];
@@ -272,6 +274,8 @@ window.__shot = async (name) => {
     if (name.startsWith('lunar') && pose[4] !== undefined) {
       lunarEclipseDay(targetDay);
     }
+    // every direction below is read from the world as seen beside the target
+    settleWorldForTeleport();
     const aim = featureAimFor(name);
     const probeBody = BODY[focus].probe ? BODY[focus] : null;
     if (aim) {
@@ -279,7 +283,7 @@ window.__shot = async (name) => {
       dayForLitFeature(focus, aim[0], aim[1], targetDay);
       const aimNow = featureAimFor(name); // drift-dependent lon at the new day
       snapFeaturePose(focus, aimNow[0], aimNow[1], aimNow[2], pose[3] || 1);
-    } else if (probeBody && probeBody.mode === 'kepler-earth' && probeBody.parent >= 0) {
+    } else if (probeBody && probeBody.probe.mode === 'kepler-earth' && probeBody.parent >= 0) {
       // LEO spacecraft: frame them from above with Earth filling the
       // background instead of a side view into empty space.
       const parent = BODY[probeBody.parent];

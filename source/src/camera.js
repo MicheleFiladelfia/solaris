@@ -61,7 +61,21 @@ function applyHashFocus() {
 }
 
 /** Teleport to a body’s presentation pose and resync the follow bookkeeping. */
+/**
+ * Before a teleport, show the world as seen from next to the destination.
+ * Positions are light-time corrected for the current camera, which may be
+ * light-hours away: a low-orbit spacecraft is then most of an orbit away from
+ * where a nearby observer sees it, and as soon as the next frame re-times the
+ * world for the new camera the pose lands on the wrong side of Earth (an
+ * empty starfield instead of the planet behind the ISS). Geometric positions
+ * are what an observer beside the destination sees.
+ */
+function settleWorldForTeleport() {
+  if (lightTimeOn) updateWorld(clock.simDays);
+}
+
 function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 1) {
+  settleWorldForTeleport();
   camera.upside = 1;
   const position = bodyPose(index, azimuth, elevation, distanceMultiplier);
   const body = BODY[index];
@@ -356,7 +370,7 @@ function diveIntoRings() {
 /** Keep the camera outside every body sphere, optionally killing inward velocity. */
 /** Smallest semi-axis: the closest any point of the surface comes to the centre. */
 function innerRadius(body) {
-  return body.axes ? min(body.axes[0], body.axes[1], body.axes[2]) : body.R;
+  return body.axes ? min(body.axes[0], body.axes[1], body.axes[2]) : physicalRadius(body);
 }
 
 function pushCameraOutOfBodies(clearanceScale, cancelVelocity, skipIndex = -1) {
@@ -372,9 +386,10 @@ function pushCameraOutOfBodies(clearanceScale, cancelVelocity, skipIndex = -1) {
     // camera glide inside Earth's blue limb and through Venus' haze.
     const atmosphereClearance = body.atmo ? 1 + body.atmo[0] + 0.02 : 1;
     // 0.02 (127 km) above a planet, but a tenth of the size of a small world
-    const margin = min(0.02, body.R * 0.1);
-    let surfaceRadius = body.R;
-    if (distance < body.R * max(clearanceScale, atmosphereClearance) + margin && body.axes) {
+    const radius = physicalRadius(body);
+    const margin = min(0.02, radius * 0.1);
+    let surfaceRadius = radius;
+    if (distance < radius * max(clearanceScale, atmosphereClearance) + margin && body.axes) {
       // Elongated bodies: measure the clearance from the ellipsoid along the
       // radial line, not from the bounding sphere (Hyperion's short axis is
       // 0.68 of its long one, so the sphere kept the camera far off its side).
@@ -531,8 +546,9 @@ function nearestSurface() {
   let nearest = 1e12;
   let radius = 1;
   for (const body of BODY) {
-    const distance = hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - body.R;
-    if (distance < nearest) { nearest = distance; radius = body.R; }
+    const bodyRadius = physicalRadius(body);
+    const distance = hypot(body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z) - bodyRadius;
+    if (distance < nearest) { nearest = distance; radius = bodyRadius; }
   }
   // slow down inside a ring system, so its fragments can be looked at
   for (const body of BODY) {
@@ -737,7 +753,8 @@ function zoomTowardFocus(fraction, ndcX = null, ndcY = null) {
   if (cursor) {
     // the ray under the cursor against the world's bounding sphere
     const b = dx * rayX + dy * rayY + dz * rayZ;
-    const h = b * b - (dx * dx + dy * dy + dz * dz - body.R * body.R);
+    const solid = physicalRadius(body);
+    const h = b * b - (dx * dx + dy * dy + dz * dz - solid * solid);
     const hit = h > 0 ? b - Math.sqrt(h) : -1;
     if (hit > 0) {
       const step = fraction * hit;

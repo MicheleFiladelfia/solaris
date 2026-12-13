@@ -218,9 +218,11 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   let m = M[ii * 2u];
   let c = M[ii * 2u + 1u];
   let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
-  let d = m.xyz - U.origin.xyz;
+  // camera-relative centre; cull at the live near plane, which drops far
+  // below 0.01 next to a small body (a spacecraft seen from 10 km)
+  let d = m.xyz;
   let zf = dot(d, U.fwd.xyz);
-  if (zf <= 0.01) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.vis = 0.0; return o; }
+  if (zf <= U.upv.w) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.vis = 0.0; return o; }
   let ndc = vec2f(dot(d, U.rgt.xyz) / zf / U.rgt.w, dot(d, U.upv.xyz) / zf / U.fwd.w);
   // radius in pixels at 900 lines, quad twice as large to hold the soft halo
   let px = clamp(m.w, 1.0, 4.0) * 2.0 * max(U.scr.y / 900.0, 0.8) * 2.0 / U.scr.y;

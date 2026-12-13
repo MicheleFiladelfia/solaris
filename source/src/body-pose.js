@@ -19,6 +19,16 @@ function sunwardDirection(body) {
   return [x / length, y / length, z / length];
 }
 
+/**
+ * Radius of the solid body, for collisions, the near plane, zoom and
+ * altitudes. Spacecraft are drawn as markers and keep `R` (0.012, ~76 km)
+ * only to size labels and picking; physically they are ~100 m across. Using
+ * `R` pushed the camera 84 km off the ISS, so the pose meant to frame it at
+ * 2 km against Earth showed an empty starfield.
+ */
+const PROBE_PHYSICAL_RADIUS = 0.1 * KM_TO_EARTH_RADII;
+const physicalRadius = (body) => (body.probe ? PROBE_PHYSICAL_RADIUS : body.R);
+
 /** Third column of the row-major body rotation = the body's IAU pole. */
 const bodyPole = (body) => [body.mat[2], body.mat[5], body.mat[8]];
 

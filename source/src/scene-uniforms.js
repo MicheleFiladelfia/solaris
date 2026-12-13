@@ -373,7 +373,7 @@ function updateNearPlane() {
   let gap = Infinity;
   for (let i = 0; i < BODY.length; i++) {
     const body = BODY[i];
-    const d = hypot(camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]) - body.R;
+    const d = hypot(camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]) - physicalRadius(body);
     if (d < gap) gap = d;
   }
   const target = clamp(gap * 0.3, 1e-6, NEAR_MAX);
