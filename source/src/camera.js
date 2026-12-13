@@ -74,10 +74,10 @@ function settleWorldForTeleport() {
   if (lightTimeOn) updateWorld(clock.simDays);
 }
 
-function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 1) {
+function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 1, side = 0) {
   settleWorldForTeleport();
   camera.upside = 1;
-  const position = bodyPose(index, azimuth, elevation, distanceMultiplier);
+  const position = bodyPose(index, azimuth, elevation, distanceMultiplier, side);
   const body = BODY[index];
   lookAt(position[0], position[1], position[2], body.pos[0], body.pos[1], body.pos[2]);
 

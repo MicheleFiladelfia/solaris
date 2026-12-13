@@ -67,15 +67,23 @@ function viewDistanceFor(body, distanceMultiplier) {
  * A lit three-quarter view of a body, sized for its kind.
  * Returns a shared [x, y, z] array (valid until the next call).
  */
-function bodyPose(index, azimuth, elevation, distanceMultiplier = 1) {
+function bodyPose(index, azimuth, elevation, distanceMultiplier = 1, side = 0) {
   const body = BODY[index];
   const sunward = sunwardDirection(body);
   const pole = bodyPole(body);
   const { sunwardInPlane, sideways } = equatorialPoseBasis(sunward, pole);
 
   // Never look exactly edge-on at a ring system: the rings would vanish.
-  const elevationFloor = body.ring && body.ring[2] > 0.1 ? 0.46 : 0.14;
-  const poseElevation = max(elevation, elevationFloor);
+  // Also default thick-ringed worlds to their sunlit ring face unless a
+  // specific hemisphere (`side` = +1 / -1) is requested.
+  const hasThickRings = body.ring && body.ring[2] > 0.1;
+  const elevationFloor = side ? 0.12 : hasThickRings ? 0.46 : 0.14;
+  let poseElevation = max(elevation, elevationFloor);
+  if (hasThickRings) {
+    const sunDot = sunward[0] * pole[0] + sunward[1] * pole[1] + sunward[2] * pole[2];
+    const ringSide = side || (sunDot < -0.005 ? -1 : 1);
+    poseElevation = max(abs(elevation), elevationFloor) * ringSide;
+  }
 
   const ce = cos(azimuth), se = sin(azimuth);
   const cl = cos(poseElevation), sl = sin(poseElevation);

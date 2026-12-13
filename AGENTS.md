@@ -646,3 +646,10 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - `Now`/`T` riportano anche la velocità al tempo reale (`jumpToNow()`).
 - Minimappa: la dimensione CSS arriva da un `ResizeObserver` (`mapCssSize`), mai da `clientWidth` nel frame loop.
 - Posa `iapetus`: guarda dritto (sunBias 0) a −0,75 rad, dentro l'emisfero scuro vicino al confine; con sunBias 0,5 la camera scivolava sul lato chiaro e il disco era tutto bianco.
+
+## Note 2026-12-13 (anelli di Saturno Cassini)
+
+- Profilo radiale di Saturno (`rings.js` / `gpu-textures.js`): LUT `8192×1` `rgba16float` con 14 livelli mipmap (`buildSaturnRingMipChain`, media pesata su `tau + 0.01` per `albedo`, `warmth`, `dust`). Copre anello D, C con plateau e ringlets di Titano/Maxwell, B1–B4 (nucleo opaco B3), Divisione di Cassini (Huygens, Laplace, tripla banda), A (Encke/Pan, Keeler), Divisione di Roche e anello F.
+- Shading degli anelli (`shader-lib.js` / `shader-bodies.js`): trasferimento radiativo a due facce (riflessione + trasmissione diffusa di Chandrasekhar senza singolarità, attenuazione del nucleo B3 in controluce, doppia funzione di fase macro/Mie con opposition surge e forward-scatter), onde di densità spirali Lin-Shu + bending wave Mimas 5:3, self-gravity wakes a 22°, asimmetria quadrupolare dell'anello A, anello F multi-filamento intrecciato, ombre con penombra solare e frangia di rifrazione atmosferica, `ringSelfShadow` normalizzato sul doubling locale.
+- `W_RINGNEAR`: frammenti di ghiaccio d'acqua sfaccettati con specular GGX, traslucenza ai bordi e Saturnshine dorato direzionale; `bodyPose()` inquadra i mondi con anelli spessi dal lato illuminato di default (override tramite parametro `side`).
+- Test: 81 verdi.

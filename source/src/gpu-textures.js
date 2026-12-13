@@ -42,27 +42,30 @@ function initGpuTextures() {
     [land.width, land.height],
   );
 
-  // Runtime-generated Saturn optical-depth LUT for shadow rays. This is a
-  // texture, but not a texture file: it is produced by buildSaturnRingLut().
-  const ringLut = buildSaturnRingLut(4096);
-  const ringLutPixels = new Uint8Array(ringLut.values.length * 4);
-  for (let i = 0; i < ringLut.values.length; i++) {
-    ringLutPixels[i * 4] = round(clamp(ringLut.values[i] / 4.5, 0, 1) * 255);
-    ringLutPixels[i * 4 + 3] = 255;
-  }
+  // Runtime-generated 8192-texel mipmapped RGBA16F Saturn ring profile LUT
+  // (tau/4.5, albedo, warmth, dust). No external texture file is involved.
+  const ringChain = buildSaturnRingMipChain(8192);
   ringLutTexture = device.createTexture({
-    size: [ringLut.values.length, 1],
-    format: 'rgba8unorm',
+    size: [ringChain.levels[0].width, 1],
+    format: 'rgba16float',
+    mipLevelCount: ringChain.levels.length,
     usage: TEXTURE_USAGE.TEXTURE_BINDING | TEXTURE_USAGE.COPY_DST,
   });
-  gpuQueue.writeTexture(
-    { texture: ringLutTexture },
-    ringLutPixels,
-    { bytesPerRow: ringLut.values.length * 4 },
-    [ringLut.values.length, 1],
-  );
+  for (let mipLevel = 0; mipLevel < ringChain.levels.length; mipLevel++) {
+    const level = ringChain.levels[mipLevel];
+    gpuQueue.writeTexture(
+      { texture: ringLutTexture, mipLevel },
+      level.data,
+      { bytesPerRow: level.width * 8 },
+      [level.width, 1],
+    );
+  }
   ringLutView = ringLutTexture.createView();
   ringLutSampler = device.createSampler({
+    magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+    addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+  });
+  const ringTableSampler = device.createSampler({
     magFilter: 'linear', minFilter: 'linear',
     addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
   });
@@ -86,7 +89,7 @@ function initGpuTextures() {
     [ringMs.width, ringMs.height],
   );
   ringMsView = ringMsTexture.createView();
-  ringMsSampler = ringLutSampler;
+  ringMsSampler = ringTableSampler;
 
   // Runtime radial-vertical adding LUT for ring-on-ring shadows. x = radius
   // 1.11..2.33, y = |sin(solar elevation)| 0..1; rg = (transmittance,
@@ -109,7 +112,7 @@ function initGpuTextures() {
     [ringShadow.width, ringShadow.height, ringShadow.depth],
   );
   ringShadowView = ringShadowTexture.createView({ dimension: '3d' });
-  ringShadowSampler = ringLutSampler;
+  ringShadowSampler = ringTableSampler;
 
   // Galaxy cubemap: filled by bakeSkyCubemap() after the pipelines exist.
   skyMatrix = galacticMatrix();

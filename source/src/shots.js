@@ -51,9 +51,13 @@ const SHOT_POSES = {
   // of the ring plane, so the ring shadow sweeps across the northern hemisphere.
   saturnwide: ['saturn', 0.95, 0.78, 1.0, 5844],
   // Late 2029: the Sun is 15 deg south of the ring plane, so the ring shadow
-  // falls across the northern hemisphere and its gaps show as bright arcs.
-  saturnshadow: ['saturn', 0.95, 0.60, 0.55, 10579],
-  saturnshadowtop: ['saturn', 0.95, 0.95, 0.85, 10579],
+  // falls across the northern hemisphere and the northern ring face is unlit.
+  saturnshadow: ['saturn', 0.95, 0.60, 0.55, 10579, 1],
+  saturnshadowtop: ['saturn', 0.95, 0.95, 0.85, 10579, 1],
+  // Unlit face (2016 south), backlit Cassini eclipse, and close ring detail.
+  saturnunlit: ['saturn', 0.95, 0.58, 1.0, 5844, -1],
+  saturnbacklit: ['saturn', 3.04, 0.22, 1.05, 5844, -1],
+  saturnringdetail: ['saturn', 0.68, 0.46, 0.56, 5844, 1],
   // Neptune: the full disc, a close pass over the Great Dark Spot, and the
   // night hemisphere where the HST aurora shows.
   neptuneclose: ['neptune', 0.8, 0.18, 0.62],
@@ -212,6 +216,7 @@ window.__shot = async (name) => {
     await gpuQueue.onSubmittedWorkDone();
     return;
   }
+  if (typeof tour !== 'undefined' && tour && typeof stopTour === 'function') stopTour();
   if (shotBaseDay < 0) shotBaseDay = clock.simDays;
   // Each shot starts from a known state: special poses below toggle orbits
   // off, and a previous pose must not leak that into the next one. A pose with
@@ -312,10 +317,10 @@ window.__shot = async (name) => {
         lastFocusPosition[1] = earth.pos[1];
         lastFocusPosition[2] = earth.pos[2];
       } else {
-        snapPose(focus, pose[1], pose[2], pose[3] || 1);
+        snapPose(focus, pose[1], pose[2], pose[3] || 1, pose[5] || 0);
       }
     } else {
-      snapPose(focus, pose[1], pose[2], pose[3] || 1);
+      snapPose(focus, pose[1], pose[2], pose[3] || 1, pose[5] || 0);
     }
     console.log('pose', name, 'phase', bodyPhaseAngle().toFixed(1));
     exposure = exposureTarget = computeExposureTarget();

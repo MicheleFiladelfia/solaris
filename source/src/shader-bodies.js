@@ -2605,7 +2605,9 @@ fn bodyShape(d: vec3f, seed: f32, amp: f32) -> f32 {
     // only the sunlit hemisphere is filled: the rings cannot light the night side
     // from inside the shadow cone, and the day side is what the shadow band cuts.
     let shadowFill = (1.0 - ringT) * smoothstep(-0.02, 0.06, ndl);
-    col += s.alb * vec3f(0.90, 0.92, 0.96) * b.s.x * ringAlbedo * (face * ringLit * 0.26 + shadowFill * 0.085);
+    let satLatVis = select(1.0, 0.25 + 0.75 * smoothstep(0.02, 0.38, abs(nObj.z)) * (1.0 - smoothstep(0.72, 0.96, abs(nObj.z))), kind == 7u);
+    let shineTint = select(vec3f(0.90, 0.92, 0.96), vec3f(0.98, 0.93, 0.83), kind == 7u);
+    col += s.alb * shineTint * b.s.x * ringAlbedo * (face * ringLit * satLatVis * 0.26 + shadowFill * 0.085);
   }
   if (kind == 3u || kind == 6u || kind == 7u || kind == 9u || kind == 11u) {
     col += s.emis * (1.0 - smoothstep(-0.12, 0.0, ndl)) * (1.0 - s.cloud * 0.75) * b.s.x;
@@ -3025,26 +3027,37 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 `;
 
 // ---------------------------------------------------------------------------
-// rings: ray-plane intersection, planet shadow, opposition surge
+// rings: ray-plane intersection, Cassini two-sided radiative transfer,
+// planet shadow with atmospheric refraction, density/bending waves, wakes
 // ---------------------------------------------------------------------------
 const W_RING = W_LIB + W_RINGS + W_BIND + /*wgsl*/`
 struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 struct RO { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32 };
 // Light reflected by the planet onto the rings ("Saturnshine"). The planet is
-// a large, close Lambertian source: its solid angle grows toward the inner
-// rings, and its illuminated fraction is set by the Sun-planet-ring angle.
+// a large, close source: its solid angle grows toward the inner rings, and its
+// illuminated fraction follows the Sun-planet-ring phase.
 fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
   let r = max(length(pe), 1.0005);
   let omega = TAU * (1.0 - sqrt(max(1.0 - 1.0 / (r * r), 0.0)));
   let cosPhase = clamp(dot(pe / r, sunDir), -1.0, 1.0);
   let illum = 0.5 * (1.0 + cosPhase);
-  var tint = vec3f(1.0, 0.93, 0.82);
+  var tint = vec3f(1.0, 0.91, 0.76);
   var planetAlbedo = 0.50;
   if (b.k.w >= 0.5 && b.k.w < 1.5) { tint = vec3f(0.72, 0.88, 1.0); planetAlbedo = 0.45; }
   else if (b.k.w >= 1.5 && b.k.w < 2.5) { tint = vec3f(0.55, 0.72, 1.0); planetAlbedo = 0.40; }
   else if (b.k.w >= 3.5) { tint = vec3f(0.86, 0.86, 0.86); planetAlbedo = 0.70; }
   else if (b.k.w >= 2.5) { tint = vec3f(0.95, 0.85, 0.72); planetAlbedo = 0.45; }
-  return tint * (planetAlbedo * (omega / PI) * illum * 0.10);
+  return tint * (planetAlbedo * (omega / PI) * illum * 0.14);
+}
+// Outward-propagating chirped Lin-Shu spiral density wave, faded out cleanly
+// before local frequency aliases.
+fn spiralWave(r: f32, rRes: f32, span: f32, k: f32, m: f32, ang: f32, fp: f32) -> f32 {
+  let dr = r - rRes;
+  if (dr <= 0.0 || dr > span * 1.4) { return 0.0; }
+  let env = smoothstep(0.0, span * 0.08, dr) * exp(-dr / max(span * 0.42, 1e-5));
+  let phase = k * dr * dr + m * ang;
+  let fLoc = (2.0 * k * dr) / TAU;
+  return sin(phase) * env * lod(fp, fLoc);
 }
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> RO {
   var o: RO;
@@ -3086,224 +3099,243 @@ fn ringPlanetShine(b: Body, pe: vec3f, sunDir: vec3f) -> vec3f {
   let rdoE = rdo / b.e.xyz;
   let rdoELen = max(length(rdoE), 1e-6);
   let planetHit = raySphere(ro / b.e.xyz, rdoE / rdoELen, 1.0);
+  let limbHit = raySphere(ro / b.e.xyz, rdoE / rdoELen, 1.0025);
   let hiddenByPlanet = planetHit.x > 0.0 && (planetHit.x / rdoELen) < t;
   if (abs(dz) < 1e-7 || t <= 0.0) { discard; }
   if (hiddenByPlanet || edge < 0.002) { discard; }
   if (r < b.g.y || r > b.g.z) { discard; }
   let ang = atan2(p.y, p.x);
-  // Saturn returns a true optical depth; the other rings return a normalised
-  // density that their own opacity multiplier scales, so both paths end up as
-  // an optical depth in tau below.
-  // Saturn's optical depth is already baked into the runtime 4096-sample LUT;
-  // the full procedural tau (many fbm octaves) would repeat that work for
-  // every ring pixel. The non-Saturn rings keep the cheap procedural path.
-  var depth: f32;
-  if (b.k.w < 0.5) { depth = ringLutTau(b, r); }
-  else { depth = ringDensity(r, b.s.w, b.k.w, ang, fp); }
-  if (depth < 0.0015) { discard; }
+
+  var depth = 0.0;
+  var alb = 0.60;
+  var hue = vec3f(0.55, 0.51, 0.46);
+  var dust = 0.15;
+  var bendShade = 1.0;
+  var waveAl = 0.0;
+
   let pe = p / b.e.xyz;
   let sd = normalize(w2b(b, normalize(U.sun.xyz - (b.c.xyz + b2w(b, p)))));
   let sde = normalize(sd / b.e.xyz);
-  // Planet shadow on the ring plane. The caster is an ellipsoid, so the test is
-  // done in the ellipsoid-normalised frame. The solar disc only subtends 0.06°
-  // at Saturn, so the penumbra is a few hundred kilometres wide and the edge
-  // stays as crisp as it is in the Cassini images.
+
+  if (b.k.w < 0.5) {
+    // Scalloped Pan moonlet edge ripples flanking the Encke gap.
+    var rLookup = r;
+    if (abs(r - 2.2145) < 0.012 && fp < 0.0025) {
+      let panEnv = smoothstep(0.012, 0.003, abs(r - 2.2145)) * smoothstep(0.0025, 0.0004, fp);
+      rLookup += 0.00028 * sin(ang * 19.0 + 0.5) * panEnv;
+    }
+    let lut = ringLutSample(b, rLookup, fp);
+    depth = lut.r;
+    alb = lut.g;
+    var warmth = lut.b;
+    dust = lut.a;
+
+    // Braided multi-strand F ring (core + dusty forward-scatter envelope + helical strands).
+    if (r > 2.312) {
+      let fCtr = 2.3235 + 0.00095 * sin(ang * 2.0 + 0.4) + 0.00042 * sin(ang * 7.0 - 1.2);
+      let clumpN = 0.60 + 0.75 * vnoise(vec3f(cos(ang) * 4.5, sin(ang) * 4.5, 3.1));
+      let fCore = rring(r, fCtr, 0.00090, 0.24 * clumpN, fp);
+      let fHalo = rring(r, fCtr, 0.0020, 0.045, fp);
+      let fInner = rring(r, fCtr - 0.0028 + 0.0011 * sin(ang * 3.0 + 0.9), 0.00048, 0.070 * (0.7 + 0.6 * sin(ang * 5.0)), fp);
+      let fOuter = rring(r, fCtr + 0.0028 - 0.0010 * sin(ang * 3.0 - 0.7), 0.00048, 0.065 * (0.7 + 0.6 * cos(ang * 4.0)), fp);
+      let fTot = fCore + fHalo + fInner + fOuter;
+      depth = max(depth * 0.15, fTot);
+      let fMask = clamp(fTot * 6.0, 0.0, 1.0);
+      alb = mix(alb, 0.74, fMask);
+      warmth = mix(warmth, -0.18, fMask);
+      dust = max(dust, 0.95 * fMask);
+    }
+
+    // Real chirped Lin-Shu spiral density waves (Janus & Mimas resonances)
+    // plus the inward-propagating Mimas 5:3 vertical bending wave.
+    if (fp < 0.0045) {
+      var dw = 0.0;
+      dw += spiralWave(r, 1.596, 0.014, 280000.0, 2.0, ang, fp) * 0.22; // Janus 2:1 in B1
+      dw += spiralWave(r, 2.078, 0.016, 260000.0, 4.0, ang, fp) * 0.14; // Janus 4:3 in inner A
+      dw += spiralWave(r, 2.164, 0.014, 300000.0, 5.0, ang, fp) * 0.14; // Janus 5:4 in mid A
+      dw += spiralWave(r, 2.195, 0.018, 250000.0, 5.0, ang, fp) * 0.20; // Mimas 5:3 density wave
+      dw += spiralWave(r, 2.228, 0.014, 340000.0, 6.0, ang, fp) * 0.16; // Janus 6:5 outer A
+      dw += spiralWave(r, 2.248, 0.012, 380000.0, 12.0, ang, fp) * 0.12; // Prometheus outer A
+      depth = max(depth * (1.0 + dw), 0.0);
+      waveAl = dw * 0.25;
+
+      // Mimas 5:3 bending wave: inward-propagating vertical corrugation.
+      let db = 2.186 - r;
+      if (db > 0.0 && db < 0.015) {
+        let envB = smoothstep(0.0, 0.0012, db) * exp(-db / 0.0055);
+        let fBend = (2.0 * 320000.0 * db) / TAU;
+        let slopeB = cos(320000.0 * db * db - 5.0 * ang) * envB * lod(fp, fBend);
+        let sunSideB = dot(vec2f(cos(ang), sin(ang)), normalize(sd.xy + vec2f(1e-5, 0.0)));
+        bendShade = clamp(1.0 + slopeB * sunSideB * 0.12 / max(abs(sd.z), 0.08), 0.68, 1.32);
+      }
+    }
+
+    // Ultra-close-up 22-deg-canted self-gravity wakes ("Cassini straw") —
+    // integer azimuthal wavenumbers guarantee zero seam at +/-PI.
+    if (fp < 0.0018 && depth > 0.25) {
+      let wakeFade = smoothstep(0.0018, 0.00018, fp) * smoothstep(0.25, 0.65, depth);
+      let pRing = p.xy / b.e.x;
+      let nWake = vnoise(vec3f(pRing * 120.0, b.s.w)) * 2.0;
+      let w1 = sin(r * 14000.0 + ang * 9200.0 + nWake);
+      let w2 = sin(r * 32000.0 + ang * 21000.0 - nWake * 1.4);
+      let wakeTex = w1 * 0.16 * lod(fp, 2200.0) + w2 * 0.10 * lod(fp, 5100.0);
+      depth = max(depth * (1.0 + wakeTex * wakeFade), 0.0);
+      waveAl += wakeTex * 0.25 * wakeFade;
+    }
+
+    hue = saturnRingTint(warmth, r);
+  } else {
+    depth = ringDensity(r, b.s.w, b.k.w, ang, fp);
+  }
+
+  if (depth < 0.0015) { discard; }
+
+  // Planet shadow on the ring plane with physical solar penumbra + subtle
+  // warm stratospheric refraction fringe along the umbra edge.
   var shadow = 1.0;
+  var shadowCol = vec3f(1.0);
   let dAlong = dot(pe, sde);
   if (dAlong < 0.0) {
     let perp = sqrt(max(dot(pe, pe) - dAlong * dAlong, 0.0));
-    let pen = clamp(0.0012 + (-dAlong) * 0.0016, 0.0012, 0.020) + fperp * 1.3;
-    shadow = smoothstep(1.0 - pen, 1.0 + pen * 0.4, perp);
-    // the terminator side of the shadow (dAlong -> 0) is antialiased too
+    let pen = clamp((-dAlong) * U.misc.z * 1.15, 0.0005, 0.015) + fperp * 1.15;
+    shadow = smoothstep(1.0 - pen, 1.0 + pen * 0.45, perp);
     shadow = mix(1.0, shadow, smoothstep(0.0, falong * 1.5 + 1e-5, -dAlong));
-    // Ring particles scatter a little light even inside the planet's shadow.
-    shadow = mix(0.030, 1.0, shadow);
+    let refract = smoothstep(0.02, 0.28, shadow) * (1.0 - smoothstep(0.28, 0.85, shadow));
+    shadowCol = mix(vec3f(0.008, 0.007, 0.006), vec3f(1.0), shadow) + vec3f(0.085, 0.038, 0.012) * refract;
   }
+
   let viewDir = normalize(w2b(b, rd));
   let cosT = dot(viewDir, sd);
-  // Classical slab reflectance: I/F = w * mu0/(mu0+mu) * [1-exp(-tau(1/mu0+1/mu))]
-  // with a forward lobe and an opposition surge. This keeps the C ring properly
-  // translucent, saturates the B ring, and brightens the ansae at grazing view.
-  let mu0 = max(abs(sd.z), 0.012);
-  let muV = max(abs(rdo.z), 0.012);
+  let mu0 = max(abs(sd.z), 0.006);
+  let muV = max(abs(rdo.z), 0.006);
   let tau = max(depth * b.g.w, 0.0);
-  // Optically negligible ring material must not write depth: otherwise an
-  // almost invisible ring plane cuts a hard line through the atmosphere pass
-  // that is drawn afterwards.
   let minTau = select(0.0030, 0.0003, b.k.w >= 0.5);
   if (tau < minTau) { discard; }
   let edgeFade = edge * select(1.0, smoothstep(0.0003, 0.003, tau), b.k.w >= 0.5);
-  var alb = 0.60;
-  var hue = vec3f(0.55, 0.51, 0.46);
-  if (b.k.w < 0.5) {
-    // Saturn, true colour (Cassini ISS): the D and inner C rings are dark
-    // brown-grey regolith, the C ring warms and brightens outward, the B ring
-    // is the brightest cream-white ice in the system, the Cassini division is
-    // neutral grey dust, the A ring a slightly cooler white, and the F ring
-    // fresh blue-white ice.
-    if (r < 1.240) {
-      hue = vec3f(0.46, 0.41, 0.36); alb = 0.26;
-    } else if (r < 1.310) {
-      let t1 = smoothstep(1.240, 1.310, r);
-      hue = mix(vec3f(0.42, 0.37, 0.33), vec3f(0.52, 0.47, 0.41), t1);
-      alb = mix(0.24, 0.34, t1);
-    } else if (r < 1.527) {
-      let t1 = smoothstep(1.310, 1.500, r);
-      hue = mix(vec3f(0.50, 0.44, 0.37), vec3f(0.78, 0.70, 0.56), t1);
-      alb = mix(0.32, 0.56, t1);
-    } else if (r < 1.640) {
-      let t1 = smoothstep(1.527, 1.640, r);
-      hue = mix(vec3f(0.92, 0.85, 0.69), vec3f(1.00, 0.945, 0.815), t1);
-      alb = mix(0.66, 0.82, t1);
-    } else if (r < 1.951) {
-      let t1 = smoothstep(1.660, 1.930, r);
-      hue = mix(vec3f(1.00, 0.945, 0.815), vec3f(1.00, 0.975, 0.915), t1);
-      alb = mix(0.86, 0.97, t1);
-    } else if (r < 2.027) {
-      hue = vec3f(0.57, 0.555, 0.53); alb = 0.34;
-    } else if (r < 2.270) {
-      let t1 = smoothstep(2.035, 2.230, r);
-      hue = mix(vec3f(0.89, 0.88, 0.84), vec3f(0.96, 0.965, 0.97), t1);
-      alb = mix(0.82, 0.92, t1);
-    } else {
-      hue = vec3f(0.84, 0.91, 1.0); alb = 0.62;
-    }
-  } else if (b.k.w < 1.5) {
-    // Uranus's rings: icy-rocky neutral/cool slate, noticeably brighter epsilon ring.
+
+  if (b.k.w >= 0.5 && b.k.w < 1.5) {
     let epsBand = smoothstep(1.94, 2.02, r);
     hue = mix(vec3f(0.60, 0.68, 0.78), vec3f(0.78, 0.85, 0.92), epsBand);
     alb = mix(0.32, 0.48, epsBand);
-  } else if (b.k.w < 2.5) {
+  } else if (b.k.w >= 1.5 && b.k.w < 2.5) {
     hue = vec3f(0.48, 0.56, 0.72); alb = 0.13;
-  } else {
+  } else if (b.k.w >= 2.5) {
     hue = vec3f(0.76, 0.62, 0.48); alb = 0.10;
   }
-  // Phase function: a broad forward lobe plus the narrow opposition surge
-  // that is the signature of the Saturnian regolith (the rings brighten by
-  // ~1.4x within a few degrees of zero phase, which is when the ansae read
-  // brightest in the telescope).
-  let ph = 0.48 + 0.40 * cosT + 1.55 * pow(max(clamp01(cosT), 1e-6), 8.0);
-  let opp = 1.0 + 0.60 * sqr(max(clamp01(-cosT), 1e-6)) + 1.40 * pow(max(clamp01(-cosT), 1e-6), 22.0);
-  // Total slab reflectance/transmittance from the runtime doubling/adding LUT.
-  // The LUT already contains all scattering orders; the phase and opposition
-  // terms only restore the angular dependence that the two-stream model does
-  // not carry. This replaces the old single-scattering + Hapke patchwork.
+
   let wSingle = clamp(alb, 0.02, 0.98);
-  let km = ringDoubling(tau, wSingle);
-  let geom = clamp(2.0 * mu0 / (mu0 + muV), 0.0, 2.0);
-  let msLift = select(1.0, mix(1.0, 1.75, clamp01(tau * 0.8) * (1.0 - smoothstep(0.04, 0.42, mu0))), b.k.w < 0.5);
-  let refl = km.x * geom * msLift * (0.52 + 0.62 * ph) * opp * select(1.75, 2.05, b.k.w < 0.5);
-  // Albedo structure: radial ringlets at several scales, faded before they can
-  // alias. The optically thick B ring shows its internal structure here rather
-  // than in the optical depth.
-  let detail = clamp(1.0 - fp * 1400.0, 0.0, 1.0);
-  let detail2 = clamp(1.0 - fp * 5200.0, 0.0, 1.0);
-  // Generic ringlets for Uranus, Neptune and Jupiter. Saturn replaces them
-  // with its own straw below, and a faded octave is never evaluated.
-  var lane = 0.80;
-  if (b.k.w >= 0.5) {
-    if (detail > 0.0) { lane += 0.36 * (fbm(vec3f(r * 1300.0 + b.s.w, r * 340.0, 4.1), 3) - 0.5) * detail; }
-    if (detail2 > 0.0) { lane += 0.18 * (fbm(vec3f(r * 5200.0, 3.7, b.s.w), 2) - 0.5) * detail2; }
-  }
+  var ringRadiance = vec3f(0.0);
+  var slabOpacity = 1.0 - exp(-tau / muV);
+
   if (b.k.w < 0.5) {
-    // Saturn's B ring is optically thick, so its internal structure shows up as
-    // albedo ("straw") rather than as optical depth. The ~2600 km octave paints
-    // the classical banded look at every zoom; each finer octave is antialiased
-    // by its own footprint weight.
-    let coarse = ringNoise(r, 22.0, fp, b.s.w);
-    lane = 0.92 + 0.62 * coarse
-      + 0.66 * ringNoise(r, 66.0, fp, b.s.w + 3.0)
-      + 0.52 * ringNoise(r, 200.0, fp, b.s.w + 7.0)
-      + 0.36 * ringNoise(r, 620.0, fp, b.s.w + 11.0)
-      + 0.20 * ringNoise(r, 1900.0, fp, b.s.w + 17.0);
-    // radial colour drift: the C ring is browner, the outer A ring bluer
-    hue *= 1.0 + coarse * vec3f(-0.12, -0.03, 0.14);
-    // The ice is stained by organics and silicates: tan in the B ring, a
-    // greyer sand in the A ring, never neutral white.
-    hue *= mix(vec3f(1.04, 0.93, 0.76), vec3f(1.0, 0.95, 0.86), smoothstep(1.95, 2.05, r));
-    // The tenuous C ring and Cassini division stay visible as brown-grey veils.
-    lane *= mix(1.8, 1.0, smoothstep(0.08, 0.45, tau));
-    // Spokes (Voyager, Cassini): clouds of charged micron dust levitated
-    // over the B ring. They appear only within ~15 deg of equinox, when the
-    // ring is weakly lit; they form on the dawn ansa as the ring leaves the
-    // planet's shadow, co-rotate with the magnetic field (10.66 h) and shear
-    // into wedges as the dust settles back onto Keplerian orbits; they last
-    // a few hours. The fine dust darkens the ring in backscatter and glows
-    // in forward scatter.
-    let season = 1.0 - smoothstep(0.10, 0.26, abs(sd.z));
+    // Two-sided physical Cassini radiative transfer for Saturn's rings.
+    let cosAlpha = clamp(-cosT, -1.0, 1.0);
+    let sinAlpha = sqrt(max(1.0 - cosAlpha * cosAlpha, 0.0));
+    let tanHalfA = sinAlpha / max(1.0 + cosAlpha, 1e-3);
+    let opp = 1.0 + 0.42 / (1.0 + tanHalfA / 0.075) + 0.28 / (1.0 + tanHalfA / 0.012);
+    let pMacro = phaseHG(cosAlpha, 0.30) * (4.0 * PI) * opp;
+    let pDust = phaseHG(cosT, 0.68) * (4.0 * PI) * 0.55 + phaseHG(cosT, 0.88) * (4.0 * PI) * 0.14 + 0.25;
+    let pSingle = mix(pMacro, pDust, dust * 0.72) + dust * pDust * 0.55 * smoothstep(0.20, 0.95, cosT);
+
+    // Effective solar cosine for finite-roughness particle facets (Salo & Karjalainen).
+    let mu0Geom = mix(mu0, pow(max(mu0, 1e-4), 0.65), 0.45) * smoothstep(0.0002, 0.0045, mu0);
+    let tauEff = tau / max(0.36 * (mu0 + muV), 0.12);
+    let tauMs = clamp(tauEff, 0.0, 4.5);
+    let km = ringDoubling(tauMs, wSingle);
+
+    // Lit-face single + chromatic multiple scattering.
+    let gRefl = (mu0Geom / max(mu0Geom + muV, 1e-4)) * (1.0 - exp(-tau * (1.0 / mu0 + 1.0 / muV)));
+    let ssRefl = wSingle * pSingle * 0.25 * gRefl;
+    let msRefl = max(km.x - 0.25 * wSingle * (1.0 - exp(-2.0 * tauMs)), 0.0)
+      * (2.0 * mu0Geom / max(mu0Geom + muV, 1e-4)) * (0.45 + 0.55 * wSingle);
+    var litCol = hue * (ssRefl * 2.30) + (hue * hue) * (msRefl * 1.25);
+
+    // Unlit-face exact singularity-free Chandrasekhar diffuse transmission + MS seepage.
+    let aT = tau / muV;
+    let bT = tau / mu0;
+    let dT = abs(aT - bT);
+    let ratioT = select((1.0 - exp(-dT)) / max(dT, 1e-6), 1.0 - 0.5 * dT + dT * dT / 6.0, dT < 1e-3);
+    let gTrans = aT * exp(-min(aT, bT)) * ratioT;
+    let ssTrans = wSingle * pSingle * 0.25 * gTrans;
+    let deepAtten = exp(-max(tauEff - 4.5, 0.0) * 0.35);
+    let diffT = max(km.y - exp(-tauMs), 0.0) * deepAtten;
+    let msTrans = diffT * (2.0 * mu0Geom / max(mu0Geom + muV, 1e-4)) * (0.35 + 0.65 * wSingle);
+    var unlitCol = hue * (ssTrans * 2.35) + (hue * hue) * (msTrans * 1.15);
+
+    // Smooth cross-plane transition across exact grazing elevation.
+    let planeCross = smoothstep(0.0, 0.006, min(abs(rdo.z), abs(sd.z)));
+    let litW = mix(0.5, select(0.0, 1.0, rdo.z * sd.z < 0.0), planeCross);
+    var scattered = mix(unlitCol, litCol, litW);
+
+    // A-ring azimuthal quadrupole brightness asymmetry from trailing wakes.
+    let viewAz = atan2(-rdo.y, -rdo.x);
+    let quad = sin(2.0 * (ang - viewAz) - 0.76);
+    let aMask = smoothstep(2.02, 2.06, r) * (1.0 - smoothstep(2.26, 2.275, r));
+    scattered *= 1.0 + 0.10 * aMask * quad * smoothstep(0.05, 0.42, muV);
+
+    // Subtle B-ring seasonal spokes near equinox.
+    let season = 1.0 - smoothstep(0.08, 0.28, abs(sd.z));
     if (season > 0.0) {
-      // the body frame already co-rotates with the magnetic field (System III)
-      let rot = ang;
-      // Keplerian shear relative to synchronous orbit (1.86 Rs): age-scaled
-      let shear = (pow(1.86 / r, 1.5) - 1.0) * 0.6;
-      let a = rot - shear;
+      let shear = (pow(1.86 / max(r, 1.1), 1.5) - 1.0) * 0.6;
+      let a = ang - shear;
       let life = U.misc.x * 5.0;
       let streak = fbm(vec3f(cos(a) * 46.0, sin(a) * 46.0, r * 3.2 + life * 0.08), 3);
-      let band = smoothstep(1.70, 1.76, r) * (1.0 - smoothstep(1.93, 1.98, r));
+      let band = smoothstep(1.68, 1.75, r) * (1.0 - smoothstep(1.93, 1.98, r));
       let sunAz = atan2(sd.y, sd.x);
-      // dawn ansa: 90 deg ahead of the anti-sun point in the sense of rotation
       let dawn = 0.30 + 0.70 * smoothstep(-0.2, 0.9, cos(ang - (sunAz + PI + 0.5 * PI)));
       let spk = smoothstep(0.50, 0.68, streak) * band * season * dawn * lod(fp, 46.0);
       let fwd = smoothstep(-0.15, 0.55, cosT);
-      lane *= mix(1.0 - 0.42 * spk, 1.0 + 1.6 * spk, fwd);
+      scattered *= mix(1.0 - 0.42 * spk, 1.0 + 1.5 * spk, fwd);
     }
+
+    scattered *= clamp(1.0 + waveAl, 0.72, 1.32) * bendShade;
+    let selfShadow = select(1.0, ringSelfShadow(b, p, sd), (i32(U.origin.w + 0.5) & 4) == 0);
+    let shine = hue * alb * ringPlanetShine(b, pe, sd) * (1.0 - exp(-tau / max(muV, 0.08))) * mix(0.68, 1.0, litW);
+    ringRadiance = scattered * shadowCol * selfShadow + shine;
+  } else {
+    // Non-Saturn tenuous/narrow rings (Uranus, Neptune, Jupiter, Haumea).
+    let ph = 0.48 + 0.40 * cosT + 1.55 * pow(max(clamp01(cosT), 1e-6), 8.0);
+    let opp = 1.0 + 0.60 * sqr(max(clamp01(-cosT), 1e-6)) + 1.40 * pow(max(clamp01(-cosT), 1e-6), 22.0);
+    let km = ringDoubling(tau, wSingle);
+    let geom = clamp(2.0 * mu0 / (mu0 + muV), 0.0, 2.0);
+    let refl = km.x * geom * (0.52 + 0.62 * ph) * opp * 1.75;
+    let detail = clamp(1.0 - fp * 1400.0, 0.0, 1.0);
+    let detail2 = clamp(1.0 - fp * 5200.0, 0.0, 1.0);
+    var lane = 0.80;
+    if (detail > 0.0) { lane += 0.36 * (fbm(vec3f(r * 1300.0 + b.s.w, r * 340.0, 4.1), 3) - 0.5) * detail; }
+    if (detail2 > 0.0) { lane += 0.18 * (fbm(vec3f(r * 5200.0, 3.7, b.s.w), 2) - 0.5) * detail2; }
+    var trans = 0.0;
+    if (rdo.z * sd.z > 0.0) {
+      let diffT = max(km.y - exp(-tau), 0.0) + (1.0 - exp(-tau)) * wSingle * 0.30;
+      trans = diffT * geom * (0.20 + 1.10 * pow(max(clamp01(cosT), 1e-6), 5.0)) * 0.45;
+    }
+    let shine = alb * ringPlanetShine(b, pe, sd) * clamp(tau, 0.0, 1.0);
+    ringRadiance = hue * ((refl * lane + trans) * shadowCol + shine);
   }
-  let slabOpacity = 1.0 - exp(-tau / muV);
-  // The slab model has no vertical thickness, so a sheet seen nearly edge-on
-  // (muV -> 0) degenerates into an opaque wall: Neptune's tau~1e-2 dust would
-  // paint a hard dark band across the disc while adding almost no light.
-  // Those systems are geometrically and optically thin, so their coverage is
-  // the normal optical depth; Saturn's thick rings keep the full slab value.
+
   let opacity = select(slabOpacity, min(slabOpacity, tau), b.k.w >= 0.5);
-  // Backlit rings transmit light: looking at the unlit face, the tenuous C ring
-  // and Cassini division glow while the thick B ring stays dark.
-  var trans = 0.0;
-  if (rdo.z * sd.z > 0.0) {
-    // Backlit: only diffusely scattered transmittance (total T minus direct
-    // unattenuated exp(-tau)) illuminates the thin rings; otherwise tau -> 0
-    // would send T -> 1 and paint Neptune's tenuous ring as an opaque ribbon.
-    let diffT = max(km.y - exp(-tau), 0.0) + (1.0 - exp(-tau)) * wSingle * 0.30;
-    trans = diffT * geom * (0.20 + 1.10 * pow(max(clamp01(cosT), 1e-6), 5.0)) * 0.45;
-  }
-  // icy particles are translucent: the shadowed part still blocks starlight.
-  // The radiance is the slab's own emergent intensity, so it is NOT
-  // premultiplied: the blend lets it replace the background in proportion to
-  // the coverage (alpha), which is exactly the transfer equation. Scaling the
-  // radiance by alpha again would double-count the absorption and darken the
-  // tenuous rings.
-  // Saturnshine: the planet is a large, close source even when the rings are
-  // seen on their unlit face. It scales with the local optical depth, so the
-  // tenuous C ring and Cassini division gain little while the B ring lifts.
-  let shine = alb * ringPlanetShine(b, pe, sd) * clamp(tau, 0.0, 1.0);
-  let selfShadow = select(1.0, ringSelfShadow(b, p, sd), (i32(U.origin.w + 0.5) & 4) == 0);
+
   // Close to the camera the continuous sheet gives way to the individual
-  // fragments of W_RINGNEAR (they reach 0.12 R). A fade on distance alone is
-  // a circle around the camera, which at grazing view is a ruler-straight
-  // line across the screen; so the crossover runs in log distance over a wide
-  // band and is broken into clumps by noise fixed in the ring plane, as if the
-  // sheet dissolved into its self-gravity wakes. What is left near the camera
-  // is a dim, translucent floor of fine material between the boulders: the
-  // full sheet is very bright at grazing incidence, so the floor darkens the
-  // background more than it adds light.
+  // 3D fragments of W_RINGNEAR, broken along 22-deg wake clumps.
   var nearC = 1.0;
   var nearA = 1.0;
   if (b.k.w < 0.5) {
     let q = vec3f(p.xy / b.e.x, 0.0);
     let clump = vnoise(q * 45.0) * 0.65 + vnoise(q * 160.0 + 17.0) * 0.35;
-    let x = (log2(max(t / b.e.x, 1e-6)) - log2(0.022)) / (log2(0.17) - log2(0.022));
-    var near = smoothstep(-0.15, 1.15, x + (clump - 0.5) * 0.45);
+    let x = (log2(max(t / b.e.x, 1e-6)) - log2(0.014)) / (log2(0.28) - log2(0.014));
+    var near = smoothstep(-0.15, 1.15, x + (clump - 0.5) * 0.48);
     near *= near;
-    // high above the plane there are no fragments to hand over to
     near = max(near, smoothstep(0.012, 0.045, abs(ro.z) / b.e.x));
-    nearC = mix(0.07, 1.0, near);
-    nearA = mix(0.30 * clamp(tau, 0.0, 1.0), 1.0, near);
+    nearC = mix(0.36, 1.0, near);
+    nearA = mix(0.32 * clamp(tau, 0.0, 1.0), 1.0, near);
   }
   if (nearA < 0.004) { discard; }
-  o.col = vec4f(hue * b.s.x * ((refl * lane + trans) * shadow * selfShadow + shine) * edgeFade * nearC, opacity * edgeFade * nearA);
+  o.col = vec4f(ringRadiance * b.s.x * edgeFade * nearC, opacity * edgeFade * nearA);
   // The fragments sit on both sides of the plane, so a thinned sheet must not
   // hide the ones below it; it still has to pass the depth test of the planet
-  // behind it (a far depth would cut it out wherever the globe is behind).
-  let behind = select(1e-9, depthOf(planetHit.x / rdoELen * 0.9995, rd), planetHit.x > 0.0);
+  // behind it (including the 1-px atmospheric limb zone).
+  let behind = select(1e-9, depthOf(planetHit.x / rdoELen * 0.9995, rd), planetHit.x > 0.0)
+    + select(0.0, depthOf(limbHit.x / rdoELen * 0.9995, rd), planetHit.x <= 0.0 && limbHit.x > 0.0);
   o.d = select(depthOf(t, rd), behind, nearA < 0.999);
   return o;
 }
@@ -3334,10 +3366,11 @@ struct RP { v: vec4f, w: vec4f }; // body slot, wrapped time, count, period at 1
 @group(0) @binding(5) var sRingLut: sampler;
 @group(0) @binding(6) var<storage, read> VIS: array<u32>;
 @group(0) @binding(7) var<storage, read> UPD: array<vec4f>;
-// Normal optical depth from the same runtime LUT as the analytic ring surface.
-fn particleTau(b: Body, r: f32) -> f32 {
+// Normal optical depth and spectral sample from the shared Saturn LUT.
+fn particleLut(b: Body, r: f32) -> vec4f {
   let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
-  return textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0).r * 4.5;
+  let raw = textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0);
+  return vec4f(raw.r * 4.5, raw.g, raw.b, raw.a);
 }
 fn b2w(b: Body, v: vec3f) -> vec3f { return vec3f(dot(b.m0.xyz, v), dot(b.m1.xyz, v), dot(b.m2.xyz, v)); }
 fn w2b(b: Body, v: vec3f) -> vec3f { return vec3f(b.m0.x * v.x + b.m1.x * v.y + b.m2.x * v.z, b.m0.y * v.x + b.m1.y * v.y + b.m2.y * v.z, b.m0.z * v.x + b.m1.z * v.y + b.m2.z * v.z); }
@@ -3378,22 +3411,16 @@ struct O {
   o.tiny = 1.0 - smoothstep(0.65, 1.7, px);
   let style = b.k.w;
   var hue = vec3f(0.88, 0.84, 0.74);
+  var tauLocal = 0.0;
   if (style < 0.5) {
-    // Same regional palette as the analytic ring surface, so the boulders do
-    // not read as uniform confetti sprinkled over a coloured sheet.
-    if (r < 1.240) { hue = vec3f(0.46, 0.41, 0.36); }
-    else if (r < 1.310) { hue = vec3f(0.42, 0.37, 0.33); }
-    else if (r < 1.527) { hue = mix(vec3f(0.50, 0.45, 0.39), vec3f(0.74, 0.68, 0.57), smoothstep(1.310, 1.500, r)); }
-    else if (r < 1.640) { hue = mix(vec3f(0.88, 0.82, 0.68), vec3f(0.96, 0.91, 0.79), smoothstep(1.527, 1.640, r)); }
-    else if (r < 1.951) { hue = mix(vec3f(0.97, 0.92, 0.80), vec3f(1.00, 0.98, 0.92), smoothstep(1.660, 1.930, r)); }
-    else if (r < 2.027) { hue = vec3f(0.57, 0.555, 0.53); }
-    else if (r < 2.270) { hue = mix(vec3f(0.89, 0.88, 0.84), vec3f(0.96, 0.965, 0.97), smoothstep(2.035, 2.230, r)); }
-    else { hue = vec3f(0.84, 0.91, 1.0); }
+    let lut = particleLut(b, r);
+    tauLocal = lut.r;
+    hue = saturnRingTint(lut.b, r);
   }
   else if (style < 1.5) { hue = vec3f(0.62, 0.72, 0.83); }
   else if (style < 2.5) { hue = vec3f(0.52, 0.62, 0.78); }
   else { hue = vec3f(0.70, 0.58, 0.44); }
-  hue = mix(hue, vec3f(1.0, 0.95, 0.86), q1.y * 0.35);
+  hue = mix(hue, vec3f(0.98, 0.95, 0.89), q1.y * 0.25);
   let L = normalize(U.sun.xyz - wp);
   let toCam = normalize(U.cam.xyz - wp);
   // Backlit ring boulders must go dark; the old 0.55 floor kept every particle
@@ -3412,11 +3439,10 @@ struct O {
   // Ring self-shadowing: a boulder sits inside the slab, so roughly half the
   // local optical depth lies between it and the Sun. The tenuous C ring and the
   // gaps leave particles fully lit; the B ring buries them in its own material.
-  let tauLocal = select(0.0, particleTau(b, r), b.k.w < 0.5);
   let selfShadow = exp(-0.5 * tauLocal / max(abs(sd.z), 0.05));
   let ringCamD = length(U.cam.xyz - wp) / max(b.e.x, 1e-4);
-  let nearFade = select(1.0, smoothstep(0.05, 0.14, ringCamD), b.k.w < 0.5);
-  let bright = b.s.x * q1.x * clamp(b.g.w, 0.0, 1.0) * (0.24 + 0.90 * phase) * energy * shadow * selfShadow * nearFade * 0.70;
+  let nearFade = select(1.0, smoothstep(0.06, 0.22, ringCamD), b.k.w < 0.5);
+  let bright = b.s.x * q1.x * clamp(b.g.w, 0.0, 1.0) * (0.24 + 0.90 * phase) * energy * shadow * selfShadow * nearFade * 0.72;
   o.col = hue * bright;
   return o;
 }
@@ -3488,6 +3514,7 @@ struct O {
   @location(4) @interpolate(flat) sun: vec3f,    // direction to the Sun, world
   @location(5) @interpolate(flat) fill: vec4f,   // lit face of the ring plane, strength
   @location(6) @interpolate(flat) fade: f32,     // opacity fade across grid cascades & near clip
+  @location(7) @interpolate(flat) satShine: vec4f, // direction toward Saturn xyz, strength w
 };
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
@@ -3513,21 +3540,22 @@ struct O {
   let r = (f32(lane) + 0.1 + 0.8 * h.x) * cell;
   if (r < b.g.y || r > b.g.z) { return o; }
   let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
-  let tau = textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0).r * 4.5;
-  // gaps stay empty, the dense B ring is crowded
-  if (h2.x > min(tau * 1.4, 0.85)) { return o; }
+  let lut = textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0);
+  let tau = lut.r * 4.5;
+  let warmth = lut.b;
   let th = (f32(slot) + 0.1 + 0.8 * h.y) * cell / laneR + turn;
-  let local = vec3f(r * cos(th), r * sin(th), (h.z - 0.5) * cell * 0.5) * Rp;
+  // 22-deg-canted self-gravity wake clustering: boulders gather into wakes.
+  let wakePhase = r * 14000.0 + th * 9200.0;
+  let wakeBoost = 0.70 + 0.60 * (0.5 + 0.5 * sin(wakePhase));
+  if (h2.x > min(tau * 1.45 * wakeBoost, 0.88)) { return o; }
+  let halfH = min(cell * 0.30, 0.00045);
+  let local = vec3f(r * cos(th), r * sin(th), (h.z + h2.z - 1.0) * halfH) * Rp;
   let wp = b.c.xyz + b2w(b, local);
   let d = wp - U.cam.xyz;
   let zf = dot(d, U.fwd.xyz);
-  // a steep size distribution: many small pieces, a few large ones; radius stays
-  // physically fixed per fragment so turning or flying never shrinks/grows rocks.
-  let size = cell * Rp * (0.05 + 0.42 * pow(h2.y, 4.0));
+  let size = cell * Rp * (0.045 + 0.16 * pow(h2.y, 2.2) + 0.34 * pow(h2.y, 7.5));
   let dist = length(d);
   let rDist = dist / Rp;
-  // The outermost cascade hands over to the sheet: each fragment leaves at its
-  // own distance, so the boundary is ragged instead of a circle.
   let leave = select(0.0, fract(h3.x * 7.13 + h3.z * 3.7) - 0.5, level == 4u);
   var fade = 1.0 - smoothstep(reach * (0.68 + 0.26 * leave), reach * 0.98, rDist);
   if (level > 0u) { fade *= smoothstep(reach * 0.12, reach * 0.24, rDist); }
@@ -3537,100 +3565,131 @@ struct O {
   if (pix < 0.35) { return o; }
   let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
   let ndc = vec2f(dot(d, U.rgt.xyz) / U.rgt.w, dot(d, U.upv.xyz) / U.fwd.w) / zf;
-  // bounding radius 1.45 size plus a pixel, corrected for the perspective of
-  // a sphere seen off axis
   let ext = vec2f(1.0 / U.rgt.w, 1.0 / U.fwd.w) * (size * 1.45 / zf) * (dist / zf) + 2.0 * U.scr.zw;
   o.p = vec4f((ndc + corner * ext) * zf, U.upv.w, zf);
   o.centre = vec4f(d, size);
-  // random orientation: a uniformly distributed unit quaternion
-  let u1 = h3.x; let u2 = h3.y * TAU; let u3 = h3.z * TAU;
+  // Random orientation plus slow tumble (freezes when paused).
+  let u1 = h3.x; let u2 = h3.y * TAU; let u3 = h3.z * TAU + U.cam.w * (0.06 + 0.12 * (h.z - 0.5));
   o.rot = vec4f(sqrt(1.0 - u1) * sin(u2), sqrt(1.0 - u1) * cos(u2), sqrt(u1) * sin(u3), sqrt(u1) * cos(u3));
-  // elongated, flattened shapes: the ring particles are rubble, not spheres
-  o.axes = vec4f(1.0, 0.55 + 0.40 * h2.z, 0.35 + 0.35 * h.y, h3.x * 97.0 + h3.y * 13.0);
+  // Fractured, angular water-ice shards: elongated slabs & facets.
+  o.axes = vec4f(1.0, 0.52 + 0.42 * h2.z, 0.32 + 0.36 * h.y, h3.x * 97.0 + h3.y * 13.0);
   let L = normalize(U.sun.xyz - wp);
   o.sun = L;
-  // the planet's shadow
+  // Planet shadow with physical solar angular penumbra.
   let pe = w2b(b, wp - b.c.xyz) / b.e.xyz;
   let sd = normalize(w2b(b, L) / b.e.xyz);
   var shadow = 1.0;
   let along = dot(pe, sd);
-  if (along < 0.0) { shadow = mix(0.0, 1.0, smoothstep(0.995, 1.006, sqrt(max(dot(pe, pe) - along * along, 0.0)))); }
-  // The sunlit face of the ring below lights the fragments from that side;
-  // it is bright where the ring is dense and lit.
+  if (along < 0.0) {
+    let pen = max(0.0006, length(pe) * U.misc.z * 1.2);
+    shadow = mix(0.0, 1.0, smoothstep(1.0 - pen, 1.0 + pen, sqrt(max(dot(pe, pe) - along * along, 0.0))));
+  }
   let sz = w2b(b, L).z;
   let pole = b2w(b, vec3f(0.0, 0.0, select(-1.0, 1.0, sz >= 0.0)));
+  let selfSh = exp(-0.32 * tau / max(abs(sz), 0.14));
   o.fill = vec4f(pole, clamp(tau, 0.0, 1.5) * clamp(abs(sz) * 3.0, 0.0, 1.0) * shadow);
-  // Water ice stained by dust and organics, with the regional hue of the
-  // sheet they merge into: brown in the C ring, tan in the B ring, greyer in
-  // the Cassini division and the A ring. Albedos scatter from piece to piece,
-  // so the field is not a uniform white.
-  var ice = mix(vec3f(0.90, 0.84, 0.74), vec3f(0.95, 0.92, 0.86), h.z);
-  ice *= mix(vec3f(0.66, 0.58, 0.48), vec3f(1.0), smoothstep(1.44, 1.62, r));
-  ice *= mix(vec3f(1.0), vec3f(0.90, 0.90, 0.90), smoothstep(1.93, 2.06, r));
-  o.col = ice * (0.55 + 0.45 * h2.z) * b.s.x * shadow;
+  // Directional golden Saturnshine from the parent planet's lit face.
+  let toSat = normalize(b.c.xyz - wp);
+  let satR = max(length(wp - b.c.xyz) / Rp, 1.05);
+  let satOmega = TAU * (1.0 - sqrt(max(1.0 - 1.0 / (satR * satR), 0.0)));
+  let satLit = 0.5 * (1.0 + clamp(dot(-toSat, L), -1.0, 1.0));
+  o.satShine = vec4f(toSat, (satOmega / PI) * satLit * 0.22 * b.s.x);
+  // Match the exact Cassini regional colour of the continuous ring sheet.
+  let ice = saturnRingTint(warmth, r) * mix(vec3f(0.95, 0.93, 0.90), vec3f(1.04, 1.02, 0.99), h.z);
+  o.col = ice * (0.78 + 0.22 * h2.z) * b.s.x * shadow * mix(0.76, 1.0, selfSh);
   o.fade = fade;
   return o;
 }
-fn rockSdf(p: vec3f, axes: vec3f, seed: f32) -> f32 {
-  // ellipsoid distance (good enough near the surface) minus lumpy relief
+fn rockSdf(p: vec3f, axes: vec3f, seed: f32) -> vec2f {
+  // Angular fractured crystalline water-ice chunk: polyhedral cleavage planes
+  // blended with an irregular ellipsoid and broad ridge folds (no spongy pits).
   let q = p / axes;
-  let e = (length(q) - 1.0) * min(axes.x, min(axes.y, axes.z));
-  let s = p * 2.1 + seed;
-  let lump = (vnoise(s) - 0.5) * 0.26 + (vnoise(s * 2.3 + 7.0) - 0.5) * 0.17 + (vnoise(s * 5.3 + 3.0) - 0.5) * 0.08;
-  return e - lump;
+  let minAx = min(axes.x, min(axes.y, axes.z));
+  let e = (length(q) - 1.0) * minAx;
+  let slab = (max(abs(q.x * 0.88 + q.y * 0.34), max(abs(q.y * 0.92 - q.z * 0.38), abs(q.z * 0.86 + q.x * 0.26))) - 0.96) * minAx;
+  let base = mix(e, slab, 0.34);
+  let s = p * 1.15 + seed;
+  let f0 = abs(vnoise(s) - 0.5) * 0.32;
+  let f1 = abs(vnoise(s * 1.9 + 5.7) - 0.5) * 0.14;
+  return vec2f(base - f0 - f1 + 0.09, clamp01((f0 + f1) * 3.0));
 }
 struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 @fragment fn fs(in: O) -> FO {
   var o: FO;
   let rd = rayDir(in.p.xy);
   let size = in.centre.w;
-  // ray in the fragment's own frame, in units of its size
   let ro = qrot(in.rot, -in.centre.xyz, -1.0) / size;
   let rl = qrot(in.rot, rd, -1.0);
   let bs = raySphere(ro, rl, 1.40);
   if (bs.y <= 0.0) { discard; }
-  // world size of one pixel per unit distance, in fragment units
   let pixAng = 2.0 * U.fwd.w / U.scr.y;
   var t = max(bs.x, 0.0);
   var minD = 1e9;
   var minT = t;
   var hit = false;
   for (var i = 0; i < 48; i++) {
-    let dd = rockSdf(ro + rl * t, in.axes.xyz, in.axes.w);
-    // track the closest miss relative to the pixel cone, for the coverage
+    let dd = rockSdf(ro + rl * t, in.axes.xyz, in.axes.w).x;
     let cone = dd / max(t * pixAng, 1e-6);
     if (cone < minD) { minD = cone; minT = t; }
-    // cone tracing: a quarter of a pixel is as close as anyone can see
     if (dd < max(0.0015, t * pixAng * 0.25)) { hit = true; break; }
     t += dd * 0.75;
     if (t > bs.y) { break; }
   }
-  // a march that ran out of steps inside the outline is still a hit
   if (!hit && minD < 0.0) { hit = true; t = minT; }
-  // analytic coverage of the silhouette: no stair steps along the outline
   let cover = select(clamp(0.5 - minD, 0.0, 1.0), 1.0, hit);
   if (cover < 0.01) { discard; }
   let tc = select(minT, t, hit);
   let pl = ro + rl * tc;
   let ee = vec2f(0.012, -0.012);
-  let n = normalize(ee.xyy * rockSdf(pl + ee.xyy, in.axes.xyz, in.axes.w) + ee.yyx * rockSdf(pl + ee.yyx, in.axes.xyz, in.axes.w)
-    + ee.yxy * rockSdf(pl + ee.yxy, in.axes.xyz, in.axes.w) + ee.xxx * rockSdf(pl + ee.xxx, in.axes.xyz, in.axes.w));
+  let s0 = rockSdf(pl + ee.xyy, in.axes.xyz, in.axes.w);
+  let s1 = rockSdf(pl + ee.yyx, in.axes.xyz, in.axes.w);
+  let s2 = rockSdf(pl + ee.yxy, in.axes.xyz, in.axes.w);
+  let s3 = rockSdf(pl + ee.xxx, in.axes.xyz, in.axes.w);
+  var n = normalize(ee.xyy * s0.x + ee.yyx * s1.x + ee.yxy * s2.x + ee.xxx * s3.x);
+  let facet = 0.25 * (s0.y + s1.y + s2.y + s3.y);
+  let pixPx = 1.0 / max(tc * pixAng, 1e-6);
+  if (pixPx > 8.0) {
+    let microFade = smoothstep(8.0, 28.0, pixPx);
+    let epsM = 0.04;
+    let m0 = vnoise(pl * 8.0 + in.axes.w);
+    let mg = vec3f(
+      vnoise((pl + vec3f(epsM, 0.0, 0.0)) * 8.0 + in.axes.w) - m0,
+      vnoise((pl + vec3f(0.0, epsM, 0.0)) * 8.0 + in.axes.w) - m0,
+      vnoise((pl + vec3f(0.0, 0.0, epsM)) * 8.0 + in.axes.w) - m0,
+    ) / epsM;
+    n = normalize(n - (mg - n * dot(mg, n)) * 0.045 * microFade);
+  }
   let Ll = qrot(in.rot, in.sun, -1.0);
   let Fl = qrot(in.rot, in.fill.xyz, -1.0);
+  let Sl = qrot(in.rot, in.satShine.xyz, -1.0);
   let V = -rl;
-  // icy regolith: between Lambert and Lommel-Seeliger, so the terminator is
-  // crisp and the lit side is evenly bright
+  // Icy regolith diffuse: Lommel-Seeliger + Lambert blend with clean sunlit ice.
   let mu0 = max(dot(n, Ll), 0.0);
   let mu = max(dot(n, V), 0.05);
   let direct = mix(mu0, 2.0 * mu0 / (mu0 + mu), 0.45);
-  // light from the sunlit ring sheet and a touch of Saturnshine
-  let ringFill = in.fill.w * 0.16 * (0.5 + 0.5 * dot(n, Fl));
-  let tex = 0.80 + 0.40 * vnoise(pl * 9.0 + in.axes.w) - 0.07 * smoothstep(0.55, 0.85, vnoise(pl * 3.0 - in.axes.w));
-  let col = in.col * tex * (direct * 1.05 + ringFill + 0.012);
+  // GGX crystalline water-ice specular glints on cleavage facets.
+  let H = normalize(Ll + V);
+  let nh = clamp(dot(n, H), 0.0, 1.0);
+  let rough = mix(0.60, 0.20, clamp01(facet * 1.1 + vnoise(pl * 5.0 + in.axes.w) * 0.30));
+  let a = rough * rough;
+  let a2 = a * a;
+  let dG = a2 / (PI * sqr(nh * nh * (a2 - 1.0) + 1.0) + 1e-6);
+  let fres = 0.03 + 0.97 * pow(max(1.0 - max(dot(n, V), 0.0), 1e-6), 5.0);
+  let spec = dG * fres * 0.26 * smoothstep(0.0, 0.18, mu0);
+  // Subsurface icy rim translucency when grazing sunlight from behind.
+  let sss = pow(max(1.0 - mu, 1e-6), 3.0) * pow(max(dot(V, -Ll), 0.0), 2.5) * 0.36;
+  // Ring-plane bounce, directional golden Saturnshine, and frost mottling.
+  let ringFill = in.fill.w * 0.18 * (0.5 + 0.5 * dot(n, Fl));
+  let satFill = vec3f(1.0, 0.89, 0.72) * in.satShine.w * (0.15 + 0.85 * max(dot(n, Sl), 0.0));
+  let ao = mix(0.80, 1.0, facet);
+  let frost = mix(vec3f(0.96, 0.91, 0.83), vec3f(1.03, 1.02, 1.00), facet);
+  let grain = 0.92 + 0.16 * vnoise(pl * 6.0 + in.axes.w);
+  let litTerm = direct * 1.12 + ringFill + sss + 0.010;
+  let col = in.col * frost * grain * ao * litTerm
+    + vec3f(0.98, 0.98, 1.0) * spec * (in.col * 1.6)
+    + satFill * ao;
   let alpha = cover * in.fade;
   o.col = vec4f(col * alpha, alpha);
-  // only the solid core writes depth, so a soft rim never hides a fragment
-  // that is drawn later behind it
   o.d = select(1e-9, depthOf(tc * size, rd), alpha > 0.5);
   return o;
 }

@@ -84,44 +84,304 @@ function saturnRingAlbedo(radius) {
   return 0.62;
 }
 
+function ringHash1D(n) {
+  const x = sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - floor(x);
+}
+
+function ringValueNoise1D(x) {
+  const i = floor(x);
+  const f = x - i;
+  const u = f * f * (3 - 2 * f);
+  return mix(ringHash1D(i), ringHash1D(i + 1), u) * 2 - 1;
+}
+
+function ringBandNoise(r, seed) {
+  const b0 = ringValueNoise1D(r * 18 + seed * 1.3);
+  const b1 = ringValueNoise1D(r * 55 + seed * 3.7 + 11.1);
+  const b2 = ringValueNoise1D(r * 145 + seed * 7.1 + 29.3);
+  const b3 = ringValueNoise1D(r * 380 + seed * 13.3 + 53.7);
+  const b4 = ringValueNoise1D(r * 960 + seed * 19.9 + 89.1);
+  return {
+    coarse: b0 * 0.60 + b1 * 0.40,
+    mid: b2 * 0.62 + b3 * 0.38,
+    fine: b3 * 0.45 + b4 * 0.55,
+  };
+}
+
+const ringPlateau = (r, start, end, edge = 0.0010) =>
+  smoothstep(start - edge, start + edge, r) * (1 - smoothstep(end - edge, end + edge, r));
+
+const ringGap = (r, center, halfWidth, depth = 0.96, edgeScale = 0.35) =>
+  1 - depth * (1 - smoothstep(halfWidth * edgeScale, halfWidth, abs(r - center)));
+
+const ringPeak = (r, center, halfWidth, amp) => {
+  const q = (r - center) / halfWidth;
+  return abs(q) > 4.5 ? 0 : amp * exp(-q * q);
+};
+
 /**
- * Build a 1D Saturn optical-depth lookup table entirely at runtime. The same
- * region boundaries and named gaps as `saturnRingTau` are used, but without
- * the per-pixel filament octaves: this is the table sampled by shadow rays,
- * which are evaluated many times per atmosphere pixel. No texture file is
- * involved; the texture is generated from this function at boot.
+ * Build a 1D multi-channel Saturn radial profile lookup table at runtime:
+ *   values: normal optical depth tau (0..4.5)
+ *   albedo: single-scattering albedo omega (0.05..0.96)
+ *   warmth: Cassini ISS spectral slope (-1 cool ice .. +1 warm champagne-ochre)
+ *   dust:   micron-dust fraction (0..1) for Mie forward scattering
+ * No external texture file is involved; the mipmapped rgba16float GPU texture
+ * is built from this function at boot.
  */
 function buildSaturnRingLut(size = 4096) {
   const inner = 1.110;
   const outer = 2.330;
   const values = new Float32Array(size);
-  const gaps = SATURN_GAPS;
+  const albedo = new Float32Array(size);
+  const warmth = new Float32Array(size);
+  const dust = new Float32Array(size);
+
+  const cPlateaus = [
+    [1.242, 1.281, 0.135],
+    [1.401, 1.409, 0.100],
+    [1.416, 1.424, 0.110],
+    [1.432, 1.441, 0.120],
+    [1.448, 1.454, 0.110],
+    [1.473, 1.482, 0.140],
+    [1.486, 1.493, 0.130],
+    [1.500, 1.507, 0.170],
+  ];
+
   for (let i = 0; i < size; i++) {
     const r = inner + (outer - inner) * (i / (size - 1));
+    const bands = ringBandNoise(r, 5.6);
     let tau = 0;
-    if (r >= 1.110 && r < 1.238) tau = 0.004 + 0.032 * clamp((r - 1.170) / 0.067, 0, 1);
-    else if (r < 1.527) {
-      tau = 0.050
-        + 0.135 * clamp((r - 1.240) / 0.018, 0, 1) * (1 - clamp((r - 1.283) / 0.029, 0, 1))
-        + 0.050 * clamp((r - 1.395) / 0.030, 0, 1)
-        + 0.095 * clamp((r - 1.470) / 0.030, 0, 1);
-    } else if (r < 1.951) {
-      tau = 1.20 + 1.35 * clamp((r - 1.630) / 0.060, 0, 1)
-        + 0.65 * clamp((r - 1.850) / 0.080, 0, 1)
-        - 0.55 * clamp((r - 1.936) / 0.015, 0, 1);
-    } else if (r < 2.027) tau = 0.050 + 0.030 * clamp((r - 1.975) / 0.045, 0, 1);
-    else if (r < 2.269) {
-      tau = 0.38 + 0.16 * clamp((r - 2.035) / 0.040, 0, 1)
-        + 0.20 * clamp((r - 2.190) / 0.025, 0, 1)
-        - 0.10 * clamp((r - 2.250) / 0.016, 0, 1);
+    let alb = 0.35;
+    let warm = 0;
+    let dst = 0.10;
+
+    if (r < 1.238) {
+      // D ring: faint dusty veil + discrete D68, D72, D73 ringlets.
+      const wD = ringPlateau(r, 1.112, 1.237, 0.004);
+      tau = wD * (0.003 + 0.022 * smoothstep(1.165, 1.236, r))
+        + ringPeak(r, 1.1230, 0.0016, 0.022)
+        + ringPeak(r, 1.1900, 0.0018, 0.028)
+        + ringPeak(r, 1.2140, 0.0016, 0.024);
+      alb = 0.24;
+      warm = -0.10;
+      dst = 0.88;
+    } else if (r < 1.5265) {
+      // C ring: cool smoky crepe sheet with crisp plateaus + embedded ringlets.
+      const wC = ringPlateau(r, 1.2385, 1.5265, 0.0012);
+      let pTau = 0;
+      let pMask = 0;
+      for (const [ps, pe, pa] of cPlateaus) {
+        const w = ringPlateau(r, ps, pe, 0.0008);
+        pTau += w * pa;
+        pMask = max(pMask, w);
+      }
+      tau = wC * (0.055 + 0.055 * smoothstep(1.240, 1.515, r) + 0.14 * smoothstep(1.506, 1.5265, r) + pTau);
+      tau *= max(0.60, 1 + 0.14 * bands.coarse + 0.18 * bands.mid + 0.10 * bands.fine);
+      tau *= ringGap(r, 1.2870, 0.0030, 0.94)
+        * ringGap(r, 1.4565, 0.0022, 0.96)
+        * ringGap(r, 1.4700, 0.0014, 0.88)
+        * ringGap(r, 1.4955, 0.0014, 0.92);
+      const titan = ringPeak(r, 1.2882, 0.00050, 0.68);
+      const maxwell = ringPeak(r, 1.4577, 0.00045, 0.88);
+      tau += titan + maxwell;
+
+      alb = 0.26 + 0.15 * smoothstep(1.25, 1.52, r) + 0.07 * pMask + 0.03 * bands.mid;
+      warm = -0.22 + 0.25 * smoothstep(1.30, 1.52, r) + 0.15 * pMask + 0.08 * bands.coarse;
+      if (titan > 0.04) {
+        const k = clamp(titan / 0.68, 0, 1);
+        alb = mix(alb, 0.56, k);
+        warm = mix(warm, 0.15, k);
+      }
+      if (maxwell > 0.04) {
+        const k = clamp(maxwell / 0.88, 0, 1);
+        alb = mix(alb, 0.64, k);
+        warm = mix(warm, 0.35, k);
+      }
+      dst = 0.16;
+    } else if (r < 1.9510) {
+      // B ring: four distinct zones (B1 inner ramp, B2 bright plateau,
+      // B3 opaque core, B4 grooved outer zone with sharp dark lanes).
+      const wB = ringPlateau(r, 1.5265, 1.9510, 0.0008);
+      const b1ToB2 = smoothstep(1.638, 1.646, r);
+      const b2ToB3 = smoothstep(1.720, 1.730, r);
+      const b3ToB4 = smoothstep(1.830, 1.840, r);
+
+      const tauB1 = 0.88 + 0.72 * smoothstep(1.528, 1.635, r);
+      const tauB2 = 2.15 + 0.55 * smoothstep(1.650, 1.715, r);
+      const tauB3 = 3.25 + 0.65 * smoothstep(1.740, 1.810, r);
+      const tauB4 = 2.25 - 0.50 * smoothstep(1.880, 1.946, r) + 0.35 * ringPlateau(r, 1.946, 1.9510, 0.0012);
+
+      let bTau = mix(tauB1, tauB2, b1ToB2);
+      bTau = mix(bTau, tauB3, b2ToB3);
+      bTau = mix(bTau, tauB4, b3ToB4);
+
+      const grooveMod = 1 + 0.18 * bands.coarse + 0.16 * bands.mid + 0.11 * bands.fine;
+      bTau *= max(0.55, grooveMod);
+      bTau *= ringGap(r, 1.8550, 0.0024, 0.42)
+        * ringGap(r, 1.8820, 0.0022, 0.48)
+        * ringGap(r, 1.9120, 0.0025, 0.45)
+        * ringGap(r, 1.9380, 0.0020, 0.52);
+      tau = wB * bTau;
+
+      const innerBorder = 1 - smoothstep(1.527, 1.558, r);
+      const outerRim = ringPlateau(r, 1.944, 1.9510, 0.0015);
+      let bAlb = mix(0.73 + 0.09 * smoothstep(1.53, 1.64, r), 0.87, b1ToB2);
+      bAlb = mix(bAlb, 0.91, b2ToB3);
+      bAlb = mix(bAlb, 0.86, b3ToB4);
+      bAlb += 0.06 * outerRim + 0.055 * bands.coarse + 0.045 * bands.mid + 0.025 * bands.fine;
+      bAlb -= 0.08 * innerBorder;
+      alb = clamp(bAlb, 0.58, 0.96);
+
+      let bWarm = mix(0.54, 0.64, b1ToB2);
+      bWarm = mix(bWarm, 0.70, b2ToB3);
+      bWarm = mix(bWarm, 0.48, b3ToB4);
+      bWarm += 0.22 * innerBorder - 0.14 * outerRim + 0.24 * bands.coarse + 0.16 * bands.mid;
+      warm = clamp(bWarm, -0.2, 1.0);
+      dst = 0.04;
+    } else if (r < 2.0271) {
+      // Cassini Division: smoky taupe dust sheet, Huygens/Laplace gaps,
+      // embedded bright ringlets, and the Cassini triple bright band.
+      const wCas = ringPlateau(r, 1.9510, 2.0271, 0.0008);
+      const triple = ringPlateau(r, 1.9840, 1.9890, 0.0008) * 0.085
+        + ringPlateau(r, 1.9970, 2.0005, 0.0007) * 0.095
+        + ringPlateau(r, 2.0030, 2.0120, 0.0009) * 0.110;
+      const outerRamp = 0.045 * smoothstep(2.014, 2.026, r);
+      tau = wCas * (0.075 + 0.035 * smoothstep(1.970, 2.022, r) + triple + outerRamp);
+      tau *= max(0.70, 1 + 0.14 * bands.mid + 0.08 * bands.fine);
+      tau *= ringGap(r, 1.9535, 0.0020, 0.97)
+        * ringGap(r, 1.9630, 0.0012, 0.82)
+        * ringGap(r, 1.9695, 0.0011, 0.80)
+        * ringGap(r, 1.9750, 0.0012, 0.84)
+        * ringGap(r, 1.9815, 0.0010, 0.78)
+        * ringGap(r, 1.9910, 0.0017, 0.90)
+        * ringGap(r, 1.9958, 0.0009, 0.78)
+        * ringGap(r, 2.0015, 0.0010, 0.82);
+      const huygens = ringPeak(r, 1.9562, 0.00050, 0.85);
+      const strange = ringPeak(r, 1.9585, 0.00032, 0.30);
+      const laplace = ringPeak(r, 1.9912, 0.00035, 0.36);
+      tau += huygens + strange + laplace;
+
+      const tBright = clamp((triple + outerRamp) / 0.11, 0, 1);
+      alb = 0.36 + 0.14 * tBright + 0.03 * bands.mid;
+      warm = -0.18 + 0.16 * tBright;
+      if (huygens > 0.04) {
+        const k = clamp(huygens / 0.85, 0, 1);
+        alb = mix(alb, 0.72, k);
+        warm = mix(warm, 0.35, k);
+      }
+      if (strange + laplace > 0.04) {
+        const k = clamp((strange + laplace) / 0.36, 0, 1);
+        alb = mix(alb, 0.58, k);
+        warm = mix(warm, 0.12, k);
+      }
+      dst = 0.34;
+    } else if (r < 2.2695) {
+      // A ring: silky silver-ivory sheet, inner bright collar, Encke & Keeler gaps.
+      const wA = ringPlateau(r, 2.0271, 2.2695, 0.0008);
+      const innerCollar = ringPlateau(r, 2.0275, 2.0540, 0.003);
+      let aTau = 0.50 + 0.08 * innerCollar + 0.06 * smoothstep(2.060, 2.170, r) + 0.10 * smoothstep(2.175, 2.240, r);
+      aTau *= max(0.80, 1 + 0.06 * bands.coarse + 0.06 * bands.mid + 0.04 * bands.fine);
+      aTau *= ringGap(r, 2.2145, 0.0028, 0.99, 0.45) * ringGap(r, 2.2655, 0.00065, 0.96, 0.35);
+      const pan = ringPeak(r, 2.2156, 0.00024, 0.26);
+      const keelerEdges = ringPeak(r, 2.2643, 0.00045, 0.14) + ringPeak(r, 2.2667, 0.00045, 0.14);
+      tau = wA * (aTau + pan + keelerEdges);
+
+      alb = 0.78 + 0.09 * smoothstep(2.035, 2.220, r) + 0.03 * innerCollar + 0.025 * bands.coarse + 0.018 * bands.mid;
+      warm = 0.08 + 0.14 * smoothstep(2.035, 2.180, r) - 0.12 * smoothstep(2.200, 2.265, r) + 0.08 * bands.coarse;
+      dst = mix(0.06, 0.75, clamp(pan / 0.26, 0, 1));
+    } else if (r < 2.320) {
+      // Roche division: ultra-faint dusty lane between A and F rings.
+      tau = 0.0025 * ringPlateau(r, 2.271, 2.318, 0.002);
+      alb = 0.35;
+      warm = -0.10;
+      dst = 0.90;
+    } else {
+      // F ring baseline core (braided multi-strand detail is overlaid in W_RING).
+      tau = ringPeak(r, 2.3245, 0.00065, 0.14);
+      alb = 0.68;
+      warm = -0.18;
+      dst = 0.96;
     }
-    for (const [center, halfWidth] of gaps) {
-      const d = abs(r - center);
-      if (d < halfWidth) tau *= 0.08 + 0.92 * (d / halfWidth);
-    }
+
     values[i] = clamp(tau, 0, 4.5);
+    albedo[i] = clamp(alb, 0.05, 0.96);
+    warmth[i] = clamp(warm, -1, 1);
+    dust[i] = clamp(dst, 0, 1);
   }
-  return { values, inner, outer };
+  return { values, albedo, warmth, dust, inner, outer };
+}
+
+const HALF_FLOAT_F32 = new Float32Array(1);
+const HALF_FLOAT_U32 = new Uint32Array(HALF_FLOAT_F32.buffer);
+
+/** Convert a JS number to an IEEE-754 binary16 (uint16) value. */
+function floatToHalf(value) {
+  HALF_FLOAT_F32[0] = clamp(value, -65504, 65504);
+  const x = HALF_FLOAT_U32[0];
+  const sign = (x >>> 16) & 0x8000;
+  const expBits = ((x >>> 23) & 0xff) - 112;
+  const mant = x & 0x7fffff;
+  if (expBits <= 0) {
+    if (expBits < -10) return sign;
+    const m = (mant | 0x800000) >> (1 - expBits);
+    return sign | ((m + 0x1000) >> 13);
+  }
+  if (expBits >= 31) return sign | 0x7bff;
+  return sign | (expBits << 10) | ((mant + 0x1000) >> 13);
+}
+
+/**
+ * Build the full mipmapped RGBA16F texture chain for Saturn's rings.
+ * Optical depth `tau` is box-averaged; albedo, warmth, and dust are weighted
+ * by `tau + 0.01` so dark gaps do not muddy adjacent bright ringlets at distance.
+ */
+function buildSaturnRingMipChain(size = 8192) {
+  const lut = buildSaturnRingLut(size);
+  const levels = [];
+  let width = size;
+  let tauArr = lut.values;
+  let albArr = lut.albedo;
+  let warmArr = lut.warmth;
+  let dustArr = lut.dust;
+
+  while (width >= 1) {
+    const half = new Uint16Array(width * 4);
+    for (let i = 0; i < width; i++) {
+      const o = i * 4;
+      half[o] = floatToHalf(tauArr[i] / 4.5);
+      half[o + 1] = floatToHalf(albArr[i]);
+      half[o + 2] = floatToHalf(warmArr[i]);
+      half[o + 3] = floatToHalf(dustArr[i]);
+    }
+    levels.push({ width, data: half });
+    if (width === 1) break;
+
+    const nextWidth = width >> 1;
+    const nextTau = new Float32Array(nextWidth);
+    const nextAlb = new Float32Array(nextWidth);
+    const nextWarm = new Float32Array(nextWidth);
+    const nextDust = new Float32Array(nextWidth);
+    for (let i = 0; i < nextWidth; i++) {
+      const i0 = i * 2;
+      const i1 = i0 + 1;
+      const t0 = tauArr[i0];
+      const t1 = tauArr[i1];
+      const w0 = t0 + 0.01;
+      const w1 = t1 + 0.01;
+      const wSum = w0 + w1;
+      nextTau[i] = 0.5 * (t0 + t1);
+      nextAlb[i] = (albArr[i0] * w0 + albArr[i1] * w1) / wSum;
+      nextWarm[i] = (warmArr[i0] * w0 + warmArr[i1] * w1) / wSum;
+      nextDust[i] = (dustArr[i0] * w0 + dustArr[i1] * w1) / wSum;
+    }
+    tauArr = nextTau;
+    albArr = nextAlb;
+    warmArr = nextWarm;
+    dustArr = nextDust;
+    width = nextWidth;
+  }
+  return { levels, inner: lut.inner, outer: lut.outer };
 }
 
 /**

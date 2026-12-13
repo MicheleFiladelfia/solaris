@@ -253,6 +253,16 @@ fn craters3(p: vec3f, seed: f32, fp: f32, w1: f32, w2: f32, w3: f32) -> Crater {
   }
   return out;
 }
+fn saturnRingTint(warmth: f32, r: f32) -> vec3f {
+  let cool = vec3f(0.87, 0.90, 0.93);
+  let mid = vec3f(0.95, 0.91, 0.84);
+  let warm = vec3f(1.00, 0.87, 0.67);
+  let c = select(mix(mid, warm, clamp(warmth, 0.0, 1.0)), mix(mid, cool, clamp(-warmth, 0.0, 1.0)), warmth < 0.0);
+  let cMask = 1.0 - smoothstep(1.515, 1.535, r);
+  let casMask = smoothstep(1.946, 1.954, r) * (1.0 - smoothstep(2.023, 2.031, r));
+  let smoky = max(cMask, casMask * 0.85);
+  return mix(c, vec3f(0.84, 0.82, 0.80), smoky * 0.34);
+}
 `;
 
 const W_RINGS = /*wgsl*/`
@@ -530,32 +540,44 @@ fn ringDensityCoarse(r: f32, seed: f32, q: f32, ang: f32, fp: f32) -> f32 {
   if (q < 0.5) { return saturnRingTau(r, seed, max(fp * 0.85, 0.00045), 0, ang); }
   return ringDensity(r, seed, q, ang, fp);
 }
-// Runtime-generated Saturn optical-depth LUT (no texture file). It removes
-// five fbm evaluations from every atmosphere/ring shadow ray.
+// Runtime-generated 8192-texel mipmapped RGBA16F Saturn profile LUT:
+// r = tau (0..4.5), g = single-scattering albedo, b = warmth (-1..1), a = dust (0..1).
+fn ringLutSample(b: Body, r: f32, fp: f32) -> vec4f {
+  let span = max(b.g.z - b.g.y, 1e-4);
+  let norm = clamp((r - b.g.y) / span, 0.0, 1.0);
+  let lod = clamp(log2(max(fp * 8192.0 / span * 0.85, 1.0)), 0.0, 12.0);
+  let raw = textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), lod);
+  return vec4f(raw.r * 4.5, raw.g, raw.b, raw.a);
+}
 fn ringLutTau(b: Body, r: f32) -> f32 {
-  let norm = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
-  return textureSampleLevel(tRingLut, sRingLut, vec2f(norm, 0.5), 0.0).r * 4.5;
+  return ringLutSample(b, r, 0.0).r;
+}
+fn ringLutTauLod(b: Body, r: f32, fp: f32) -> f32 {
+  return ringLutSample(b, r, fp).r;
 }
 // Ring slab reflectance/transmittance from the runtime doubling/adding LUT.
 // rg = (R, T); x = tau/4.5, y = single-scattering albedo.
 fn ringDoubling(tau: f32, albedo: f32) -> vec2f {
   return textureSampleLevel(tRingMs, sRingMs, vec2f(clamp(tau / 4.5, 0.0, 1.0), clamp(albedo, 0.0, 1.0)), 0.0).rg;
 }
-// Ring-on-ring shadow at low solar elevation. The rings are a slab of finite
-// thickness: a point sees the Sun through the slab, and at equinox that ray
-// travels far enough radially to cross the C/B/A boundaries. The local slab
-// extinction is already in the reflectance; this factor only adds the excess
-// optical depth from *other* radii, so a uniform ring is not darkened twice.
+// Ring-on-ring shadow at low solar elevation. The Monte Carlo 3D LUT includes
+// both local slab extinction and neighbouring-zone attenuation; dividing by
+// the local slab transmittance isolates the excess optical depth from other
+// radii without double-darkening the local slab.
 fn ringSelfShadow(b: Body, pObj: vec3f, sunDir: vec3f) -> f32 {
   if (b.k.w >= 0.5) { return 1.0; }
   let mu = abs(sunDir.z);
-  if (mu > 0.035) { return 1.0; }
+  if (mu > 0.065) { return 1.0; }
   let r = length(pObj.xy) / b.e.x;
   let nr = clamp((r - b.g.y) / max(b.g.z - b.g.y, 1e-4), 0.0, 1.0);
   let ang = atan2(pObj.y, pObj.x);
   let sunAng = atan2(sunDir.y, sunDir.x);
   let relative = fract((ang - sunAng) / TAU);
-  return clamp(textureSampleLevel(tRingShadow, sRingShadow, vec3f(nr, relative, clamp(mu, 0.0, 1.0)), 0.0).r, 0.0, 1.0);
+  let tMc = textureSampleLevel(tRingShadow, sRingShadow, vec3f(nr, relative, clamp(mu, 0.0, 1.0)), 0.0).r;
+  let tauLocal = ringLutTau(b, r);
+  let tLocal = ringDoubling(clamp(tauLocal / max(mu, 0.008), 0.0, 4.5), 0.80).y;
+  let excess = clamp(tMc / max(tLocal, 0.08), 0.32, 1.15);
+  return mix(1.0, excess, 1.0 - smoothstep(0.006, 0.055, mu));
 }
 fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f, footprint: f32) -> f32 {
   if (b.g.w <= 0.0) { return 1.0; }
@@ -567,25 +589,22 @@ fn ringShadow(b: Body, hitObj: vec3f, sunObj: vec3f, footprint: f32) -> f32 {
   let r = length(q.xy) / b.e.x;
   // The Sun subtends a finite disc, so the shadow is radially smeared by its
   // angular radius as seen from the ring plane. Averaging *transmittance* over
-  // that smear (rather than the optical depth) is what produces a correct
-  // penumbra: the shadow of the Cassini division stays bright, the B-ring
-  // shadow stays dark, and the limb softens instead of clipping.
-  // The pixel footprint widens the smear too, so a grazing, hair-thin shadow
-  // fades smoothly instead of breaking into stair steps.
-  let dr = max(max(U.misc.z * abs(hitObj.z) / b.e.x * 1.4, footprint * 2.2), 0.0004);
+  // that smear (rather than the optical depth) produces a crisp physical penumbra.
+  let solarDr = clamp((t / max(b.e.x, 1e-4)) * U.misc.z, 0.00025, 0.014);
+  let dr = max(solarDr, footprint * 1.35);
   if (r < b.g.y - dr || r > b.g.z + dr) { return 1.0; }
   let ang = atan2(q.y, q.x);
   let elev = max(abs(den), 0.22);
   var sum = 0.0;
   var wsum = 0.0;
-  // Saturn reads a cheap LUT, so it can afford a finer smear than the others.
+  // Saturn reads a cheap mipmapped LUT, so it can afford a finer smear.
   let half = select(2, 4, b.k.w < 0.5);
   for (var i = -half; i <= half; i++) {
     let x = f32(i) / f32(half);
     let w = sqrt(max(1.0 - x * x, 1e-3));
     // a real branch: select() would also run the procedural path for Saturn
     var tauSample: f32;
-    if (b.k.w < 0.5) { tauSample = ringLutTau(b, r + dr * x); }
+    if (b.k.w < 0.5) { tauSample = ringLutTauLod(b, r + dr * x, dr * 0.35); }
     else { tauSample = ringDensityCoarse(r + dr * x, b.s.w, b.k.w, ang, dr); }
     sum += w * exp(-tauSample * b.g.w / elev);
     wsum += w;

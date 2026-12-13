@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition };`,
+  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -1336,4 +1336,52 @@ test('Now returns to real time and the minimap never reads layout', () => {
   assert.doesNotMatch(draw, /clientWidth|clientHeight|getBoundingClientRect|\.map\(/);
   const hud = readFileSync(path.join(src, 'hud.js'), 'utf8');
   assert.doesNotMatch(hud, /\$\('distt'\)\.textContent =/);
+});
+
+test('Cassini 8192-texel multi-channel ring LUT, mip chain, and two-sided ring physics', () => {
+  const lut = m.buildSaturnRingLut(8192);
+  assert.equal(lut.values.length, 8192);
+  assert.equal(lut.albedo.length, 8192);
+  assert.equal(lut.warmth.length, 8192);
+  assert.equal(lut.dust.length, 8192);
+  const idx = (r) => Math.round((r - lut.inner) / (lut.outer - lut.inner) * 8191);
+  const at = (r) => {
+    const i = idx(r);
+    return { tau: lut.values[i], alb: lut.albedo[i], warm: lut.warmth[i], dust: lut.dust[i] };
+  };
+  for (let i = 0; i < 8192; i++) {
+    assert.ok(Number.isFinite(lut.values[i]) && lut.values[i] >= 0 && lut.values[i] <= 4.5);
+    assert.ok(Number.isFinite(lut.albedo[i]) && lut.albedo[i] >= 0.05 && lut.albedo[i] <= 0.96);
+    assert.ok(Number.isFinite(lut.warmth[i]) && lut.warmth[i] >= -1 && lut.warmth[i] <= 1);
+    assert.ok(Number.isFinite(lut.dust[i]) && lut.dust[i] >= 0 && lut.dust[i] <= 1);
+  }
+  assert.ok(at(1.190).dust > 0.7 && at(1.190).tau < 0.08, 'D ring faint and dusty');
+  const c = at(1.36);
+  assert.ok(c.tau > 0.04 && c.tau < 0.35, `C ring tau ${c.tau}`);
+  assert.ok(at(1.4565).tau < 0.15 && at(1.4577).tau > 0.45, 'Maxwell gap and ringlet');
+  assert.ok(at(1.2870).tau < 0.15 && at(1.2882).tau > 0.45, 'Colombo gap and Titan ringlet');
+  const b3 = at(1.78);
+  assert.ok(b3.tau > 2.2 && b3.warm > 0.3, `B3 opaque core tau=${b3.tau} warm=${b3.warm}`);
+  assert.ok(at(1.987).tau > 0.04 && at(1.987).tau < 0.28, 'Cassini triple band smoky sheet');
+  assert.ok(at(1.9535).tau < 0.15 && at(1.9562).tau > 0.40, 'Huygens gap and ringlet');
+  const a = at(2.12);
+  assert.ok(a.tau > 0.35 && a.tau < 0.80, `A ring tau ${a.tau}`);
+  assert.ok(at(2.2145).tau < 0.10, 'Encke gap empty');
+  assert.ok(at(2.2655).tau < 0.15, 'Keeler gap empty');
+  const f = at(2.3245);
+  assert.ok(f.tau > 0.05 && f.dust > 0.80, `F ring tau=${f.tau} dust=${f.dust}`);
+
+  const chain = m.buildSaturnRingMipChain(8192);
+  assert.equal(chain.levels.length, 14);
+  assert.equal(chain.levels[0].width, 8192);
+  assert.equal(chain.levels[13].width, 1);
+  assert.equal(m.floatToHalf(0), 0);
+  assert.equal(m.floatToHalf(1), 0x3c00);
+  assert.equal(m.floatToHalf(-1), 0xbc00);
+
+  const bodiesShader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(bodiesShader, /fn spiralWave\(/);
+  assert.match(bodiesShader, /let gTrans = aT \* exp\(-min\(aT, bT\)\) \* ratioT;/);
+  assert.match(bodiesShader, /let fCore = rring\(/);
+  assert.match(bodiesShader, /satShine: vec4f/);
 });
