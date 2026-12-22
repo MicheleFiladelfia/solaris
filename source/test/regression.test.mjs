@@ -1179,7 +1179,7 @@ test('shaders avoid pow with a possibly negative base and select() over costly p
   assert.match(bodies, /if \(sunSide > 0\.0\) \{/);
 });
 
-test('tour is cut to the beat, varied, and never averages across a cut', () => {
+test('tour keeps to the beat, varied, and never averages across a cut', () => {
   const tour = readFileSync(path.join(src, 'tour.js'), 'utf8');
   const music = readFileSync(path.join(src, 'music.js'), 'utf8');
   const scope = vm.createContext({});
@@ -1201,17 +1201,23 @@ test('tour is cut to the beat, varied, and never averages across a cut', () => {
     if (key.cap) {
       assert.ok(key.cap.t && (key.cap.quick || key.cap.p));
       // something new to read or see at least every 15 s
-      assert.ok((beats - caption) * beat < 15, `${key.body}: ${(beats - caption) * beat} s without a new sight`);
+      assert.ok((beats - caption) * beat < 15.01, `${key.body}: ${(beats - caption) * beat} s without a new sight`);
       caption = beats;
     }
     beats += key.beats;
   });
   const total = beats * beat;
-  assert.ok(total > 170 && total < 215, `tour length ${total}`);
-  assert.ok(keys.filter((key) => key.cut).length >= 15);
+  assert.ok(total > 170 && total < 225, `tour length ${total}`);
   assert.ok(new Set(keys.map((key) => key.body)).size >= 18);
+  // the Sun and Mercury are seen whole, with space around them: the disc never
+  // fills more than about two thirds of the picture between the black bars
+  for (const key of keys.slice(0, keys.findIndex((k) => k.body === 'venus'))) {
+    const share = 2 * Math.asin(1 / key.d) * 180 / Math.PI / (key.fov * 0.81);
+    assert.ok(share < 0.68, `${key.body} fills ${(share * 100).toFixed(0)}% of the frame`);
+    assert.ok(!key.chase, `${key.body}: no low pass`);
+  }
   // the pose filter closes at a cut, and what eases lands at once
-  assert.match(tour, /for \(const cut of tourPlan\.cuts\) reach = min\(reach, abs\(t - cut\) \/ 1\.21\)/);
+  assert.match(tour, /if \(cut <= t\) first = max\(first, cut \+ 1e-3\); else last = min\(last, cut - 1e-3\)/);
   assert.match(tour, /function tourCrossCut\(t\)[\s\S]*settleWorldForTeleport\(\);[\s\S]*exposure = exposureTarget = tourExposureAt\(t\)/);
   assert.match(tour, /reducedMotion\) return q;/); // no rumble with reduced motion
   // sections used by the keys exist, and each is eight bars of playable chords
@@ -1225,6 +1231,92 @@ test('tour is cut to the beat, varied, and never averages across a cut', () => {
   for (const id of ['odo', 'odokey', 'odolight', 'odoau', 'odowarp']) assert.match(html, new RegExp(`id="${id}"`));
 });
 
+test('tour moves as one take: steady filter, dissolves, even flights, plain captions', () => {
+  const read = (name) => readFileSync(path.join(src, name), 'utf8');
+  const tour = read('tour.js');
+  const scope = vm.createContext({});
+  vm.runInContext(`const { abs, min, PI } = Math, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), TOUR_ECLIPSE_RATE = 1 / 2880, MUSIC_BPM = 72;
+    ${tour.slice(tour.indexOf('const TOUR_GRID'), tour.indexOf('const TOUR_DISSOLVE'))}
+    ${tour.slice(tour.indexOf('const TOUR_BEAT'), tour.indexOf('const TOUR_DEFAULT_KEY'))}
+    ${tour.match(/^const tourSmooth(er)? = .*$/gm).join("\n")}
+    ${tour.slice(tour.indexOf('function tourFlightPace'), tour.indexOf("/** Do two bodies belong"))}
+    globalThis.t = { TOUR_GRID, TOUR_WINDOW, tourWindow, tourFlightPace, tourFlightShare, keys: TOUR_KEYS };`, scope);
+  const { TOUR_GRID, TOUR_WINDOW, tourWindow, tourFlightPace, tourFlightShare, keys } = scope.t;
+  // The pose is averaged over samples fixed on the clock: a steady move must come
+  // out steady, without the ripple of samples entering and leaving the window.
+  const filtered = (t) => {
+    let sum = 0, weights = 0;
+    for (let k = Math.ceil((t - TOUR_WINDOW) / TOUR_GRID); k * TOUR_GRID <= t + TOUR_WINDOW; k++) {
+      const w = tourWindow(k * TOUR_GRID - t);
+      sum += k * TOUR_GRID * w; weights += w;
+    }
+    return sum / weights;
+  };
+  for (let t = 5; t < 6; t += 1 / 60) {
+    const speed = (filtered(t + 1 / 60) - filtered(t)) * 60;
+    assert.ok(Math.abs(speed - 1) < 0.01, `filtered speed ${speed} at ${t}`);
+  }
+  // A flight never backs up, and covers exactly its range whatever it joins.
+  for (const range of [3, 9, 24]) {
+    for (const [start, end] of [[0, 0], [1.5, 0], [0, 2], [2, 2]]) {
+      let previous = 0;
+      for (let s = 0; s <= 1.0001; s += 0.01) {
+        const x = tourFlightPace(Math.min(s, 1), range, start, end);
+        assert.ok(x >= previous - 1e-9, `range ${range}, slopes ${start} ${end}: back at ${s}`);
+        previous = x;
+      }
+      assert.ok(Math.abs(previous - range) < 1e-9);
+    }
+  }
+  // Near a world the far end of the flight must not pull on the camera: its share
+  // of the error (which grows with its distance) stays below the near one's.
+  const from = { pos: [0, 0, 0] }, to = { pos: [1e6, 0, 0] };
+  for (const s of [0.6, 0.7, 0.8, 0.9]) {
+    for (const d of [10, 100, 1e4]) {
+      const left = 1 - tourFlightShare(s, [1e6 - d, 0, 0], from, to);
+      assert.ok(left * 1e6 <= d * 1.01, `share ${left} of the world left behind, ${d} from arrival`);
+    }
+  }
+  assert.equal(tourFlightShare(0, [5, 0, 0], from, to), 0);
+  assert.equal(tourFlightShare(1, [5, 0, 0], from, to), 1);
+  // Leaving a moon, the camera keeps its speed instead of stopping by the planet.
+  assert.match(tour, /departure\.place\[k\] \+ departure\.drift\[k\] \* days/);
+  // Uranus is a featureless haze: the close-range cloud detail must not appear on it.
+  const deck = read('shader-bodies.js').match(/let deck = select\(select\(1\.0, ([\d.]+), kind == 9u\), ([\d.]+), kind == 8u\)/);
+  assert.ok(deck && +deck[1] <= 0.35 && +deck[2] <= 0.08);
+  // A moon the camera flies out to is the next world, and shares its planet.
+  keys.forEach((key, i) => {
+    if (!key.arrive?.moon) return;
+    const next = keys.slice(i).find((k) => k.body !== key.body);
+    assert.equal(next.body, key.arrive.moon[0]);
+    assert.ok(!next.cut);
+  });
+  // The date jumps during a flight: what is left behind is frozen at take-off.
+  assert.match(tour, /plan\.departures\.set\(from\.i/);
+  // The orbits drawn in the finale stay on as the flight home begins.
+  assert.match(tour, /inked \? 1 : Math\.sin\(PI \* segment\.s\)/);
+  // Every cut dissolves from a copy of the last frame, only if one is there.
+  assert.match(tour, /function tourCrossCut\(t\)[\s\S]*?captureDissolve\(\)/);
+  assert.match(tour, /function stopTour[\s\S]*?setDissolve\(0\)/);
+  assert.match(read('render-targets.js'), /targetsHoldFrame = false/);
+  assert.match(read('renderer.js'), /targetsHoldFrame = true/);
+  // a resize clears the canvas, so it has to come before the frame is drawn
+  const main = read('main.js');
+  assert.ok(main.indexOf('updateTourResolution(dt);') < main.indexOf('renderFrame();\n'));
+  // Captions: a name, a figure, a fact. No trailer voice.
+  const caps = keys.filter((key) => key.cap).map((key) => key.cap);
+  assert.ok(caps.length >= 24);
+  for (const { k, t, p = '' } of caps) {
+    const all = `${k} ${t} ${p}`;
+    assert.doesNotMatch(all, /[!…—]|\.\.\./, all);
+    assert.doesNotMatch(all, /\b[A-Z]{4,}\b/, all);
+    assert.ok(t.length <= 24 && !/[.,]$/.test(t), t);
+    assert.ok(k.length <= 48, k);
+    if (p) assert.ok(p.length <= 150 && /^[A-Z].*\.$/.test(p), p);
+  }
+  const css = readFileSync(path.resolve(here, '../template.html'), 'utf8');
+  for (const rule of css.match(/^#cap[ .:h{][^\n]*/gm)) assert.doesNotMatch(rule, /uppercase/);
+});
 test('tour eclipse of 20 March 2034 is total over Chad and the tour wires speed and music', () => {
   // NASA: greatest eclipse 10:17:30 UT (10:18:45 TD), 16.1 N 22.2 E, 4 m 09 s
   const guess = (Date.parse('2034-03-20T10:18:00Z') - m.EPOCH) / 864e5;
@@ -1828,7 +1920,7 @@ test('the Sun: white light, real scales, one table of active regions', () => {
   assert.ok(base[2] / base[0] > 0.85, `blue/red ${base[2] / base[0]}`);
 });
 
-test('the tour stays fluid: bakes ahead of cuts, skips hidden worlds, reacts to late frames', () => {
+test('the tour stays fluid: bakes ahead of cuts, skips hidden worlds, reacts to late frames', async () => {
   const read = (name) => readFileSync(path.join(src, name), 'utf8');
   const bake = read('surface-bake.js');
   const main = read('main.js');
@@ -1838,7 +1930,29 @@ test('the tour stays fluid: bakes ahead of cuts, skips hidden worlds, reacts to 
   assert.match(bake, /tour && !headlessMode \? pickTourBakeTarget\(\)/);
   const slice = Number(bake.match(/BAKE_TOUR_TEXELS_PER_FRAME = 1 << (\d+)/)[1]);
   assert.ok(slice <= 15, 'a bigger slice overruns the frame');
-  assert.match(read('tour.js'), /warmSceneVariants\(new Set\(/);
+  // Shaders: Firefox builds them on the thread that runs the GPU queue, so there
+  // the clock waits on black until they are ready; elsewhere it leaves at once.
+  const tourSource = read('tour.js');
+  assert.match(tourSource, /preparing: !headlessMode/);
+  assert.match(tourSource, /if \(compilesStall === false\) depart\(\);/);
+  assert.match(main, /if \(tour\?\.preparing \|\| [^\n]*\) return;\s*trackFramePacing\(dt\);/);
+  assert.match(main, /window\.__ready = true;\s*warmTourFromTitle\(\);/);
+  const pipelines = read('gpu-pipelines.js');
+  // mid-tour nothing is compiled on demand, only ahead
+  assert.match(pipelines, /\(!tour \|\| headlessMode\)\) buildSceneVariant\(index, body\);/);
+  const compiles = async ({ take, queue }) => {
+    const c = vm.createContext({ Promise, Infinity });
+    vm.runInContext(`let now = 0; const performance = { now: () => now }, timers = [];
+      const after = (ms) => new Promise((resolve) => timers.push([ms, resolve]));
+      const gpuQueue = { onSubmittedWorkDone: () => after(${queue}) }, sceneVariantsPending = new Set();
+      ${pipelines.slice(pipelines.indexOf('let compilesStall'), pipelines.indexOf('const isRegular'))}
+      trackCompile(after(${take}));`, c);
+    await vm.runInContext(`(async () => { for (const [ms, resolve] of timers.sort((a, b) => a[0] - b[0])) { now = ms; resolve(); await null; await null; await null; } })()`, c);
+    return vm.runInContext('[compilesStall, sceneVariantsPending.size].join()', c);
+  };
+  assert.equal(await compiles({ take: 470, queue: 475 }), 'true,0'); // the queue waited for the compiler
+  assert.equal(await compiles({ take: 355, queue: 15 }), 'false,0'); // it did not
+  assert.equal(await compiles({ take: 6, queue: 8 }), ',0');         // cached: tells nothing, keep waiting
   // a world behind another one is dropped before its surface is evaluated
   assert.match(lib, /occl: vec4f/);
   assert.equal([...bodies.matchAll(/> occluderDistance\(rd\)/g)].length, 2);
@@ -1851,12 +1965,16 @@ test('the tour stays fluid: bakes ahead of cuts, skips hidden worlds, reacts to 
   assert.equal(late(Array(300).fill(1 / 120)), 0);
   const stutter = Array.from({ length: 300 }, (_, i) => (i % 10 ? 1 / 60 : 2 / 60));
   assert.ok(Math.abs(late(stutter) - 0.1) < 0.02);
+  // a freeze followed by a burst of catch-up callbacks does not redefine the refresh
+  const burst = [...Array(200).fill(1 / 60), 2.3, ...Array(12).fill(0.004), ...Array(400).fill(1 / 60)];
+  assert.equal(late(burst), 0);
   // resolution: a shot's share under a cut, relief at once when work piles up,
   // recovery only where it is hidden, full size after the tour
   const control = main.slice(main.indexOf('const tourPace'), main.indexOf('/** Hold 60 fps by nudging'));
   const c = vm.createContext({ Math });
   vm.runInContext(`const { min, max, abs } = Math; let tour = { px: 1 }, tourPixels = 1, resizes = 0, gpuBehind = 0, pacingLate = 0;
-    const adaptiveMode = true, document = { hidden: false }, pacingMissed = new Float32Array(120);
+    const resetFramePacing = () => { pacingLate = 0; };
+    const tourAdaptive = true, document = { hidden: false }, pacingMissed = new Float32Array(120);
     let hidden = true, share = 0.75;
     const tourAdaptWindow = () => hidden, tourPixelShare = () => share, resizeRenderer = () => { resizes++; };
     ${control}

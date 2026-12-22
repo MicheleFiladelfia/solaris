@@ -1545,7 +1545,10 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
     let micro = fbmCF(F2.z, 1, sph * vec3f(13.0, 13.0, 48.0) + seed * 5.3, 4, fpe * 48.0);
     let micro2 = fbmC(sph * vec3f(27.0, 27.0, 86.0) + seed * 7.1, 3, fpe * 86.0);
     let micro3 = fbmC(sph * vec3f(55.0, 55.0, 170.0) + seed * 9.2, 3, fpe * 170.0);
-    c *= 1.0 + (micro * 0.24 + micro2 * 0.16 + micro3 * 0.11) * microMask;
+    // The ice giants hide under a deep methane haze: at Jupiter's strength this
+    // layer covered a smooth Uranus with ripples as the camera closed in.
+    let deck = select(select(1.0, 0.30, kind == 9u), 0.05, kind == 8u);
+    c *= 1.0 + (micro * 0.24 + micro2 * 0.16 + micro3 * 0.11) * microMask * deck;
     if (kind == 6u || kind == 7u) {
       let jupMask = clamp(1.0 - fpe * 140.0, 0.0, 1.0);
       if (jupMask > 0.0) {
@@ -1564,8 +1567,9 @@ fn gasBands(p: vec3f, kind: u32, seed: f32, fp: f32, oct: i32, viewMu: f32, sunZ
   let fineAA = clamp(1.0 - fpe * 28.0, 0.0, 1.0);
   if (fineAA > 0.0) {
     let eddy = fbmLF(F2.y, 2, sph * vec3f(5.5, 5.5, 24.0) + seed * 1.7, 3, fpe * 24.0);
-    c = mix(c, c * 1.07 + vec3f(0.018, 0.013, 0.008), smoothstep(0.54, 0.82, eddy) * 0.22 * calm * fineAA);
-    c = mix(c, c * 0.94, smoothstep(0.32, 0.10, eddy) * 0.14 * calm * fineAA);
+    let eddyA = calm * fineAA * select(1.0, 0.25, kind == 8u);
+    c = mix(c, c * 1.07 + vec3f(0.018, 0.013, 0.008), smoothstep(0.54, 0.82, eddy) * 0.22 * eddyA);
+    c = mix(c, c * 0.94, smoothstep(0.32, 0.10, eddy) * 0.14 * eddyA);
   }
   // polar hoods (Saturn's is cooler and fainter)
   let cap = smoothstep(1.12, 1.46, abs(lat));

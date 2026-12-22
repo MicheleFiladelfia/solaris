@@ -327,3 +327,34 @@ Pose di riferimento: `neptunenight`, `belt`, `beltfield`, `orrery`, `venus`, `ea
 - Prova con un carico GPU aggiuntivo fisso (~5 ms per frame), da Marte a Giove, 22 s a 1600×900: vecchia build 56 e 59 frame persi, nuova 0 e 0.
 - Test: 93/93.
 - Aperto: ~0,25 s di pausa sul nero alla fine del tour; Phobos resta caro per pixel (marcia della forma irregolare).
+
+## Revisione del 2026-12-22 (tour: blocchi in Firefox, apertura più ampia)
+
+- Problema: in Firefox, con gli shader non ancora in cache, i primi 10 s del tour erano una serie di fermi immagine (32 pipeline da ~0,47 s, il peggiore 2,3 s, 618 refresh persi in 30 s) e altre pause da 0,17-0,43 s cadevano su Terra, Luna, Urano, Tritone e Plutone. In Chrome la compilazione è in parallelo e non si vedeva.
+- Ora la compilazione parte dalla schermata del titolo e, dove blocca, il tour attende sul nero con una barra di avanzamento; in volo non si compila più nulla a richiesta.
+- Corretta la stima del periodo di refresh, che dopo un blocco dimezzava la risoluzione senza motivo; il controllo della risoluzione del tour vale anche per Medium e Low.
+- Sole (6,4-7,5 raggi invece di 1,2-3) e Mercurio (5-5,8 invece di 1,5-2,2) inquadrati interi; transito con obiettivo da 3,4° invece di 2,7°. GPU sulle sei viste di apertura: 52,1 → 22,5 ms in totale.
+- Verifica dal vivo in Firefox a 1920×885, con cache fredda: da 0 a 190 s nessun frame in ritardo (peggiore 18 ms); attesa sul nero 6,8 s se il tour parte appena caricata la pagina, 2 s dopo 6 s sul titolo, nulla in Chrome (0,3 s).
+- Test: 94/94.
+
+## Revisione del 2026-12-22 (tour: movimento continuo, didascalie)
+
+- Problema: gli fps erano già regolari (2 frame in ritardo su 11.992, entrambi sul nero finale); a sembrare poco fluida era la camera. C'erano 20 stacchi netti in 197 s, e la velocità di rotazione cambiava fino a 8,8 °/s tra due frame (63 volte oltre 3 °/s).
+- Ora 11 dissolvenze incrociate al posto dei 20 stacchi; gli altri passaggi sono voli. Il filtro della posa usa istanti fissi, i voli raccordano la velocità con le inquadrature ai due lati e partono da una posa congelata, così il salto di data non trascina la camera. Durata 217 s; tolti Callisto e Iperione, che nel montaggio restavano meno di 2 s.
+- Marte → Phobos e Giove → Io: la data sceglie una luna davanti alla camera, che indietreggia con il pianeta in quadro (svolta 163° → 12° e 154° → 19°).
+- Traccia della camera dopo le modifiche: variazione massima 1,6 °/s tra due frame, nessuna oltre 3 °/s; rotazione massima 70 °/s (prima 100).
+- Didascalie riscritte: nome, misura, un fatto. Via il tono da trailer e lo stile maiuscolo spaziato; sugli arrivi musicali meno enfasi (il colpo pieno solo quando si raggiunge un altro pianeta).
+- Riproduzione dal vivo in Chrome headless, tour intero a 1600×900: 13.192 frame, p50 e p95 16,7 ms, p99 16,8 ms, 1 frame in ritardo (250 ms, sul nero finale); CPU p50 1,1 ms. In Firefox con finestra vera, primi 72 s con quattro dissolvenze: p99 17,6 ms, un solo ritardo sul nero iniziale (150 ms), nessun errore.
+- Aperto: resta la pausa di ~0,25 s sul nero alla fine; nei voli Encelado → Urano → Nettuno e Tritone → Plutone la camera gira ancora di 107-160°, a 60-70 °/s, sul cielo vuoto.
+- Test: 95/95.
+
+## Revisione del 2026-12-22 (tour: arrivo su Urano; galleria e README)
+
+- Problema segnalato: nel tour la superficie di Urano cambia mentre la camera si avvicina. Il dettaglio ravvicinato dei giganti gassosi, pensato per Giove, compariva anche su Urano tra 157,7 e 160 s e copriva di increspature un disco liscio. Ora vale il 5% su Urano e il 30% su Nettuno.
+- Nello stesso arrivo il pianeta attraversava l'inquadratura in un decimo di secondo. Spostamento sullo schermo prima → dopo: Urano 282 → 18 °/s, Nettuno 546 → 28 °/s (ora solo quando sono puntini di 0,3°), Venere 224 → 84, Giove 268 → 55. Il filtro della posa dava ancora peso al mondo di partenza.
+- Partenza da Encelado: la luna sfilava accanto alla camera in 0,2 s, perché la camera si fermava rispetto a Saturno. Ora ne conserva la velocità; ultima posa spostata per lasciare in vista la falce illuminata.
+- Didascalia del Sistema Solare: «Time is sped up: one second on screen is about one month.» al posto di «Every second here is about a month.»
+- Galleria: dieci scatti nuovi. README ridotto da circa 130 a 79 righe con la galleria scorrevole; comandi e parametri completi in `docs/CONTROLS.md`.
+- Aperto: la profondità di campo della modalità foto sdoppia i bordi del soggetto a fuoco davanti a un pianeta. Partendo da Phobos, Marte esce dal bordo dell'inquadratura in circa 0,2 s. `saturn.jpg`, `jupiter.jpg`, `orrery.jpg` e `sun.jpg` in `assets/` non sono più usati.
+- Riproduzione dal vivo in Chrome headless, tour intero a 1600×900: 13.188 frame, p50 e p95 16,7 ms, p99 16,8 ms, 1 frame in ritardo (250 ms, sul nero finale). Non riprovato in Firefox e Safari.
+- Test: 95/95.

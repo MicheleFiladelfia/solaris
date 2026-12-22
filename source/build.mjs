@@ -64,6 +64,7 @@ const FILES = [
   'scene-instances.js',// body/marker/caster instance records
   'scene-uniforms.js', // uniform block, exposure, sun visibility
   'render-targets.js',// textures, bloom chain, adaptive size
+  'dissolve.js',      // cross-dissolve between two tour shots
   'renderer.js',      // frame encoder (draw order)
   'labels.js',        // world labels
   'minimap.js',       // 2D orrery

@@ -56,6 +56,21 @@ const W_BLIT = W_QUAD + /*wgsl*/`
 }
 `;
 
+// the last picture of a tour shot, fading out over the next one (dissolve.js)
+const W_DISSOLVE = W_QUAD + /*wgsl*/`
+@group(0) @binding(0) var<uniform> D: vec4f; // drift x, drift y, scale, opacity
+@group(0) @binding(1) var sSrc: sampler;
+@group(0) @binding(2) var tSrc: texture_2d<f32>;
+@fragment fn fs(in: O) -> @location(0) vec4f {
+  let uv = (in.uv - 0.5 - D.xy) / D.z + 0.5;
+  // where the drift uncovers the frame's edge, let the new shot through
+  let soft = abs(D.xy) + abs(D.z - 1.0) + 1e-4;
+  let inside = smoothstep(vec2f(0.0), soft, min(uv, 1.0 - uv));
+  let a = D.w * inside.x * inside.y;
+  return vec4f(textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb * a, a);
+}
+`;
+
 // cubemap mip generation (box filter per face)
 const W_MIP = W_QUAD + /*wgsl*/`
 @group(0) @binding(0) var tSrc: texture_2d<f32>;

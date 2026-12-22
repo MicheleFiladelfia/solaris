@@ -199,20 +199,35 @@ function updateDynamicDetail(dt) {
 
 // Frame pacing over the last two seconds, against the display's own period.
 const pacingMissed = new Float32Array(120);
+const pacingIntervals = new Float32Array(120).fill(1 / 60);
+const pacingSorted = new Float32Array(120);
 let pacingIndex = 0;
 let pacingLate = 0;
-let displayPeriod = 0;
+let displayPeriod = 1 / 60;
+
+/** Forget the late frames of the past (they had a cause that is over). */
+function resetFramePacing() {
+  pacingMissed.fill(0);
+  pacingLate = gpuBehind = 0;
+}
 
 /** Count the frames that missed a refresh (dt in seconds, unclamped). */
 function trackFramePacing(dt) {
   if (dt <= 0.002 || dt > 0.25) return; // first frame, or a hidden tab
-  // The shortest typical interval is the refresh period; it may only creep up,
-  // so a struggling GPU does not pass for a slower display.
-  displayPeriod = displayPeriod ? min(displayPeriod * 1.0002, max(dt, displayPeriod * 0.98)) : min(dt, 1 / 60);
-  const missed = (seconds) => (seconds > displayPeriod * 1.5 ? 1 : 0);
   pacingIndex = (pacingIndex + 1) % pacingMissed.length;
-  pacingLate += missed(dt) - pacingMissed[pacingIndex];
-  pacingMissed[pacingIndex] = missed(dt);
+  pacingIntervals[pacingIndex] = dt;
+  if (pacingIndex % 30 === 0) {
+    // The refresh period is a short but common interval: after a freeze a
+    // browser fires a few callbacks in a row, and taking the shortest one made
+    // every punctual frame that followed look late. It may only creep up, so a
+    // struggling GPU does not pass for a slower display.
+    pacingSorted.set(pacingIntervals);
+    pacingSorted.sort();
+    displayPeriod = min(displayPeriod * 1.006, pacingSorted[24]);
+  }
+  const missed = dt > displayPeriod * 1.5 ? 1 : 0;
+  pacingLate += missed - pacingMissed[pacingIndex];
+  pacingMissed[pacingIndex] = missed;
 }
 
 // Work piles up on the GPU for several frames before the first one is dropped.
@@ -246,7 +261,7 @@ function updateTourResolution(dt) {
     if (tourPixels !== 1) { tourPixels = tourPace.relief = 1; resizeRenderer(true); }
     return;
   }
-  if (!adaptiveMode || document.hidden) return;
+  if (!tourAdaptive || document.hidden) return;
   tourPace.wait -= dt;
   tourPace.calm += dt;
   const struggling = gpuBehind > 1 || pacingLate > pacingMissed.length * 0.05;
@@ -256,8 +271,7 @@ function updateTourResolution(dt) {
     if (tourPace.wait <= 0 && tourPace.relief > 0.5) {
       tourPace.relief = max(0.5, tourPace.relief * 0.8);
       tourPace.wait = 1;
-      pacingMissed.fill(0);
-      pacingLate = 0;
+      resetFramePacing();
     }
   } else if (hidden && tourPace.calm > 6 && tourPace.relief < 1) {
     tourPace.relief = min(1, tourPace.relief * 1.2);
@@ -323,6 +337,9 @@ function frame(now) {
   if (!lastFrameTime) lastFrameTime = now;
   let dt = (now - lastFrameTime) / 1000;
   lastFrameTime = now;
+  // The tour is waiting on black for its shaders; behind the title screen a
+  // still picture is better than one that stutters while they compile.
+  if (tour?.preparing || (tourWarming && compilesStall && menuOpen)) return;
   trackFramePacing(dt);
   if (dt > 0.1) dt = 0.1;
   if (dt < 0) dt = 0;
@@ -348,14 +365,16 @@ function frame(now) {
   followFocusedBody();
   updateCamera(dt);
   updateExposure(dt);
+  // Resizing empties the canvas: do it before drawing, or this frame is lost
+  // and the screen blinks.
+  updateTourResolution(dt);
+  updateAdaptiveResolution(dt);
   renderFrame();
   probeGpuBacklog();
   updateSceneAudio();
   updatePeripheralUI();
   updateTelemetry(dt);
   syncViewUrl(dt);
-  updateTourResolution(dt);
-  updateAdaptiveResolution(dt);
   updateDynamicDetail(dt);
 }
 
@@ -432,6 +451,7 @@ if (headlessMode) {
 }
 
 window.__ready = true;
+warmTourFromTitle();
 requestAnimationFrame((time) => {
   lastFrameTime = time;
   frame(time);

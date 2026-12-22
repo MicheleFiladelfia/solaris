@@ -7,7 +7,7 @@
 // and taiko, all in a generated concert-hall reverb. The tour drives one
 // intensity (0..1) and a few cues on its own timeline:
 //   rise   a reversed-cymbal swell that lands on the next cue
-//   cut    one taiko stroke on a hard cut
+//   cut    one soft taiko stroke on a dissolve or a short move
 //   hit    taiko, timpani and a brass "braaam" on an arrival
 //   hush   the orchestra falls away (the Moon is about to cover the Sun)
 //   bloom  totality: choir and brass open on a D major chord
@@ -450,8 +450,8 @@ function playMusicCue(name, time, strength = 1) {
   const at = max(time, audioContext.currentTime + 0.01);
   if (name === 'rise') playRiser(at, 1.6, strength);
   else if (name === 'cut') {
-    playDrum(at, 0.9 * strength);
-    playDrum(at + 0.01, 0.45 * strength, 38);
+    playDrum(at, 0.5 * strength);
+    playDrum(at + 0.01, 0.2 * strength, 38);
   }
   else if (name === 'hit') {
     playDrum(at, strength);

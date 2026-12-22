@@ -461,14 +461,34 @@ window.__tour = (t = 0) => {
   };
 };
 
+/** Headless verification: the picture at `t`, within a second of a cut, with its dissolve. */
+window.__tourMix = (t) => {
+  if (!tour) startTour();
+  const cut = Math.max(...tourPlan.cuts.filter((c) => c <= t));
+  const step = (at, draw) => {
+    tour.t = at;
+    tourSetDay(tourDayAt(at));
+    updateTourCamera(1 / 60);
+    exposure = exposureTarget = tourExposureAt(at);
+    if (draw) renderFrame();
+  };
+  tourSeek(cut - 0.5);
+  for (let i = 30; i >= 1; i--) step(cut - i / 60, i <= 2);
+  step(cut, true);
+  step(t, true);
+  return { cut, age: t - cut, flow: tour.flow, alpha: dissolve.alpha, motion: tour.dissolve };
+};
+
 /** Tour timeline summary: chapter times, solved waits, and a pose trace for smoothness checks. */
 window.__tourPlan = (step = 1 / 30, raw = false, from = 0, to = Infinity) => {
   if (!tour) startTour();
   tour.raw = raw;
   const chapters = tourPlan.keys.filter((k) => k.cap).map((k) => [k.cap.t, +k.t.toFixed(2)]);
   const waits = tourPlan.extras.map((e) => +e.days.toFixed(3));
-  // Camera trace: per-frame angular speed of the view axis and of the focused
-  // body's direction, and the log-rate of the distance to it.
+  // Camera trace: per-frame angular speed of the view axis, log-rate of the
+  // distance to the focused body, total rotation rate, how fast the camera goes
+  // round that body (deg/s), its angular radius (deg), the lens and the least
+  // clearance from any world (its radii from the centre, and which one).
   const trace = [];
   let previous = null;
   for (let t = from; t <= min(to, tourPlan.total); t += step) {
@@ -479,7 +499,7 @@ window.__tourPlan = (step = 1 / 30, raw = false, from = 0, to = Infinity) => {
     const d = [body.pos[0] - camera.x, body.pos[1] - camera.y, body.pos[2] - camera.z];
     const dist = hypot(d[0], d[1], d[2]);
     const sample = {
-      t, dist, focus,
+      t, dist, focus, d,
       f: [camera.forwardX, camera.forwardY, camera.forwardZ],
       u: [camera.upX, camera.upY, camera.upZ],
       r: [camera.rightX, camera.rightY, camera.rightZ],
@@ -490,11 +510,26 @@ window.__tourPlan = (step = 1 / 30, raw = false, from = 0, to = Infinity) => {
       const trace3 = dot3(sample.f, previous.f) + dot3(sample.u, previous.u) + dot3(sample.r, previous.r);
       const spin = Math.acos(clamp((trace3 - 1) / 2, -1, 1)) / step / DEG;
       const zoom = previous.focus === focus ? Math.log(dist / previous.dist) / step : 0;
-      trace.push([+t.toFixed(3), +turn.toFixed(2), +zoom.toFixed(3), +spin.toFixed(2)]);
+      const p = previous.d;
+      const round = previous.focus === focus
+        ? Math.acos(clamp((d[0] * p[0] + d[1] * p[1] + d[2] * p[2]) / (dist * previous.dist), -1, 1)) / step / DEG : 0;
+      let clearance = Infinity, nearest = -1;
+      BODY.forEach((other, i) => {
+        const c = hypot(other.pos[0] - camera.x, other.pos[1] - camera.y, other.pos[2] - camera.z) / other.R;
+        if (c < clearance) { clearance = c; nearest = i; }
+      });
+      trace.push([+t.toFixed(3), +turn.toFixed(2), +zoom.toFixed(3), +spin.toFixed(2), +round.toFixed(2),
+        +(Math.asin(min(1, body.R / dist)) / DEG).toFixed(4), +fovDegrees.toFixed(2), +clearance.toFixed(3), BODY[nearest].id, body.id]);
     }
     previous = sample;
   }
-  return { total: tourPlan.total, chapters, waits, trace };
+  // flights: from, to, turn and roll (deg), where a moon ahead stands (deg, as `az`)
+  const flights = [...tourPlan.departures].map(([i, { reference }]) => {
+    const [a, b] = [tourPlan.keys[i], tourPlan.keys[i + 1]];
+    return [a.body, b.body, +(reference.theta0 / DEG).toFixed(0), +(reference.rollRef / DEG).toFixed(0),
+      BODY[b.index].parent > 0 ? +tourMoonAzimuth(tourDayAt(b.t), BODY[b.index]).toFixed(0) : null];
+  });
+  return { total: tourPlan.total, chapters, waits, flights, trace };
 };
 
 /** Statistics for the generated asteroid belts. */

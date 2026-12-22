@@ -260,6 +260,7 @@ function applyLanguage() {
   setText($('dh'), T('exploreHint'));
   setText($('dth'), T('tourHint'));
   setText($('odokey'), `${T('tourOdo')} `);
+  setText($('tourload'), T('tourLoad'));
   setText($('bn'), T('now'));
   setText($('bev'), T('events'));
   setText($('to'), T('orbits'));

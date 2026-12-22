@@ -50,6 +50,7 @@ let noopPipeline;
 let taaPipeline;
 let velocityPipeline;
 let copyPipeline;
+let dissolvePipeline;
 
 const ringGroups = [];
 
@@ -71,27 +72,53 @@ const VARIANT_MIN_ANGLE = 0.004;
 let sceneVariantModules = [];
 const sceneVariants = new Map();
 const sceneVariantsPending = new Set();
+/**
+ * True where building a pipeline holds up the GPU queue. Firefox does it on the
+ * thread that runs the queue: each world froze the picture for ~0.5 s the first
+ * time (the system caches the result), Chrome builds them beside it. Null until
+ * a real compile has been timed: a cached one is too quick to tell.
+ */
+let compilesStall = null;
+
+/** Register a pipeline being built and notice whether the queue waited for it. */
+function trackCompile(pending) {
+  const started = performance.now();
+  let queueMs = Infinity;
+  sceneVariantsPending.add(pending);
+  gpuQueue.onSubmittedWorkDone().then(() => { queueMs = performance.now() - started; }).catch(() => {});
+  pending.then(() => {
+    sceneVariantsPending.delete(pending);
+    const took = performance.now() - started;
+    if (took > 100) compilesStall = queueMs > took * 0.8;
+  });
+}
+
+const isRegular = (body) => !!body.ring || (!body.shape && !body.comet);
+/** Cache key of `body` in shader `index` (0-2 bodies, 3 glow). */
+const sceneVariantKey = (index, body) => (body.kind * 4 + (body.ring ? 0 : 2) + (isRegular(body) ? 1 : 0)) * 4 + index;
+
+/** Compile the variant of `body` in shader `index`, once. */
+function buildSceneVariant(index, body) {
+  const key = sceneVariantKey(index, body);
+  if (sceneVariants.has(key) || isDebugPassEnabled('novariant')) return;
+  sceneVariants.set(key, null);
+  const constants = { KIND: body.kind, RINGLESS: body.ring ? 0 : 1, REGULAR: isRegular(body) ? 1 : 0 };
+  trackCompile(device.createRenderPipelineAsync(scenePipelineDescriptor(
+    sceneVariantModules[index], 'vs', 'fs', { ...SCENE_VARIANT_OPTIONS[index], constants },
+  )).then((pipeline) => { sceneVariants.set(key, pipeline); })
+    .catch((error) => console.warn('shader variant unavailable:', error)));
+}
 
 /**
- * Pipeline for `body` in shader `index` (0-2 bodies, 3 glow), or `fallback`
- * while its variant is missing, compiling or not worth compiling.
+ * Pipeline for `body` in shader `index`, or `fallback` while its variant is
+ * missing, compiling or not worth compiling. A tour compiles only ahead
+ * (prepareTour): the worlds it does not list are specks in the background, and
+ * building one in mid-shot froze Firefox for 0.4 s.
  */
 function sceneVariant(index, body, angularRadius, fallback) {
-  const ringless = !body.ring;
-  const regular = ringless ? !body.shape && !body.comet : true;
-  const key = (body.kind * 4 + (ringless ? 2 : 0) + (regular ? 1 : 0)) * 4 + index;
-  const ready = sceneVariants.get(key);
+  const ready = sceneVariants.get(sceneVariantKey(index, body));
   if (ready) return ready;
-  if (ready === undefined && angularRadius > VARIANT_MIN_ANGLE && !isDebugPassEnabled('novariant')) {
-    sceneVariants.set(key, null);
-    const constants = { KIND: body.kind, RINGLESS: ringless ? 1 : 0, REGULAR: regular ? 1 : 0 };
-    const pending = device.createRenderPipelineAsync(scenePipelineDescriptor(
-      sceneVariantModules[index], 'vs', 'fs', { ...SCENE_VARIANT_OPTIONS[index], constants },
-    )).then((pipeline) => { sceneVariants.set(key, pipeline); })
-      .catch((error) => console.warn('shader variant unavailable:', error))
-      .finally(() => sceneVariantsPending.delete(pending));
-    sceneVariantsPending.add(pending);
-  }
+  if (ready === undefined && angularRadius > VARIANT_MIN_ANGLE && (!tour || headlessMode)) buildSceneVariant(index, body);
   return fallback;
 }
 
@@ -99,15 +126,23 @@ function sceneVariant(index, body, angularRadius, fallback) {
 const bodyShaderIndex = (kind) => (kind === 3 ? 1 : kind >= 6 && kind <= 9 ? 2 : 0);
 
 /**
- * Compile the variants of `bodies` ahead of their first appearance, one body
- * at a time so that the compiler never competes with the frame loop.
+ * Compile what `bodies` will be drawn with (variants, noise-field bakes) ahead
+ * of their first appearance, one pipeline at a time so that the compiler never
+ * competes with the frame loop. `step(share)` is told how much is done after
+ * each one; the work stops as soon as it returns false.
  */
-async function warmSceneVariants(bodies) {
+async function warmSceneVariants(bodies, step = () => true) {
+  const builds = [];
   for (const body of bodies) {
     if (body.probe) continue;
-    if (body.kind !== 0) sceneVariant(bodyShaderIndex(body.kind), body, 1, null);
-    if (body.kind === 0 || body.atmo || body.comet) sceneVariant(GLOW_VARIANT, body, 1, null);
-    await Promise.all([...sceneVariantsPending]);
+    builds.push(() => buildSceneVariant(bodyShaderIndex(body.kind), body));
+    if (body.kind === 0 || body.atmo || body.comet) builds.push(() => buildSceneVariant(GLOW_VARIANT, body));
+    if (FIELD_KINDS.has(body.kind) && !fieldBakeDisabled()) builds.push(() => requestFieldPipeline(FIELD_KINDS.get(body.kind)[0]));
+  }
+  for (let i = 0; i < builds.length; i++) {
+    builds[i]();
+    if (sceneVariantsPending.size) await Promise.all([...sceneVariantsPending]);
+    if (!step((i + 1) / builds.length)) return;
   }
 }
 
@@ -307,6 +342,7 @@ function initPostPipelines() {
     compute: { module: createShaderModule(W_NOOP), entryPoint: 'main' },
   });
   copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
+  dissolvePipeline = createFullscreenPipeline(createShaderModule(W_DISSOLVE), { fmt: canvasFormat, blend: PREMULTIPLIED_BLEND });
 }
 
 /** GPU-solved asteroid belts and screen-space markers. */

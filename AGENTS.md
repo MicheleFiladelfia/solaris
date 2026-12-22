@@ -45,6 +45,7 @@ Regole d'oro:
 index.html                  build single-file (NON editare)
 README.md                   documentazione utente (breve: cosa fa, comandi, build)
 docs/TECHNICAL.md           modelli, fonti, tecniche di rendering, limiti
+docs/CONTROLS.md            elenco completo dei comandi e dei parametri del link
 THIRD_PARTY_NOTICES.md      licenze del codice adattato e dei dati (incluse nella build)
 AUDIT.md                    audit puntuale del PLAN
 assets/                     immagini di showcase (non runtime)
@@ -79,7 +80,7 @@ shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js �
 body-pose.js → orbits.js → belts.js → star-catalog.js → stars.js → rings.js → audio.js → music.js →
 gpu-buffers.js → gpu-textures.js → surface-bake.js → field-bake.js → gpu-bindings.js → gpu-pipelines.js →
 sky.js → camera.js → scene-instances.js → scene-uniforms.js →
-render-targets.js → renderer.js → labels.js → minimap.js → hud.js →
+render-targets.js → dissolve.js → renderer.js → labels.js → minimap.js → hud.js →
 panels.js → actions.js → tour.js → keyboard.js → pointer.js → menu.js → input.js →
 shots.js → main.js
 ```
@@ -133,9 +134,10 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `pointer.js` / `keyboard.js` / `menu.js` | input |
 | `labels.js` / `minimap.js` / `hud.js` / `panels.js` | UI |
 | `actions.js` | comandi multi-sistema (scale, photo, share, snap) |
-| `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt/__tour/__tourPlan`; `__shot('tour:<t>')` rende il tour all'istante t |
+| `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt/__tour/__tourMix/__tourPlan`; `__shot('tour:<t>')` rende il tour all'istante t, `__tourMix(t)` anche la dissolvenza in corso |
+| `dissolve.js` | copia dell'ultimo frame (`captureDissolve`) sfumata sopra l'inquadratura successiva (`setDissolve`, `encodeDissolve`) |
 | `music.js` | colonna sonora sintetizzata del tour (archi, ostinato, ottoni, coro, timpani, riser, riverbero a convoluzione), scheduler con lookahead |
-| `tour.js` | tour cinematico: `TOUR_KEYS` in battute musicali (run per corpo, stacchi `cut`, passaggi radenti `chase`, voli), `buildTourPlan()` (orologio precalcolato, attese nascoste nei voli), Bezier di volo, svolte in quaternioni (`tourTurn`), filtro della posa, `updateTourCamera()` |
+| `tour.js` | tour cinematico: `TOUR_KEYS` in battute musicali (run per corpo, dissolvenze `cut`, passaggi radenti `chase`, voli), `buildTourPlan()` (orologio precalcolato, attese nascoste nei voli), Bezier di volo, svolte in quaternioni (`tourTurn`), filtro della posa, `updateTourCamera()` |
 | `surface-bake.js` | cubemap cotta della superficie del mondo statico a fuoco (`BAKEABLE_KINDS`) |
 | `field-bake.js` | cubemap dei campi di rumore lenti del mondo davanti alla camera (`FIELD_KINDS`: Terra, Luna, Marte, Giove, Saturno) |
 | `shader-lib.js` | W_LIB, W_RINGS, W_BIND, W_QUAD |
@@ -595,6 +597,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, mobil
 - `flightSpeedLimit(trueScale, sunDistance)` (`math.js`) cresce con la distanza dal Sole, altrimenti l'eliosfera è irraggiungibile.
 - Audio: niente note casuali. `createSonification()`/`scheduleSonificationEvents()` in `audio.js` suonano le "voci" reali (p-mode solari, chorus/whistler terrestri, burst decametrici gioviani modulati da Io, SKR di Saturno, plasma interstellare); i pesi di prossimità vengono da `sonificationWeights()` in `main.js`.
 - Touch: `touchDevice` (`dom.js`). Un dito orbita (`orbitCameraBy`), pinch zoom, due dita guardano; nel tour swipe = `skipTourShot`, tap = `stopTour`. La classe `fv` sul body mostra il pad di volo solo in free view; `applyBodyClass()` va chiamata quando cambia `freeView`.
+- Urano è una foschia quasi uniforme: in `gasBands()` il dettaglio ravvicinato (`deck`, `eddyA`) è ridotto per i giganti ghiacciati. A piena forza compariva avvicinandosi, come se la superficie cambiasse.
 - Terra: i fulmini (`boltEmit` in `earthA`) dipendono da `U.cam.w` e dalla ITCZ stagionale; l'emissione è compensata per il fattore `(1 - 0.75*cloud)` applicato a `s.emis`.
 - `NEAR` non è più costante: `updateNearPlane()` (`scene-uniforms.js`) lo porta a una potenza di due sotto il 30% della distanza dalla superficie più vicina (max `NEAR_MAX` = 0.01). Tutti i pass leggono `U.upv.w`: non cablare 0.01 negli shader. Il margine di collisione in `pushCameraOutOfBodies` è `min(0.02, R·0.1)`.
 - Orbite iperboliche: per `el[1] >= 1` gli slot sono `[q, e, i, giorno del perielio da J2000, ϖ, Ω]` (`hyperbolicPosition` in `kepler.js`); i percorsi sono aperti fino a 60 AU e non vanno chiusi (`closeSampledLoop`).
@@ -743,8 +746,8 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, mobil
 
 ## Note 2026-12-21 (tour: regia a stacchi)
 
-- Le durate di `TOUR_KEYS` sono in battiti (`beats`, interi, `TOUR_BEAT` = 60/72 s): gli stacchi cadono sul tempo della musica. Una chiave con `cut: true` inizia una nuova inquadratura e la chiave precedente ha `beats: 0`; un test lo controlla, insieme alla durata totale (170-215 s) e a una novità almeno ogni 15 s.
-- Attraverso uno stacco nulla viene mediato: la finestra gaussiana si chiude (`plan.cuts`), le posizioni tornano geometriche e l'esposizione scatta al valore giusto (`tourCrossCut`). La data può saltare (`arrive.date`, `arrive.phase`, `arrive.facing`).
+- Le durate di `TOUR_KEYS` sono in battiti (`beats`, interi, `TOUR_BEAT` = 60/72 s): gli stacchi cadono sul tempo della musica. Una chiave con `cut: true` inizia una nuova inquadratura e la chiave precedente ha `beats: 0`; un test lo controlla, insieme alla durata totale (170-225 s) e a una novità almeno ogni 15 s.
+- Attraverso uno stacco nulla viene mediato: la finestra del filtro usa solo i campioni della stessa inquadratura (`plan.cuts`), le posizioni tornano geometriche e l'esposizione scatta al valore giusto (`tourCrossCut`). La data può saltare (`arrive.date`, `arrive.phase`, `arrive.facing`).
 - `arrive.phase` è la fase del pianeta visto dalla sua luna (gradi, 0 = pieno); con `toward: 'jupiter'` e az vicino a PI la luna è davanti al pianeta.
 - `chase: true`: lo sguardo segue la traccia; `tilt` 0 = in basso, 1 = orizzonte. `bank` e `shake` in radianti; `shake` è nullo con reduced motion.
 - `system: true` usa un riferimento fisso tra le stelle. Con la direzione della Terra, a 36 giorni/s, la camera girava con lei a 36 °/s.
@@ -757,18 +760,35 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, mobil
 
 - Cotture: mai più di `BAKE_TEXELS_PER_FRAME` texel per frame (2^16; 2^15 nel tour, 2^17 per i campi di rumore). Fette più grandi superavano il frame sui mondi costosi e accodavano fino a 58 ms di lavoro sulla GPU, proprio agli stacchi.
 - Nel tour `pickTourBakeTarget()` prepara la superficie del mondo successivo durante l'inquadratura precedente. Un mondo che arriva prima che la cottura possa finire resta procedurale.
-- `warmSceneVariants()` compila all'avvio del tour, uno alla volta, gli shader specializzati dei mondi in programma.
+- Compilazione degli shader: in Firefox `createRenderPipelineAsync` gira sul thread che esegue la coda GPU, quindi ogni pipeline nuova ferma l'immagine per 0,3-0,5 s (la prima volta: poi risponde la cache di sistema). `trackCompile()` lo misura (`compilesStall`: `null` finché non si è vista una compilazione vera, perché quelle in cache non dicono nulla). `warmSceneVariants()` compila uno alla volta gli shader e le cotture di campi del tour già dalla schermata del titolo (`warmTourFromTitle`); `prepareTour()` tiene l'orologio fermo sul nero finché servono, solo dove la compilazione blocca. Durante il tour `sceneVariant()` non compila mai a richiesta: un corpo nuovo in `TOUR_KEYS` viene preparato da solo, uno sullo sfondo usa lo shader generico.
+- Prova il tour anche in Firefox e con la cache fredda: cambia una costante in uno shader, altrimenti la seconda esecuzione nasconde i blocchi. Firefox headless non ha WebGPU, serve una finestra vera.
+- `displayPeriod` (`main.js`) è il 20° percentile degli intervalli recenti, non il minimo: dopo un blocco arrivano alcuni frame ravvicinati e con il minimo tutti i successivi sembravano in ritardo, così la risoluzione scendeva a metà.
+- Sole e Mercurio si vedono interi, senza passaggi radenti (richiesta dell'utente, 2026-12-22): un test limita quanto riempiono l'inquadratura.
 - Ogni corpo scrive `frag_depth`, quindi il test di profondità arriva dopo lo shading: un mondo nascosto costa come uno visibile. `occluderDistance(rd)` scarta subito ciò che sta dietro la sfera interna (`solidRadius`) del corpo più grande in vista. Se cambi l'ampiezza massima di `bodyShape()` (1,44 × `shape`), aggiorna `solidRadius`.
-- Risoluzione del tour: `updateTourResolution()` (`main.js`). Le inquadrature che costano più di ~11 ms a 1600×900 dichiarano `px` in `TOUR_KEYS` (quota dei pixel), applicata sotto uno stacco o a metà di un volo. Se la coda della GPU supera 2,5 refresh (`probeGpuBacklog`) o oltre il 5% dei frame è in ritardo (`trackFramePacing`), la risoluzione scende subito e risale un passo alla volta agli stacchi. La media degli fps non basta: con 1 frame perso su 10 resta sopra i 50.
+- Risoluzione del tour: `updateTourResolution()` (`main.js`), attiva a tutti i livelli di qualità (`tourAdaptive`). Le inquadrature che costano più di ~11 ms a 1600×900 dichiarano `px` in `TOUR_KEYS` (quota dei pixel), applicata sotto uno stacco o a metà di un volo. Se la coda della GPU supera 2,5 refresh (`probeGpuBacklog`) o oltre il 5% dei frame è in ritardo (`trackFramePacing`), la risoluzione scende subito e risale un passo alla volta agli stacchi. La media degli fps non basta: con 1 frame perso su 10 resta sopra i 50.
 - Per alleggerire una scena agisci sui pixel, non su `perfDetail`: al 60% fa risparmiare circa il 5%, metà dei pixel circa metà del costo. `?noadaptive` disattiva anche `px`.
 - Misure: prima controlla `ioreg -r -c IOAccelerator -d 1 | grep Utilization`. Con altri programmi sulla GPU i tempi triplicano: confronta due build solo alternandole.
 
 ## Note 2026-12-22 (pubblicazione)
 
-- Documentazione: il `README.md` è breve e per chi arriva da fuori; modelli, fonti e limiti stanno in `docs/TECHNICAL.md`. Aggiorna quello giusto, non entrambi.
+- Documentazione: il `README.md` è breve e per chi arriva da fuori; modelli, fonti e limiti stanno in `docs/TECHNICAL.md`, tutti i comandi e i parametri del link in `docs/CONTROLS.md`. Aggiorna quello giusto, non tutti.
 - `build.mjs` mette in testa alla pagina i testi di `LICENSE` e `THIRD_PARTY_NOTICES.md` (la pagina viaggia da sola e la licenza MIT di `astronomia` lo richiede): non possono contenere `--`+`>`.
 - `og:image` e `twitter:image` nel template sono relativi; `pages.yml` li rende assoluti e aggiunge `canonical` e `og:url` con il `base_url` del deploy. Se cambi quei tag, aggiorna i `sed` (c'è un test).
 - `BOOST_KEY` (`i18n.js`): fuori da macOS i testi indicano `Alt`, perché `Ctrl+W` chiude la scheda e nessuna pagina può impedirlo. I due tasti funzionano ovunque.
 - Etichette e HUD: `overlapsHud()` in `labels.js` toglie i nomi sotto l'orologio e la barra dei pulsanti; le misure arrivano da un `ResizeObserver` (`watchHudBars`), mai dal frame loop.
 - Telefono: le regole strette valgono sotto 680 px di larghezza o 480 px di altezza (telefono in orizzontale). Se aggiungi una riga all'HUD, sposta anche `.pop`, `#card` e `#map`.
-- Galleria: `assets/*.jpg` sono pose headless a 1600×900 con l'HUD nascosto; `preview.jpg` è 1200×630.
+- Galleria: `assets/*.jpg` sono scatti 4K di `__photo()` ridotti a 1600×900; `preview.jpg` è 1200×630. Lo scatto va fatto con `?shot=1&dbg=nohiz` e `__photoMode(true)`: senza `nohiz` la profondità di campo della modalità foto sdoppia i bordi del soggetto quando dietro c'è un pianeta.
+- Coppie luna-pianeta: prima `__place(luna, 5, 0, 0)` e di nuovo `__day(iso)`, perché il tempo-luce sposta la luna quando la camera si avvicina; poi `__look(yaw, pitch, fov, x, y, z)`. Con la camera lontana dalla luna e un obiettivo stretto il pianeta riempie lo sfondo.
+- La galleria del README è una tabella a una riga: GitHub la fa scorrere in orizzontale, ma restringe le immagini finché può. Gli spazi `&numsp;` (non vanno a capo) tengono larga ogni cella; `width` da solo non basta.
+
+## Note 2026-12-22 (tour: movimento continuo, didascalie)
+
+- Queste note prevalgono su quelle del 21 dicembre dove parlano di stacchi netti. Un `cut` è una dissolvenza incrociata di `TOUR_DISSOLVE` secondi: `tourCrossCut()` copia l'ultimo frame con `captureDissolve()`, e `trackTourFlow()` lo fa scorrere con il moto che aveva la camera. Rimpicciolirlo scoprirebbe i bordi: lo zoom negativo è limitato. Se due inquadrature hanno lo stesso soggetto (Sole e transito di Mercurio) falle combaciare per dimensione e posizione.
+- Filtro della posa: i campioni stanno a istanti fissi (`k · TOUR_GRID`) e cambiano solo i pesi. Con campioni che seguono `t` la velocità ondeggia a ogni frame.
+- `tourFlightPace()` dà quasi tutto il tempo ai primi e ultimi e-fold della distanza, dove i mondi si vedono, e raccorda la velocità con le inquadrature ai due lati. Non aggiungere rallentamenti alle chiavi di fine o inizio run.
+- `plan.departures` congela al decollo ciò che il volo lascia: durante il salto di data una luna continua a girare e trascinerebbe la camera. La camera conserva però la velocità orbitale della luna (`drift`): ferma rispetto al pianeta, Encelado le sfrecciava accanto.
+- In volo la posa è mediata attorno ai due mondi e `tourFlightShare()` pesa le due medie con le distanze. Una sfumatura sul solo tempo dà al mondo lontano un millesimo di peso all'arrivo, cioè decine di raggi: Urano e Nettuno attraversavano l'inquadratura in un decimo di secondo. `__tourPlan()` misura solo la rotazione e non lo vede: controlla anche direzione e dimensione dei mondi in vista, frame per frame.
+- Volo verso una luna dello stesso sistema: `arrive.moon: [id, azimut]` sulla chiave del pianeta sceglie una data in cui la camera deve girare poco. Leggi `flights` in `__tourPlan()` (svolta, rollio, azimut della luna) e prova altri azimut: con Phobos a 93° la svolta era 163° e in mezzo si vedeva solo cielo, a −63° è 12° e Marte resta in quadro.
+- `__tourPlan(1/60).trace`: `[t, svolta °/s, zoom, rotazione °/s, moto attorno al corpo °/s, raggio angolare °, fov, quota in raggi, corpo più vicino, corpo a fuoco]`. Tra due frame la rotazione non deve cambiare di più di ~2 °/s, e il massimo resta sotto ~70 °/s.
+- Il canvas si svuota quando cambia dimensione: `updateTourResolution()` e `updateAdaptiveResolution()` vanno chiamate prima di `renderFrame()`.
+- Didascalie: `t` è il nome di ciò che si vede, `k` una misura, `p` un fatto verificabile in una o due frasi. Niente tono da trailer: esclamativi, frasi a effetto, maiuscole, inviti allo spettatore (richiesta dell'utente, un test lo controlla). I numeri devono coincidere con ciò che mostra il simulatore a quella data.

@@ -56,9 +56,8 @@ function requestFieldPipeline(family) {
   const module = createShaderModule([W_BODY, W_BODY_EARTH, W_BODY_GIANT][family] + W_FIELD_BAKE, 'field bake');
   const pending = device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'fieldBake' } })
     .then((pipeline) => { fieldPipelines[family].pipeline = pipeline; })
-    .catch((error) => console.warn('field bake unavailable:', error))
-    .finally(() => sceneVariantsPending.delete(pending));
-  sceneVariantsPending.add(pending);
+    .catch((error) => console.warn('field bake unavailable:', error));
+  trackCompile(pending);
 }
 
 /** Allocate the layers of a new world and queue every (layer, face, band). */

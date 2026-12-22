@@ -125,6 +125,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
 
   buildPassDescriptors();
   deferredDestroy(oldTextures);
+  targetsHoldFrame = false;
 }
 
 /** Main scene pass: MSAA resolve target + depth. */

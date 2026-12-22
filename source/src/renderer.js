@@ -395,6 +395,7 @@ function encodeComposite(encoder) {
   pass.setPipeline(postPipeline);
   pass.setBindGroup(0, postBindGroup);
   pass.draw(3);
+  encodeDissolve(pass);
   pass.end();
 }
 
@@ -467,4 +468,5 @@ function renderFrame() {
   gpuQueue.submit([encoder.finish()]);
   readGpuTimestamp(timestampSlot);
   mapHistogram();
+  targetsHoldFrame = true;
 }

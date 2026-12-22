@@ -53,6 +53,8 @@ const renderMatch = /^(\d+)x(\d+)$/.exec(queryParams.get('render') || '');
 const forcedRenderWidth = renderMatch ? Math.max(320, Math.min(7680, parseInt(renderMatch[1], 10))) : 0;
 const forcedRenderHeight = renderMatch ? Math.max(200, Math.min(4320, parseInt(renderMatch[2], 10))) : 0;
 const adaptiveMode = !native60Mode && (queryParams.has('adaptive') || (qualityLevel === 0 && !headlessMode && !queryParams.has('noadaptive')));
+// The tour paces itself at every quality level: a glide shows each dropped frame.
+const tourAdaptive = !native60Mode && !headlessMode && !queryParams.has('noadaptive');
 // Detail ladder: quality drops before resolution, so the render targets never
 // have to be recreated. `?detail=0.7` pins it for benchmarks.
 const detailParam = parseFloat(queryParams.get('detail') || '');

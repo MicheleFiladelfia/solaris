@@ -43,7 +43,7 @@ function setMenuOpen(open) {
 function applyBodyClass() {
   bodyElement.className = (menuOpen ? 'm' : 'g')
     + (photoMode && !menuOpen ? ' photo' : '')
-    + (tour && !menuOpen ? ' tour' : '')
+    + (tour && !menuOpen ? ' tour' + (tour.preparing ? ' tp' : '') : '')
     + (freeView ? ' fv' : '');
 }
 
