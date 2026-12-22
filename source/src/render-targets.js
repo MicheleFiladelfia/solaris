@@ -12,6 +12,8 @@ let displayHeight = 0;
 // loop after a DOM write forces a synchronous style/layout pass.
 let viewCssWidth = 0;
 let viewCssHeight = 0;
+/** Share of the pixel budget the tour renders (updateTourResolution). */
+let tourPixels = 1;
 let pixelBudget = headlessMode ? 1600 * 900 : qualityLevel > 1 ? 90e4 : 1600 * 900;
 
 let msaaTexture;
@@ -27,6 +29,7 @@ let depthResolveBindGroup = null;
 let histogramBindGroup = null;
 let ssaoTexture = null;
 let ssaoBindGroup = null;
+let sunVisBindGroup = null;
 let bloomDownGroups = [];
 let hiZTexture = null;
 let hiZLevels = 0;
@@ -63,7 +66,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   displayHeight = forcedHeight || max(2, round(viewCssHeight * min(devicePixelRatio || 1, DPRMAX)));
 
   // Adaptive resolution: keep the pixel budget, but never go below PIXMIN.
-  const scale = forcedWidth ? 1 : min(1, sqrt(pixelBudget / (displayWidth * displayHeight)));
+  const scale = forcedWidth ? 1 : min(1, sqrt(pixelBudget * tourPixels / (displayWidth * displayHeight)));
   const width = max(2, round(displayWidth * scale) & ~1);
   const height = max(2, round(displayHeight * scale) & ~1);
   if (!force && width === renderWidth && height === renderHeight) return;
@@ -106,8 +109,12 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
     taaWriteTexture = null;
   }
 
+  // A photo renders several times more pixels per degree than the screen: add
+  // finer levels in front of the chain and composite the same two levels by
+  // angular size, so the glow around the Sun is as wide as on screen.
+  const bloomSkip = clamp(Math.round(Math.log2(max(photoPixelScale, 1))), 0, 4);
   bloomTextures = [];
-  for (let i = 0; i < BLOOM_N; i++) {
+  for (let i = 0; i < BLOOM_N + bloomSkip; i++) {
     bloomTextures.push(createRenderTexture(
       max(1, renderWidth >> (i + 1)),
       max(1, renderHeight >> (i + 1)),
@@ -199,7 +206,7 @@ function buildBloomDescriptors() {
       { binding: 2, resource: { buffer: uniformBuffer } },
     ],
   }));
-  for (let i = 1; i < BLOOM_N; i++) {
+  for (let i = 1; i < bloomTextures.length; i++) {
     bloomDownGroups.push(device.createBindGroup({
       layout: bloomDownCompute.getBindGroupLayout(0),
       entries: [
@@ -219,6 +226,20 @@ function buildDepthResolveDescriptor() {
       entries: [
         { binding: 0, resource: depthTexture.createView() },
         { binding: 1, resource: depthResolveTexture.createView() },
+      ],
+    })
+    : null;
+}
+
+/** Compute bind group for the Sun disc visibility taps. */
+function buildSunVisDescriptor() {
+  sunVisBindGroup = sunVisPipeline && depthResolveTexture && depthResolveBindGroup && sunVisBuffer
+    ? device.createBindGroup({
+      layout: sunVisPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: depthResolveTexture.createView() },
+        { binding: 1, resource: { buffer: uniformBuffer } },
+        { binding: 2, resource: { buffer: sunVisBuffer } },
       ],
     })
     : null;
@@ -283,8 +304,8 @@ function buildPostDescriptor() {
       { binding: 0, resource: { buffer: uniformBuffer } },
       { binding: 1, resource: blitSampler },
       { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
-      { binding: 3, resource: bloomTextures[0].createView() },
-      { binding: 7, resource: bloomTextures[BLOOM_N - 1].createView() },
+      { binding: 3, resource: bloomTextures[bloomTextures.length - BLOOM_N].createView() },
+      { binding: 7, resource: bloomTextures[bloomTextures.length - 1].createView() },
       { binding: 4, resource: velocityTexture.createView() },
       { binding: 5, resource: depthResolveTexture.createView() },
       { binding: 6, resource: ssaoTexture.createView() },
@@ -300,6 +321,7 @@ function buildPassDescriptors() {
   buildPrefilterDescriptor();
   buildBloomDescriptors();
   buildDepthResolveDescriptor();
+  buildSunVisDescriptor();
   buildHiZDescriptor();
   buildSSAODescriptor();
   buildHistogramDescriptor();

@@ -43,6 +43,9 @@ let minimapVisible = !headlessMode && !(typeof innerWidth === "number" && innerW
 let infoVisible = false;
 let photoMode = false;
 let photoFilter = 0; // 0 none, 1 mono, 2 warm, 3 cool
+// Render pixels per on-screen pixel while a photo is captured (1 otherwise):
+// pixel-sized effects (star glare, bloom) keep their angular size in a 4K still.
+let photoPixelScale = 1;
 let toneMapper = toneMapperIndex(queryParams.get('tone')); // 0 ACES, 1 AgX, 2 PBR Neutral
 let activePopover = null;   // 'pick' | 'evp' | null
 

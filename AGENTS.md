@@ -2,7 +2,7 @@
 
 > **Leggi prima `PLAN.md`.** Questo file spiega *come* muoversi nel codice e *come* verificare le modifiche. Il piano spiega *cosa* fare e in che ordine.
 >
-> Repository: `.`
+> Repository: la cartella che contiene questo file; i comandi qui sotto partono da lì.
 > Baseline di rollback: commit `0b9cd85`.
 > Stack: JavaScript puro + WebGPU/WGSL, build single-file con esbuild, test con `node:test`.
 > Target: Chrome/Edge 113+, Safari 26+, Firefox con WebGPU. Node >= 22.
@@ -43,16 +43,22 @@ Regole d'oro:
 
 ```text
 index.html                  build single-file (NON editare)
-README.md                   documentazione utente
+README.md                   documentazione utente (breve: cosa fa, comandi, build)
+docs/TECHNICAL.md           modelli, fonti, tecniche di rendering, limiti
+THIRD_PARTY_NOTICES.md      licenze del codice adattato e dei dati (incluse nella build)
 AUDIT.md                    audit puntuale del PLAN
 assets/                     immagini di showcase (non runtime)
-.github/workflows/pages.yml CI + deploy GitHub Pages
+.github/workflows/ci.yml    test + check a ogni push e pull request
+.github/workflows/pages.yml test + check + deploy GitHub Pages (main)
 shots/                      screenshot locali (gitignored)
 tools/
   shoot.mjs                 harness screenshot headless via CDP
   check.mjs                 verifica staleness di index.html
+  bench.mjs                 tempi GPU e immagini di due build a confronto
   land.mjs                  rigenera landmap.js da GeoJSON
+  stars.mjs                 rigenera star-catalog.js dal Bright Star Catalogue
   data/land.geojson         sorgente Natural Earth
+  data/bsc5.bin             Yale Bright Star Catalogue (BSC5)
 source/
   build.mjs                 concatena src/*.js + template.html
   template.html             shell HTML, CSS, markup HUD
@@ -68,10 +74,10 @@ source/
 ```text
 quality.js → constants.js → math.js → time.js → kepler.js → lunar.js → vsop87-data.js → vsop87.js → moon-ephemeris.js → saturnian.js → eclipse.js → data.js →
 events.js → i18n.js → app-state.js → dom.js → gpu.js →
-landmap.js → shader-lib.js → shader-sky.js → shader-bodies.js →
+landmap.js → shader-lib.js → shader-sky.js → shader-sun.js → shader-bodies.js →
 shader-post.js → shader-scene.js → land.js → bodies.js → ephemeris.js →
 body-pose.js → orbits.js → belts.js → star-catalog.js → stars.js → rings.js → audio.js → music.js →
-gpu-buffers.js → gpu-textures.js → surface-bake.js → gpu-bindings.js → gpu-pipelines.js →
+gpu-buffers.js → gpu-textures.js → surface-bake.js → field-bake.js → gpu-bindings.js → gpu-pipelines.js →
 sky.js → camera.js → scene-instances.js → scene-uniforms.js →
 render-targets.js → renderer.js → labels.js → minimap.js → hud.js →
 panels.js → actions.js → tour.js → keyboard.js → pointer.js → menu.js → input.js →
@@ -129,9 +135,11 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `actions.js` | comandi multi-sistema (scale, photo, share, snap) |
 | `shots.js` | API `window.__shot/__pose/__info/__dbg/__belt/__tour/__tourPlan`; `__shot('tour:<t>')` rende il tour all'istante t |
 | `music.js` | colonna sonora sintetizzata del tour (archi, ostinato, ottoni, coro, timpani, riser, riverbero a convoluzione), scheduler con lookahead |
-| `tour.js` | tour cinematico continuo: `TOUR_KEYS` (run per corpo + voli), `buildTourPlan()` (orologio precalcolato, attese nascoste nei voli), Bezier di volo, svolte in quaternioni (`tourTurn`), filtro della posa, `updateTourCamera()` |
+| `tour.js` | tour cinematico: `TOUR_KEYS` in battute musicali (run per corpo, stacchi `cut`, passaggi radenti `chase`, voli), `buildTourPlan()` (orologio precalcolato, attese nascoste nei voli), Bezier di volo, svolte in quaternioni (`tourTurn`), filtro della posa, `updateTourCamera()` |
 | `surface-bake.js` | cubemap cotta della superficie del mondo statico a fuoco (`BAKEABLE_KINDS`) |
+| `field-bake.js` | cubemap dei campi di rumore lenti del mondo davanti alla camera (`FIELD_KINDS`: Terra, Luna, Marte, Giove, Saturno) |
 | `shader-lib.js` | W_LIB, W_RINGS, W_BIND, W_QUAD |
+| `shader-sun.js` | W_SUN (regioni attive), W_SUN_SURFACE (fotosfera), W_SUN_CORONA (cromosfera, protuberanze, archi, corona) |
 | `shader-bodies.js` | W_BODY, W_GLOW, W_RING, W_RINGPART |
 | `shader-scene.js` | W_ORBIT, W_BELT, W_MARK |
 | `shader-sky.js` | bake galassia, sky runtime, stelle |
@@ -166,7 +174,7 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 - I nomi degli entry point sono quasi sempre `vs`/`fs`.
 - Il quad fullscreen è un triangolo con UV fuori schermo (`W_QUAD`).
 
-### 5.2 Uniform `Uni` (76 float)
+### 5.2 Uniform `Uni` (92 float)
 
 | Slot | Contenuto |
 |---|---|
@@ -206,6 +214,10 @@ Frame loop: `main.js:frame()` → `updateWorldIfNeeded()` → `followFocusedBody
 | `fx` | focus distance, apertura, DOF enable, photo filter id |
 | `tone` | x display transform (0 ACES, 1 AgX, 2 PBR Neutral), y Hi-Z valido, z detail, w SSAO |
 | `bake` | x slot del record cotto + 1 (0 nessuno), y footprint del texel (raggi), z ultimo mip, w debug `bakeview` |
+| `solar` | x attività solare, y fase del ciclo, z attività a −730 d, w `photoPixelScale` |
+| `sunx` | x scala del bagliore del Sole (CPU: corpi × anelli), y occultazione dei corpi (CPU), z trasmissione percepita degli anelli, w slot del record + 1 del mondo con campi di rumore cotti (0 nessuno) |
+| `sunv` | xyz piano degli anelli di Saturno (normale / distanza camera–piano, 0 se assente), w visibilità del disco solare misurata dalla GPU (`W_SUNVIS`, frame precedente) |
+| `occl` | sfera interna al corpo solido che copre più vista: centro camera-relativo, raggio (0 nessuno), usata da `occluderDistance()` |
 
 Se aggiungi un uniform, aggiorna `uniformFloats` in `gpu-buffers.js`, `updateFrameUniforms()` e il commento in `Uni`.
 
@@ -308,7 +320,7 @@ Checklist:
 4. **UI/Picker**: `group` corretto; `i18n` (nome/tipo); `search` placeholder se cambi il conteggio.
 5. **Pose**: aggiungi una voce in `SHOT_POSES` (`shots.js`) per test/screenshot.
 6. **Test**: elementi, determinismo, pose range, i18n; eventuale accuratezza.
-7. **README**: tabella 64 mondi, features, limiti.
+7. **README**: conteggio dei mondi (oggi 66, anche in `template.html` e `i18n.js`), features, limiti (dettagli in `docs/TECHNICAL.md`).
 8. **Minimap**: `body.el`/`tint`/`group`.
 9. **Audio**: se il corpo è un gigante/ghiacciato, `updateSceneAudio` usa `kind`; verifica.
 10. **Performance**: nuovo corpo = nuovo draw/record; resta sotto `MAX_BODIES` (128).
@@ -383,7 +395,7 @@ Checklist:
 - Buffer in `gpu-buffers.js`; upload in `scene-uniforms.js`/`scene-instances.js`; bind group in `gpu-bindings.js`; pipeline in `gpu-pipelines.js`.
 - `MAX_BODIES=128`, `MAX_SHADOW_CASTERS=8`, `MAX_MARKERS=64`; se aumenti, aggiorna i buffer. I caster ora includono la Luna, i Galileiani e gli asteroidi tracciati: non reintrodurre il vecchio filtro `body.R < 30 R⊕` o le eclissi spariranno.
 - `ringGroups` creati una volta per pianeta con anelli; `initRingParticleGroups`.
-- `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler), la **doubling/adding LUT** R/T (binding 9 texture, 10 sampler) e la **radial-vertical adding LUT** per il ring-on-ring (binding 11 texture, 12 sampler): sono generate da `buildSaturnRingLut()`, `buildRingDoublingLut()` e `buildRingShadowLut()` e non sono file. Non sostituirle con texture esterne.
+- `initGpuTextures()` crea anche la **ring LUT** di Saturno (binding 7 texture, 8 sampler), e la **doubling/adding LUT** R/T (binding 9 texture, 10 sampler): sono generate da `buildSaturnRingLut()` e `buildRingDoublingLut()` e non sono file. I binding 11 e 12 sono liberi. Non sostituirle con texture esterne.
 - `bakeSkyCubemap()` al boot: facce in compute su `skyTexture` (storage rgba16float, 6 facce) e mip chain compute con un dispatch per livello.
 - `gpuQueue.writeBuffer` per frame; evita allocazioni per frame.
 
@@ -398,7 +410,7 @@ Checklist:
 - Evita `Array.from`, `map`, `filter` per frame su grandi array; usa typed arrays e loop.
 - I belt/ring particle sono vertex-heavy; usa LOD/culling prima di aumentare i conteggi.
 - Le atmosfere fanno raymarch + shadowCast + ringShadow; riduci step/loop prima di aggiungere altri effetti.
-- `BLOOM_N=5`; il bloom è a metà risoluzione; non aggiungere pass full-res senza budget.
+- `BLOOM_N=2` livelli (le foto ne aggiungono in testa, `bloomSkip`); il bloom parte da metà risoluzione; non aggiungere pass full-res senza budget.
 - Misura con timestamp GPU (`?perf=1`, `timestampQuerySet`) e con `__info`; non fidarti di rAF in tab in background. Il timestamp richiede il feature `timestamp-query`; `requestDevice` fa fallback se unsupported.
 
 ---
@@ -421,7 +433,7 @@ node ../tools/shoot.mjs \
   --w 1600 --h 900 --wait 500
 ```
 
-Pose speciali in `shots.js`: `saturnwide`, `saturnshadow`, `saturnequinox`, `earthnight`, `earthlimb`, `neptunenight`, `jupitergrs`, `jupiterpolar`, `ringclose`, `belt`, `beltfield`, `orrery`, `milky`.
+`SHOT_POSES` contiene 100 pose. Alcune speciali: `saturnwide`, `saturnshadow`, `saturnequinox`, `earthnight`, `earthlimb`, `neptunenight`, `jupitergrs`, `jupiterpolar`, `ringclose`, `belt`, `beltfield`, `orrery`, `milky`.
 
 Per una posa arbitraria:
 
@@ -433,11 +445,15 @@ node ../tools/shoot.mjs --url "file://.../index.html?shot=1" --out ../shots \
 Debug:
 
 ```text
-?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,nobloom,face,noshadow,nocloud,noringox,nohiz,nobake,bakeview
+?dbg=nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nopost,nobloom,face,noshadow,nocloud,nohiz,nocaster,nomarker,nobake,bakeview
 ?nobake
+?nolighttime
 ?cam=x,y,z&look=yaw,pitch&speed=1yr/s&names=0   (vista condivisa)
 ?q=high|medium|low
 ?taa=1
+?msaa=4
+?nofxaa
+?ssao=1
 ?histogram=1
 ?dof=1
 ?snap8k
@@ -445,7 +461,7 @@ Debug:
 ?render=1600x900
 ?tone=aces|agx|pbr
 ?perf=1
-?adaptive=1
+?adaptive=1   ?noadaptive=1   ?detail=0.5..1
 ?scale=true
 ?shot=1
 ?date=2026-08-12T17:47:00Z
@@ -462,11 +478,11 @@ python3 -m http.server 8080
 # http://localhost:8080/
 ```
 
-Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingua, mobile (DevTools), tastiera, wheel, pointer lock.
+Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, mobile (DevTools), tastiera, wheel, pointer lock.
 
 ### 12.4 CI
 
-`.github/workflows/pages.yml` esegue `npm ci`, `npm test`, `npm run check` su Ubuntu. Le screenshot WebGPU non sono in CI: se le aggiungi, assicurati che il runner abbia Chrome/WebGPU o degrada a smoke test.
+`.github/workflows/ci.yml` (ogni push e pull request) e `pages.yml` (deploy da `main`) eseguono `npm ci`, `npm test`, `npm run check` su Ubuntu. Le screenshot WebGPU non sono in CI: se le aggiungi, assicurati che il runner abbia Chrome/WebGPU o degrada a smoke test.
 
 ---
 
@@ -482,7 +498,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 8. **Non introdurre dipendenze runtime** o fetch esterni nella modalità base.
 9. **Non cambiare i dati fisici senza test/accuracy**; se lo fai, aggiorna README e badge.
 10. **Non lasciare `console.log` nel frame loop.**
-11. **Non aggiungere stringhe solo in inglese.**
+11. **Non scrivere stringhe UI fuori da `i18n.js`**: l'interfaccia è solo in inglese, dizionario `en`.
 12. **Non ignorare gli errori WGSL**: un warning può diventare un artefatto.
 13. **Non usare `resizeRenderer(true)` per animare la risoluzione.**
 14. **Non mettere `discard` prima di `fwidth` in shader con derivati.**
@@ -499,9 +515,9 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 
 - Belt/Kuiper, flusso `1/r²`, tone mapping, Plutone, Venere, frame pacing.
 - Effemeridi: VSOP87D, ELP2000, Galileiane/Saturniane con reference JPL J2000, Urano/Nettuno/Caronte con elementi medi verificati, lune irregolari Phoebe/Hyperion/Nereid/Proteus e le 12 Uraniane/Nettuniane con elementi osculanti JPL 2026 e test di drift 2050, sonde con state vector JPL 2026 (LEO/L2/interstellari).
-- TAA opt-in, ring doubling/adding LUT/self-shadow/ring-shine/ring-on-ring Monte Carlo 3D non-axisimmetrico, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con Hi-Z occlusion culling, compute sky bake/mip, label canvas dinamica.
+- TAA opt-in, ring doubling/adding LUT/ring-shine, predittore eclissi/path table 2026/2027, tour screen reader, audio picker/eventi, 4K/8K photo, filtri, tone mapping ACES/AgX/PBR Neutral, motion blur/DOF, auto-exposure a istogramma, belt/Kuiper/ring compute culling/indirect con Hi-Z occlusion culling, compute sky bake/mip, label canvas dinamica.
 - Accessibilità: skip link, live region, aria-keyshortcuts, focus restore, Ctrl/Cmd+K, high-contrast e target touch 44 px.
-- Test: 80 verdi; matrice di pose headless (101 pose) e istanti del tour senza errori WGSL.
+- Test (2026-12-22): 94 verdi; tutte le 100 pose di `SHOT_POSES` rese in headless senza errori WGSL. I conteggi nelle note datate più sotto sono quelli del loro giorno.
 
 ### P1 — prossimo
 
@@ -653,3 +669,106 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, lingu
 - Shading degli anelli (`shader-lib.js` / `shader-bodies.js`): trasferimento radiativo a due facce (riflessione + trasmissione diffusa di Chandrasekhar senza singolarità, attenuazione del nucleo B3 in controluce, doppia funzione di fase macro/Mie con opposition surge e forward-scatter), onde di densità spirali Lin-Shu + bending wave Mimas 5:3, self-gravity wakes a 22°, asimmetria quadrupolare dell'anello A, anello F multi-filamento intrecciato, ombre con penombra solare e frangia di rifrazione atmosferica, `ringSelfShadow` normalizzato sul doubling locale.
 - `W_RINGNEAR`: frammenti di ghiaccio d'acqua sfaccettati con specular GGX, traslucenza ai bordi e Saturnshine dorato direzionale; `bodyPose()` inquadra i mondi con anelli spessi dal lato illuminato di default (override tramite parametro `side`).
 - Test: 81 verdi.
+
+## Note 2026-12-13 (decima parte: cascate persistenti & LOD impostor 2-pass)
+
+- `W_RINGNEAR` (8 cascate su `RING_NEAR_GRID`, high 56 → ~0.90 `R_S` = ~54,000 km) e `W_BELTNEAR` (6 cascate 12×12×10, `BELT_NEAR_INSTANCES = 8640`): rimosso il fade interno (`if (level > 0u)`) così i massi restano persistenti fino al near-clip senza spawn casuali; rimosso il pop di profondità (`select(1e-9, ..., alpha > 0.5)`); aggiunto wrapping azimutale periodico `slotsPerRev` e culling frustum/globo nel vertex shader.
+- Pipeline 2-pass per massi/asteroidi (`gpu-pipelines.js` / `renderer.js`): `ringNearFarPipeline` e `beltNearFarPipeline` (`vsFar`/`fsFar`, `noWrite: true`, impostore ellissoidale analitico per `pix < 4.2 px`) seguiti da `ringNearPipeline` e `beltNearPipeline` (SDF raymarched adattivo per `pix >= 2.8 px`), con attivazione EU 3D continua `distanceToRing()` (`math.js`) per Saturno e `axial < 0.44 R`.
+- `W_RING`: dissoluzione vicina estesa (`log2(0.042)..log2(0.42)`, `smoothstep(0.06, 0.25, |ro.z|/R)`), wakes 22° spezzate via phase-warp organico + straw masking, e soppressione massi nelle bande polverose D/F (`lut.a`).
+- Test: 82 verdi (`regression.test.mjs`).
+
+## Note 2026-12-17 (marker fisici, foto)
+
+- Marker (`uploadMarkers`): la luminosità e la dimensione seguono `markerVisibility(magnitudine, separazione dal Sole, raggio del Sole)` (`math.js`, testata) e si spengono nel bagliore solare. In 1:1, con i nomi spenti o in modalità foto restano solo i punti fisici (`uploadPlanetPoints`); le sonde e il corpo a fuoco tengono il marker, tranne in foto.
+- Foto (`captureStill` in `actions.js`): rende 2× la risoluzione d'uscita (7680×4320 per il 4K) a dettaglio pieno e la riduce in un canvas 2D **nello stesso task** (`drawImage` del canvas WebGPU prima della presentazione): niente frame di rAF o resize adattivo in mezzo. `photoPixelScale` (`U.solar.w`) = pixel renderizzati per pixel di schermo: allarga la PSF delle stelle, misura i punti dei pianeti in pixel di schermo e aggiunge livelli in testa alla catena bloom, così stelle e alone hanno nella foto la stessa dimensione angolare che a schermo. Uscire dalla modalità foto azzera `photoFilter`.
+- Hook: `__photoMode(on)`, `__photoFilter(i)`, `__photo()` (PNG base64 dello scatto).
+- Ombra degli anelli sul globo (`ringShadow` in `shader-lib.js`): il footprint passato è l'ampiezza radiale sul piano degli anelli coperta dal pixel, cioè `fwidth(ringShadowRadius(...))` calcolata in flusso uniforme prima del ramo `lightable` (`ringFp`); il filtro è mezzo pixel. Una stima isotropa 1/tan(elevazione) sfocava le righe in bande arrotondate che sembravano in rilievo; il footprint del globo da solo le faceva puntinate. L'atmosfera passa `ds * 0.5 * ringStretch`. L'elevazione minima per la profondità ottica obliqua è 0,035. Hook `__place(id, a, b, c, lookId, fov, dyaw, dpitch)`: camera nel frame del corpo allineato al Sole, in raggi; `__day(iso)` prima di `__place` per una data (la modalità shot la fissa).
+- Sole dietro gli anelli: la fotosfera è ~1e5-1e6 volte più luminosa del ghiaccio illuminato, quindi `sunThroughRing(T)` (`math.js`, `SUN_RING_CONTRAST`) satura finché T > ~1e-5. `W_RING` aggiunge al disco la parte mancante (`seen - tView`); `ringLineTransmission()` (`rings.js`, puro) dà T lungo la linea camera–Sole come la disegna `W_RING` (compreso il dissolvimento vicino). Il bagliore lontano del Sole in `W_GLOW` (`far > 0.98`) scrive profondità 1.0 e non viene tagliato da anelli o pianeti: lo scala `U.sunx.x` = `sunGlareScale` (occultazione dei corpi × visibilità attraverso gli anelli), che moltiplica anche il flare (`sunVisible`). `Uni` ora ha 84 float (`sunx`).
+- La visibilità del Sole attraverso gli anelli è la media della trasmissione su 5 punti del disco (`SUN_DISC_SAMPLES`): proiettato sul piano degli anelli a Sole basso, il disco copre ~±0,06 R di anellini. Con `far > 0.98` il bagliore copre anche il disco stesso (un Sole coperto per metà resta una macchia di luce). Hook `__sunRing()`: raggio di attraversamento della linea camera–Sole e `sunGlareScale`.
+- Foschia di Saturno in `W_GLOW`: scala d'altezza 0,0016 R (~100 km) e lobo di Mie in avanti ×1,3 (gli altri corpi ×2,6). Prima il bordo in controluce era un arco bianco-azzurro spesso, visibile anche attraverso gli anelli.
+
+## Note 2026-12-18 (Sole coperto dai massi, LOD in foto, polvere di Marte)
+
+- Visibilità del Sole sulla GPU: `W_SUNVIS` (`shader-post.js`) legge 52 punti del disco nel depth risolto, dopo il pass di scena; un punto è nascosto se c'è una superficie solida davanti alla faccia vicina del Sole, tranne il foglio degli anelli di Saturno (riconosciuto confrontando la profondità con il piano `U.sunv.xyz`), la cui trasmissione è già nel termine CPU `U.sunx.z`. Il risultato (`sunVisBuffer`) è copiato in `U.sunv.w` all'inizio del frame successivo con `copyBufferToBuffer`, dopo l'upload degli uniform. Il bagliore lontano e il flare usano `min(occultazione CPU, GPU) × anelli`: così un masso, un asteroide o una luna irregolare davanti al disco lo spengono. Il nucleo stretto del bagliore scala con il cubo della parte solida visibile, le ali linearmente: altrimenti sul masso restava il disco del Sole o un anello simmetrico (una finta eclissi). Il depth resolve gira ogni frame in cui il Sole è davanti (`sunMeasureThisFrame`), la Hi-Z resta a frame alterni. Hook `__sunVis()`.
+- Massi degli anelli e della fascia (`W_RINGNEAR`, `W_BELTNEAR`): `pix` è in pixel dello SCHERMO (diviso per `U.solar.w`), così una foto 2× a 4K sceglie gli stessi livelli (impostore/raymarch) dello schermo; prima i sassi piccoli passavano da puntini luminosi a ellissoidi scuri. Solo il numero di passi del raymarch usa i pixel renderizzati.
+- Atmosfera di Marte (`W_GLOW`, `marsDust`): estinzione quasi grigia, lobo in avanti g≈0,68 e albedo di singolo scattering (0,97, 0,80, 0,60): la luce diffusa dalla polvere è color caramello. Con l'estinzione colorata come Rayleigh e un lobo bianco, a fase alta la falce diventava crema e poi bianco-azzurra e nascondeva la superficie.
+
+## Note 2026-12-21 (Terra, corona in totalità)
+
+- Nuvole della Terra (`W_BODY_EARTH`): `earthWeather(q)` lavora nel frame delle nuvole (`cp`, che deriva verso est) e restituisce le coordinate avvolte attorno ai cicloni, il fronte e la lingua secca. La climatologia (`EARTH_CLIMATE_DATA`: aridi, umidi, stratocumuli, in quest'ordine) è invece fissa in lat/lon: se aggiungi una regione aggiorna i conteggi e il limite del ciclo (c'è un test). La copertura è `smoothstep` di `field`: il dettaglio fine va sommato a `field`, non a `cov`, altrimenti i bordi tornano sfocati. `fpc = fp * 0.55` vale solo per le nuvole.
+- Rilievo della Terra: il canale G di `tLand` è solo la distanza dalla costa. Le montagne vere sono in `EARTH_HIGHLANDS_DATA`; senza quella maschera pianure e deserti tornano bitorzoluti.
+- Velo atmosferico: con fasi normalizzate sulla sfera il guadagno fisico è π; sul disco della Terra si usa quello, sul bordo 6,6. Valori più alti sul disco rendono rosa l'Australia e pallidi gli oceani.
+- Sole lontano in `W_GLOW`: il bagliore copre anche il disco (`x < 1`), quindi ogni `exp(-(x - 1) * k)` va limitato con `max(x - 1.0, 0.0)`, altrimenti inf · 0 = NaN (buco nero nel Sole). In totalità (`U.sunx.y` ~ 0) il bagliore è spento e `totality` disegna la corona con la sua profondità vera, così la taglia il bordo della Luna: controlla `tour:59` dopo ogni modifica all'occultazione.
+- Hook `__anim(secondi)`: fissa l'orologio dell'animazione, fermo in modalità shot, per vedere fulmini, aurore e meteore.
+
+## Note 2026-12-21 (Plutone, Titano)
+
+- Plutone (`kind == 10u` in `W_BODY`): geografia in lat/lon IAU dalla mappa New Horizons. `dW` è la distanza con segno dalla riva di Sputnik Planitia (> 0 dentro); montagne, margini e celle derivano da lì. Il centro del cuore compare anche in `shots.js` e in `TOUR_FEATURES.heart`: un test controlla che coincidano. Il rilievo resta basso di proposito: con crateri deformati e bump forte il globo sembra una pallina da golf.
+- `cellBorder()` (W_BODY) disegna celle poligonali (27 hash): usala solo dietro un controllo sul footprint.
+- Foschia di Plutone e Titano (`limbHaze` in `W_GLOW`): funzione continua dell'altezza a cui la linea di vista sfiora il bordo, senza raymarch né gusci discreti. Per Titano il bordo visibile è la foschia principale (~220 km sopra la superficie); fuori dal disco è pesata con `1 - disc` per l'anti-aliasing. Il guadagno è π.
+- Orbite delle lune (`buildMoonOrbitPaths`): punti relativi al pianeta, mai assoluti. In float32 assoluto a 35 UA in scala 1:1 il passo è ~400 km e la linea di Caronte usciva seghettata. L'ancora camera-relativa (`Ink.anchor`, `PV.anchor`) è calcolata in doppia precisione in `scene-uniforms.js`.
+
+## Note 2026-12-21 (Giove, Luna)
+
+- `fbmC` divide per il peso delle ottave sopravvissute: la dissolvenza finale (`smoothstep(1.0, 0.55, fp * 3.4)`) è ciò che impedisce alla prima ottava di apparire di colpo a pieno contrasto (disco di grana dal bordo netto al centro dello schermo). Non usare soglie strette (`smoothstep`) su `fbmC` a una sola ottava visibile: disegnano la griglia del rumore (trattini della Luna, quadratini di Callisto).
+- Giove: la geometria della GRS (`gdx`, `gdy`, `ge`) è calcolata prima delle bande e segue la latitudine vera, non `latW`; `latW` viene compresso attorno alla macchia, così i getti la aggirano. Gli ovali piccoli si spengono con `clear`. La posa `jupitergrs` usa un `sunBias` basso: con 0,5 la macchia finiva fuori quadro.
+- Luna: `MOON_MARIA_DATA` è [lat, lon, semiasse E-O, semiasse N-S, peso], al massimo 32 righe (maschera u32). I mari si uniscono con un'unione morbida esponenziale; il cutoff della griglia (1,75) deve restare oltre la soglia della riva più il rumore (c'è un test). Niente `warpP` sui crateri: li deforma in vermi.
+
+## Note 2026-12-21 (prestazioni vicino ai pianeti)
+
+- Misura sempre con `node tools/bench.mjs --a vecchia.html --b nuova.html --poses marsclose,earthclose --stills dir` (massimo due build; `--passes` per il costo di ogni pass). Una posa può essere una chiamata JS come `__place('mars',0.99,0.3,0.05)`. Nelle viste leggere la GPU abbassa il clock: lì i millisecondi non sono confrontabili.
+- Campi cotti (`field-bake.js`): maschere, warp e ottave basse dei rumori sono valutati una volta in un cubemap 512² (12,6 MB per livello) e letti con `fbmLF`/`fbmCF(base, K, p, oct, fp)`, che calcolano solo le ottave da K in su. Se cambi coordinate, scala, offset o seed di un rumore in `surf()`, `earthA()`, `gasBands()` o `saturnBands()`, cambia anche la riga gemella in `fieldTexel()`: un test confronta le due. `?nofield` li disattiva; `__info()` mostra `field=<corpo>`. I campi valgono solo con `fp < FIELD_MAX_FP`; un campo che dipende da tempo, stagione o Sole non va cotto.
+- Varianti (`sceneVariant()` in `gpu-pipelines.js`): gli shader dei corpi e del bagliore sono specializzati per `kind` con le costanti `override` `KIND`, `RINGLESS`, `REGULAR`, compilati in modo asincrono; fino ad allora disegna la pipeline generica. Leggi il kind con `kindOf(b)`, mai da `b.e.w`. `?dbg=novariant` le disattiva.
+- Notte (`nightIsBlack()` in `shader-lib.js`): oltre il terminatore, senza pianeta genitore e con ACES, resta solo il chiaro di stelle, sotto mezzo livello di display: la superficie non viene calcolata. Una nuova luce notturna deve entrare in quella condizione (sulla Terra: città, aurora, temporali decidono se servono le nuvole; le meteore non ne dipendono).
+- `vnoise` deve conservare l'ordine delle operazioni di `hash13`: `fract()` di un prodotto vicino a 20000 amplifica gli arrotondamenti e una forma algebricamente uguale sposta le nuvole di ~12 px. `ridgedStep()` dà valore e tre differenze finite condividendo gli hash.
+
+## Note 2026-12-21 (anelli di Saturno)
+
+- Il profilo è scritto in km (`SATURN_GAPS_KM`, `SATURN_RINGLETS_KM`, `SATURN_RADIUS_KM = 60268` in `rings.js`): bordi e lacune dalla tabella PDS Ring-Moon Systems Node. Sono approssimati i plateau dell'anello C, sintetica la struttura fine. Se sposti un bordo, controlla anche i raggi scritti in `W_RING` (risonanze, F, Encke) e `ring` in `data.js`.
+- Queste note sostituiscono quelle del 12 e 13 dicembre su `ringSelfShadow`, dissolvenza del foglio e LUT ring-on-ring. La LUT Monte Carlo è stata tolta: all'equinozio disegnava macchie che non esistono.
+- `W_RING` ombreggia più raggi per pixel (`RING_TAPS` in `quality.js`: 5/3/2) e media il risultato. La luce non è lineare in tau: mediare tau e poi ombreggiare lava via le bande e spezza le lacune in perline. Un dettaglio nuovo va dentro il ciclo e deve spegnersi con l'impronta del pixel (`fr` radiale, `fa` asse lungo).
+- Foglio vicino: `nearA`/`nearC` in `W_RING` e `ringSheetPresence()` in `rings.js` sono la stessa formula (la seconda decide quanto Sole passa); cambiale insieme. Lo stesso vale per la soglia `smoothstep(2.0, 3.7, tau)` del fascio diretto.
+- `updateNearPlane` conta anche la distanza dagli anelli, altrimenti il piano vicino taglia i frammenti di `W_RINGNEAR`.
+- Ombre delle lune sugli anelli (`ringMoonShadow`): solo con il Sole basso sul piano (`abs(sd.z) < 0.14`). Date utili: 2025-05-21T18Z Teti, 2025-05-24T18Z Mimas.
+- Hook `__ring(r, h, dr, da, dh, fov, angle)`: camera ravvicinata sugli anelli, in raggi di Saturno. `__place` ha l'alto sull'eclittica e da vicino li manca.
+
+## Note 2026-12-21 (Sole, orbite)
+
+- Linee delle orbite: i punti campionati sono solo un'approssimazione (epoca passata, corde, float32). `anchorPath()` (`orbits.js`) trova il punto della linea più vicino al corpo e lo scarto; `Ink.pin` lo porta in `W_ORBIT`, che lo applica pieno sul segmento del corpo e lo sfuma nel 4% del percorso. Non disegnare una linea senza il suo `pin`. Per le orbite kepleriane la frazione viene dall'anomalia vera (`keplerPathFraction`), non dalla ricerca: su una cometa molto eccentrica la ricerca può prendere il ramo sbagliato.
+- Una luna mossa da una teoria (`updateMoonBodies`) deve avere la stessa teoria in `moonTheory()`. Le linee delle lune si ricostruiscono ogni 30 giorni simulati, non a ogni frame. Gli elementi osculanti in `data.js` per Galileiane e Saturniane non descrivono la loro posizione.
+- Sole (`shader-sun.js`): lunghezze in raggi solari. `sunRegion()` è l'unica tabella delle regioni attive: macchie, facole e archi la leggono tutti, così ciò che sta sul bordo corrisponde a ciò che ruota sul disco. Il numero di regioni segue `U.solar.x`.
+- `sunSheet()` interseca il raggio con un foglio verticale: protuberanze e archi restano fermi nello spazio mentre la camera gira. Di taglio si spengono (`smoothstep(0.04, 0.45, abs(den))`), altrimenti diventano fasci di luce.
+- I raggi della corona si campionano sul piano del cielo attorno all'asse camera-Sole, non nel punto di massimo avvicinamento: quello ruota con `x` e da vicino li trasforma in nuvole.
+- Il bianco del disco è voluto. Il contrasto (`pow(tone, 0.95)`) agisce sulla luminanza, non per canale: per canale il bordo diventa verde oliva. `net`, `frag` e granuli si spengono con `fpe`, il footprint allungato verso il bordo.
+
+## Note 2026-12-21 (tour: regia a stacchi)
+
+- Le durate di `TOUR_KEYS` sono in battiti (`beats`, interi, `TOUR_BEAT` = 60/72 s): gli stacchi cadono sul tempo della musica. Una chiave con `cut: true` inizia una nuova inquadratura e la chiave precedente ha `beats: 0`; un test lo controlla, insieme alla durata totale (170-215 s) e a una novità almeno ogni 15 s.
+- Attraverso uno stacco nulla viene mediato: la finestra gaussiana si chiude (`plan.cuts`), le posizioni tornano geometriche e l'esposizione scatta al valore giusto (`tourCrossCut`). La data può saltare (`arrive.date`, `arrive.phase`, `arrive.facing`).
+- `arrive.phase` è la fase del pianeta visto dalla sua luna (gradi, 0 = pieno); con `toward: 'jupiter'` e az vicino a PI la luna è davanti al pianeta.
+- `chase: true`: lo sguardo segue la traccia; `tilt` 0 = in basso, 1 = orizzonte. `bank` e `shake` in radianti; `shake` è nullo con reduced motion.
+- `system: true` usa un riferimento fisso tra le stelle. Con la direzione della Terra, a 36 giorni/s, la camera girava con lei a 36 °/s.
+- Le linee delle orbite seguono `tour.ink` (voli e finale). `updateTourOdometer()` mostra tempo-luce, UA e multipli di c reali.
+- In `__tourPlan(1/60)` i salti di rotazione sono ammessi solo agli stacchi; altrove il massimo è ~100 °/s.
+- Le sonde sono disegnate come punti: non danno un'inquadratura ravvicinata.
+- Valles Marineris (`shader-bodies.js`): da vicino (`vmNear`) ha fondo piatto e pareti scure; da lontano resta la linea morbida di prima.
+
+## Note 2026-12-22 (fluidità del tour)
+
+- Cotture: mai più di `BAKE_TEXELS_PER_FRAME` texel per frame (2^16; 2^15 nel tour, 2^17 per i campi di rumore). Fette più grandi superavano il frame sui mondi costosi e accodavano fino a 58 ms di lavoro sulla GPU, proprio agli stacchi.
+- Nel tour `pickTourBakeTarget()` prepara la superficie del mondo successivo durante l'inquadratura precedente. Un mondo che arriva prima che la cottura possa finire resta procedurale.
+- `warmSceneVariants()` compila all'avvio del tour, uno alla volta, gli shader specializzati dei mondi in programma.
+- Ogni corpo scrive `frag_depth`, quindi il test di profondità arriva dopo lo shading: un mondo nascosto costa come uno visibile. `occluderDistance(rd)` scarta subito ciò che sta dietro la sfera interna (`solidRadius`) del corpo più grande in vista. Se cambi l'ampiezza massima di `bodyShape()` (1,44 × `shape`), aggiorna `solidRadius`.
+- Risoluzione del tour: `updateTourResolution()` (`main.js`). Le inquadrature che costano più di ~11 ms a 1600×900 dichiarano `px` in `TOUR_KEYS` (quota dei pixel), applicata sotto uno stacco o a metà di un volo. Se la coda della GPU supera 2,5 refresh (`probeGpuBacklog`) o oltre il 5% dei frame è in ritardo (`trackFramePacing`), la risoluzione scende subito e risale un passo alla volta agli stacchi. La media degli fps non basta: con 1 frame perso su 10 resta sopra i 50.
+- Per alleggerire una scena agisci sui pixel, non su `perfDetail`: al 60% fa risparmiare circa il 5%, metà dei pixel circa metà del costo. `?noadaptive` disattiva anche `px`.
+- Misure: prima controlla `ioreg -r -c IOAccelerator -d 1 | grep Utilization`. Con altri programmi sulla GPU i tempi triplicano: confronta due build solo alternandole.
+
+## Note 2026-12-22 (pubblicazione)
+
+- Documentazione: il `README.md` è breve e per chi arriva da fuori; modelli, fonti e limiti stanno in `docs/TECHNICAL.md`. Aggiorna quello giusto, non entrambi.
+- `build.mjs` mette in testa alla pagina i testi di `LICENSE` e `THIRD_PARTY_NOTICES.md` (la pagina viaggia da sola e la licenza MIT di `astronomia` lo richiede): non possono contenere `--`+`>`.
+- `og:image` e `twitter:image` nel template sono relativi; `pages.yml` li rende assoluti e aggiunge `canonical` e `og:url` con il `base_url` del deploy. Se cambi quei tag, aggiorna i `sed` (c'è un test).
+- `BOOST_KEY` (`i18n.js`): fuori da macOS i testi indicano `Alt`, perché `Ctrl+W` chiude la scheda e nessuna pagina può impedirlo. I due tasti funzionano ovunque.
+- Etichette e HUD: `overlapsHud()` in `labels.js` toglie i nomi sotto l'orologio e la barra dei pulsanti; le misure arrivano da un `ResizeObserver` (`watchHudBars`), mai dal frame loop.
+- Telefono: le regole strette valgono sotto 680 px di larghezza o 480 px di altezza (telefono in orizzontale). Se aggiungi una riga all'HUD, sposta anche `.pop`, `#card` e `#map`.
+- Galleria: `assets/*.jpg` sono pose headless a 1600×900 con l'HUD nascosto; `preview.jpg` è 1200×630.

@@ -7,6 +7,7 @@
 // and taiko, all in a generated concert-hall reverb. The tour drives one
 // intensity (0..1) and a few cues on its own timeline:
 //   rise   a reversed-cymbal swell that lands on the next cue
+//   cut    one taiko stroke on a hard cut
 //   hit    taiko, timpani and a brass "braaam" on an arrival
 //   hush   the orchestra falls away (the Moon is about to cover the Sun)
 //   bloom  totality: choir and brass open on a D major chord
@@ -17,16 +18,42 @@
 const MUSIC_BPM = 72;
 const MUSIC_STEP = 60 / MUSIC_BPM / 4; // one sixteenth, seconds
 const MUSIC_LOOKAHEAD = 0.35;
-// Eight bars: Dm | Bb | F | C | Dm | Bb | Gm | A — bass (MIDI) and upper voicing.
-const MUSIC_PROGRESSION = [
-  { bass: 38, chord: [50, 57, 62, 65, 69] },
-  { bass: 34, chord: [46, 53, 58, 62, 65] },
-  { bass: 41, chord: [53, 57, 60, 65, 69] },
-  { bass: 36, chord: [48, 55, 60, 64, 67] },
-  { bass: 38, chord: [50, 57, 62, 65, 69] },
-  { bass: 34, chord: [46, 53, 58, 62, 65] },
-  { bass: 43, chord: [55, 58, 62, 67, 70] },
-  { bass: 33, chord: [45, 57, 61, 64, 69] },
+// Eight bars each: bass (MIDI) and upper voicing. The tour moves from one
+// section to the next, so the harmony travels too.
+const MUSIC_SECTIONS = [
+  // 0, the inner worlds: Dm | Bb | F | C | Dm | Bb | Gm | A
+  [
+    { bass: 38, chord: [50, 57, 62, 65, 69] },
+    { bass: 34, chord: [46, 53, 58, 62, 65] },
+    { bass: 41, chord: [53, 57, 60, 65, 69] },
+    { bass: 36, chord: [48, 55, 60, 64, 67] },
+    { bass: 38, chord: [50, 57, 62, 65, 69] },
+    { bass: 34, chord: [46, 53, 58, 62, 65] },
+    { bass: 43, chord: [55, 58, 62, 67, 70] },
+    { bass: 33, chord: [45, 57, 61, 64, 69] },
+  ],
+  // 1, the cold: Bb | F/A | Gm | Dm | Eb | Bb/D | C | A
+  [
+    { bass: 34, chord: [46, 53, 58, 62, 69] },
+    { bass: 33, chord: [45, 53, 60, 65, 69] },
+    { bass: 31, chord: [43, 55, 58, 62, 70] },
+    { bass: 38, chord: [50, 57, 62, 65, 69] },
+    { bass: 39, chord: [51, 58, 62, 67, 70] },
+    { bass: 38, chord: [50, 58, 62, 65, 70] },
+    { bass: 36, chord: [48, 55, 60, 64, 67] },
+    { bass: 33, chord: [45, 57, 61, 64, 69] },
+  ],
+  // 2, the way home, in D major: D | A/C# | Bm | G | D/F# | G | Asus4 | A
+  [
+    { bass: 38, chord: [50, 57, 62, 66, 69] },
+    { bass: 37, chord: [49, 57, 61, 64, 69] },
+    { bass: 35, chord: [47, 54, 59, 62, 66] },
+    { bass: 31, chord: [43, 55, 59, 62, 67] },
+    { bass: 42, chord: [54, 57, 62, 66, 69] },
+    { bass: 31, chord: [43, 55, 59, 62, 67] },
+    { bass: 33, chord: [45, 57, 62, 64, 69] },
+    { bass: 33, chord: [45, 57, 61, 64, 69] },
+  ],
 ];
 const MUSIC_BLOOM_CHORD = { bass: 38, chord: [50, 57, 62, 66, 69, 74] }; // D major
 // Celesta figure over a bar (step, chord tone index, octave shift).
@@ -36,7 +63,7 @@ const MUSIC_TAIKO = [[0, 1], [6, 0.55], [8, 0.8], [11, 0.5], [14, 0.65]];
 const music = {
   bus: null, dry: null, wet: null, noise: null,
   playing: false, step: 0, nextTime: 0,
-  intensity: 0, target: 0, bloom: 0,
+  intensity: 0, target: 0, bloom: 0, section: 0, playingSection: 0, sectionBar: 0,
 };
 
 const midiHz = (note) => 440 * 2 ** ((note - 69) / 12);
@@ -332,7 +359,13 @@ function scheduleMusicStep(step, time) {
   const bar = Math.floor(step / 16);
   const inBar = step % 16;
   const bloom = music.bloom > 0.5;
-  const harmony = bloom ? MUSIC_BLOOM_CHORD : MUSIC_PROGRESSION[bar % MUSIC_PROGRESSION.length];
+  if (inBar === 0 && music.section !== music.playingSection) {
+    // a new section starts from its first chord, on the bar
+    music.playingSection = music.section;
+    music.sectionBar = bar;
+  }
+  const progression = MUSIC_SECTIONS[music.playingSection];
+  const harmony = bloom ? MUSIC_BLOOM_CHORD : progression[(bar - music.sectionBar) % progression.length];
   const barSeconds = MUSIC_STEP * 16;
   if (inBar === 0) {
     // the bed: strings in two octaves and a bass that is felt more than heard
@@ -372,7 +405,7 @@ function startMusic() {
   music.step = 0;
   music.nextTime = now + 0.12;
   music.intensity = music.target = 0.2;
-  music.bloom = 0;
+  music.bloom = music.section = music.playingSection = music.sectionBar = 0;
   music.bus.gain.cancelScheduledValues(now);
   music.bus.gain.setValueAtTime(music.bus.gain.value, now);
   music.bus.gain.linearRampToValueAtTime(1, now + 2.5);
@@ -416,6 +449,10 @@ function playMusicCue(name, time, strength = 1) {
   if (!music.playing || !audioContext || muted || audioContext.state !== 'running') return;
   const at = max(time, audioContext.currentTime + 0.01);
   if (name === 'rise') playRiser(at, 1.6, strength);
+  else if (name === 'cut') {
+    playDrum(at, 0.9 * strength);
+    playDrum(at + 0.01, 0.45 * strength, 38);
+  }
   else if (name === 'hit') {
     playDrum(at, strength);
     playDrum(at + 0.02, 0.8 * strength, 26);

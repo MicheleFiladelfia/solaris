@@ -6,30 +6,54 @@
 // ============================================================================
 
 // Each region is [innerRadius, outerRadius, opticalWeight] in planet radii.
+const SATURN_RADIUS_KM = 60268;
+const SATURN_RING_INNER = 1.110;
+const SATURN_RING_OUTER = 2.340;
 const SATURN_RING_REGIONS = [
-  [1.108, 1.242, 0.06], // D ring
-  [1.236, 1.532, 0.18], // C ring
-  [1.524, 1.955, 0.95], // B ring
-  [1.948, 2.032, 0.05], // Cassini division
-  [2.024, 2.270, 0.55], // A ring
-  [2.308, 2.330, 0.32], // F ring
+  [1.112, 1.236, 0.06], // D ring
+  [1.236, 1.526, 0.18], // C ring
+  [1.526, 1.950, 0.95], // B ring
+  [1.957, 2.025, 0.05], // Cassini division
+  [2.025, 2.269, 0.55], // A ring
+  [2.320, 2.333, 0.32], // F ring
 ];
 const URANUS_RING_REGIONS = [
   [1.634, 1.670, 0.72], [1.744, 1.758, 0.80], [1.780, 1.796, 0.80],
   [1.842, 1.896, 0.90], [1.950, 1.964, 0.55], [1.992, 2.012, 1.00],
 ];
 
-// Every named gap the ring shader carves out, as [centre, halfWidth] in planet
-// radii. The particle sampler rejects these so boulders never sit inside a gap
-// that the analytic ring surface paints as empty.
-const SATURN_GAPS = [
-  [1.2870, 0.0030], // Colombo
-  [1.4565, 0.0022], // Maxwell
-  [1.4700, 0.0014], // Bond
-  [1.4955, 0.0014], // Dawes
-  [1.9535, 0.0020], // Huygens
-  [2.2145, 0.0028], // Encke
-  [2.2655, 0.0009], // Keeler
+// Every named gap as [inner km, outer km, optical-depth residual], from the PDS
+// Ring-Moon Systems Node table. The profile empties them and the particle
+// sampler rejects them, so boulders never sit where the sheet is clear.
+const SATURN_GAPS_KM = [
+  [77748, 77926, 0.02],   // Colombo
+  [87343, 87610, 0.02],   // Maxwell
+  [88686, 88723, 0.05],   // Bond
+  [90200, 90221, 0.10],   // Dawes
+  [117570, 117930, 0.03], // Huygens
+  [118188, 118284, 0.05], // Herschel
+  [118590, 118628, 0.05], // Russell
+  [118930, 118967, 0.05], // Jeffreys
+  [119845, 120086, 0.04], // Laplace
+  [120231, 120244, 0.20], // Bessel
+  [120304, 120316, 0.20], // Barnard
+  [133423, 133745, 0.004], // Encke
+  [136487, 136522, 0.02], // Keeler
+];
+// Ringlets as [inner km, outer km, optical depth, albedo, warmth, dust]: dense
+// icy ones first, then the faint dusty strands of the Encke gap.
+const SATURN_RINGLETS_KM = [
+  [77867, 77890, 3.00, 0.58, 0.15, 0.08],   // Titan (Colombo)
+  [87480, 87539, 1.60, 0.62, 0.30, 0.06],   // Maxwell
+  [88702, 88719, 1.00, 0.56, 0.20, 0.08],   // Bond
+  [90138, 90200, 0.55, 0.50, 0.20, 0.08],   // Dawes
+  [117806, 117824, 1.50, 0.70, 0.30, 0.06], // Huygens
+  [117905, 117911, 0.60, 0.50, 0.10, 0.10], // Strange
+  [118234, 118263, 0.12, 0.42, 0.00, 0.15], // Herschel
+  [120037, 120078, 1.00, 0.62, 0.20, 0.08], // Laplace
+  [133484, 133494, 0.03, 0.60, 0.00, 0.80], // Encke, inner strand
+  [133576, 133596, 0.09, 0.62, 0.00, 0.80], // Pan's own ringlet
+  [133710, 133720, 0.03, 0.60, 0.00, 0.80], // Encke, outer strand
 ];
 
 /** Pick a radius from [start, end, weight] regions, proportional to area × weight. */
@@ -63,8 +87,9 @@ function sampleRingRadius(random, style) {
 }
 
 function isInsideSaturnGap(radius) {
-  for (const [center, halfWidth] of SATURN_GAPS) {
-    if (Math.abs(radius - center) < halfWidth) return true;
+  const km = radius * SATURN_RADIUS_KM;
+  for (const [start, end] of SATURN_GAPS_KM) {
+    if (km > start && km < end) return true;
   }
   return false;
 }
@@ -96,24 +121,16 @@ function ringValueNoise1D(x) {
   return mix(ringHash1D(i), ringHash1D(i + 1), u) * 2 - 1;
 }
 
-function ringBandNoise(r, seed) {
-  const b0 = ringValueNoise1D(r * 18 + seed * 1.3);
-  const b1 = ringValueNoise1D(r * 55 + seed * 3.7 + 11.1);
-  const b2 = ringValueNoise1D(r * 145 + seed * 7.1 + 29.3);
-  const b3 = ringValueNoise1D(r * 380 + seed * 13.3 + 53.7);
-  const b4 = ringValueNoise1D(r * 960 + seed * 19.9 + 89.1);
-  return {
-    coarse: b0 * 0.60 + b1 * 0.40,
-    mid: b2 * 0.62 + b3 * 0.38,
-    fine: b3 * 0.45 + b4 * 0.55,
-  };
+/** One radial octave of plateaus with sharp, irregularly placed edges (-1..1): how dense ring structure actually looks. */
+function ringSteps1D(x) {
+  const i = floor(x);
+  const f = x - i;
+  const edge = 0.28 + 0.44 * ringHash1D(i + 0.37);
+  return mix(ringHash1D(i), ringHash1D(i + 1), smoothstep(edge - 0.16, edge + 0.16, f)) * 2 - 1;
 }
 
-const ringPlateau = (r, start, end, edge = 0.0010) =>
+const ringPlateau = (r, start, end, edge) =>
   smoothstep(start - edge, start + edge, r) * (1 - smoothstep(end - edge, end + edge, r));
-
-const ringGap = (r, center, halfWidth, depth = 0.96, edgeScale = 0.35) =>
-  1 - depth * (1 - smoothstep(halfWidth * edgeScale, halfWidth, abs(r - center)));
 
 const ringPeak = (r, center, halfWidth, amp) => {
   const q = (r - center) / halfWidth;
@@ -126,182 +143,147 @@ const ringPeak = (r, center, halfWidth, amp) => {
  *   albedo: single-scattering albedo omega (0.05..0.96)
  *   warmth: Cassini ISS spectral slope (-1 cool ice .. +1 warm champagne-ochre)
  *   dust:   micron-dust fraction (0..1) for Mie forward scattering
- * No external texture file is involved; the mipmapped rgba16float GPU texture
- * is built from this function at boot.
+ * Edges, gaps, ringlets and the optical depth of every region follow the PDS
+ * Ring-Moon Systems Node table "Vital Statistics for Saturn's Rings" (km from
+ * Saturn's centre); the plateaus of the C ring are approximate, and the fine
+ * structure in between is synthetic, with each region's measured range. No
+ * external texture file is involved: the GPU texture is built from this at boot.
  */
 function buildSaturnRingLut(size = 4096) {
-  const inner = 1.110;
-  const outer = 2.330;
+  const inner = SATURN_RING_INNER;
+  const outer = SATURN_RING_OUTER;
   const values = new Float32Array(size);
   const albedo = new Float32Array(size);
   const warmth = new Float32Array(size);
   const dust = new Float32Array(size);
 
+  // [inner km, outer km, extra optical depth]
   const cPlateaus = [
-    [1.242, 1.281, 0.135],
-    [1.401, 1.409, 0.100],
-    [1.416, 1.424, 0.110],
-    [1.432, 1.441, 0.120],
-    [1.448, 1.454, 0.110],
-    [1.473, 1.482, 0.140],
-    [1.486, 1.493, 0.130],
-    [1.500, 1.507, 0.170],
+    [76200, 76345, 0.10], [77095, 77200, 0.09], [79215, 79270, 0.12], [82000, 82050, 0.10],
+    [84750, 84950, 0.24], [85660, 85925, 0.26], [86370, 86605, 0.28], [88345, 88590, 0.30],
+    [89190, 89295, 0.24], [89790, 89940, 0.27], [90405, 90615, 0.30],
   ];
 
   for (let i = 0; i < size; i++) {
     const r = inner + (outer - inner) * (i / (size - 1));
-    const bands = ringBandNoise(r, 5.6);
+    const km = r * SATURN_RADIUS_KM;
+    // structure at ~2,000, 700, 260, 95 and 35 km
+    const s0 = ringValueNoise1D(km / 2050 + 3.1);
+    const s1 = ringSteps1D(km / 710 + 17.3);
+    const s2 = ringSteps1D(km / 265 + 41.9);
+    const s3 = ringSteps1D(km / 96 + 88.7);
+    const s4 = ringValueNoise1D(km / 34 + 131.3);
     let tau = 0;
     let alb = 0.35;
     let warm = 0;
     let dst = 0.10;
 
-    if (r < 1.238) {
-      // D ring: faint dusty veil + discrete D68, D72, D73 ringlets.
-      const wD = ringPlateau(r, 1.112, 1.237, 0.004);
-      tau = wD * (0.003 + 0.022 * smoothstep(1.165, 1.236, r))
-        + ringPeak(r, 1.1230, 0.0016, 0.022)
-        + ringPeak(r, 1.1900, 0.0018, 0.028)
-        + ringPeak(r, 1.2140, 0.0016, 0.024);
+    if (km < 74491) {
+      // D ring: a dusty veil (tau 1e-5..1e-3, lifted to stay visible) with the
+      // D68 and D72 ringlets.
+      tau = 0.0012 + 0.012 * smoothstep(71500, 74400, km) * (1 + 0.3 * s2)
+        + ringPeak(km, 67580, 60, 0.020)
+        + ringPeak(km, 71710, 80, 0.026)
+        + ringPeak(km, 73200, 110, 0.012);
       alb = 0.24;
       warm = -0.10;
       dst = 0.88;
-    } else if (r < 1.5265) {
-      // C ring: cool smoky crepe sheet with crisp plateaus + embedded ringlets.
-      const wC = ringPlateau(r, 1.2385, 1.5265, 0.0012);
-      let pTau = 0;
-      let pMask = 0;
+    } else if (km < 91975) {
+      // C ring: a dark sheet that peaks near 83,000 km, long undulations in
+      // its inner part, and the plateaus, which crowd toward the B ring.
+      const undulation = 0.5 + 0.5 * sin((km - 74600) / 1010 * TAU);
+      tau = 0.050 + 0.045 * exp(-(((km - 83000) / 4600) ** 2))
+        + 0.026 * undulation * (1 - smoothstep(77600, 80500, km))
+        + 0.120 * smoothstep(90650, 91900, km);
+      tau *= 1 + 0.16 * s1 + 0.14 * s2 + 0.10 * s3 + 0.06 * s4;
+      let plateau = 0;
       for (const [ps, pe, pa] of cPlateaus) {
-        const w = ringPlateau(r, ps, pe, 0.0008);
-        pTau += w * pa;
-        pMask = max(pMask, w);
+        const w = ringPlateau(km, ps, pe, 14);
+        // brighter shoulders, slightly hollow centre
+        const u = clamp((km - ps) / (pe - ps), 0, 1) * 2 - 1;
+        tau += w * pa * (0.82 + 0.30 * u * u + 0.12 * s4);
+        plateau = max(plateau, w);
       }
-      tau = wC * (0.055 + 0.055 * smoothstep(1.240, 1.515, r) + 0.14 * smoothstep(1.506, 1.5265, r) + pTau);
-      tau *= max(0.60, 1 + 0.14 * bands.coarse + 0.18 * bands.mid + 0.10 * bands.fine);
-      tau *= ringGap(r, 1.2870, 0.0030, 0.94)
-        * ringGap(r, 1.4565, 0.0022, 0.96)
-        * ringGap(r, 1.4700, 0.0014, 0.88)
-        * ringGap(r, 1.4955, 0.0014, 0.92);
-      const titan = ringPeak(r, 1.2882, 0.00050, 0.68);
-      const maxwell = ringPeak(r, 1.4577, 0.00045, 0.88);
-      tau += titan + maxwell;
+      alb = 0.25 + 0.13 * smoothstep(75000, 91500, km) + 0.10 * plateau + 0.025 * s1 + 0.02 * s2;
+      warm = -0.12 + 0.36 * smoothstep(80000, 91900, km) + 0.10 * plateau + 0.06 * s0;
+      dst = 0.14;
+    } else if (km < 117570) {
+      // B ring: B1 (tau 1.1-1.5), B2 (flips between 1.5 and >4), B3 (median
+      // 3.6), B4 (2-3) and the B5 rim (0.5 to >5). On the lit face even tau 2
+      // is nearly opaque, so what the eye sees there is the albedo structure.
+      const b2 = smoothstep(98950, 99050, km);
+      const b3 = smoothstep(103850, 104150, km);
+      const b4 = smoothstep(109900, 110100, km);
+      const b5 = smoothstep(116450, 116550, km);
+      const flip = smoothstep(-0.25, 0.25, 0.55 * s1 + 0.75 * s2 + 0.25 * s3);
+      const t1 = 1.28 + 0.16 * s0 + 0.18 * s1 + 0.14 * s2 + 0.10 * s3;
+      const t2 = mix(1.55, 4.20, flip) + 0.25 * s3;
+      const t3 = 3.70 + 0.35 * s0 + 0.30 * s2 - 2.1 * smoothstep(0.62, 0.82, s2) * smoothstep(-0.1, 0.4, s3);
+      const t4 = 2.45 + 0.25 * s0 + 0.40 * s1 + 0.35 * s2 + 0.20 * s3;
+      const t5 = mix(0.70, 4.40, smoothstep(-0.35, 0.35, s2 + 0.7 * s3));
+      tau = mix(mix(mix(mix(t1, t2, b2), t3, b3), t4, b4), t5, b5) * (1 + 0.05 * s4);
+      tau *= smoothstep(91975, 92020, km);
 
-      alb = 0.26 + 0.15 * smoothstep(1.25, 1.52, r) + 0.07 * pMask + 0.03 * bands.mid;
-      warm = -0.22 + 0.25 * smoothstep(1.30, 1.52, r) + 0.15 * pMask + 0.08 * bands.coarse;
-      if (titan > 0.04) {
-        const k = clamp(titan / 0.68, 0, 1);
-        alb = mix(alb, 0.56, k);
-        warm = mix(warm, 0.15, k);
-      }
-      if (maxwell > 0.04) {
-        const k = clamp(maxwell / 0.88, 0, 1);
-        alb = mix(alb, 0.64, k);
-        warm = mix(warm, 0.35, k);
-      }
+      alb = mix(mix(mix(mix(0.755, 0.835, b2), 0.900, b3), 0.855, b4), 0.865, b5);
+      alb += mix(0.030, 0.022, b3) * s0 + mix(0.055, 0.030, b3) * s1 + 0.040 * s2 + 0.026 * s3 + 0.014 * s4;
+      alb += 0.035 * (flip - 0.5) * b2 * (1 - b3);
+      alb -= 0.09 * (1 - smoothstep(91975, 93600, km));
+      // a few narrow dark lanes in the outer half
+      for (const lane of [111020, 112640, 114310, 115480]) alb -= ringPeak(km, lane, 95, 0.085);
+      warm = mix(mix(mix(0.66, 0.60, b2), 0.66, b3), 0.42, b4) - 0.12 * b5;
+      warm += 0.10 * s0 - 0.16 * s1 * (1 - 0.4 * b3) - 0.10 * s2;
+      dst = 0.03;
+    } else if (km < 122050) {
+      // Cassini Division: not empty. A tau ~0.1 sheet of C-ring-like dark
+      // material, cut by the Huygens, Herschel, Russell, Jeffreys and Laplace
+      // gaps, with bright bands and a ramp up to the A ring.
+      const bands = 0.060 * ringPlateau(km, 118290, 118585, 16)
+        + 0.045 * ringPlateau(km, 118970, 119395, 20)
+        + 0.070 * ringPlateau(km, 120320, 120560, 18)
+        + 0.055 * ringPlateau(km, 120700, 120900, 18);
+      const ramp = smoothstep(120900, 122040, km);
+      tau = (0.062 + bands + 0.105 * ramp) * (1 + 0.12 * s2 + 0.10 * s3 + 0.06 * s4);
+      const bright = clamp(bands / 0.07, 0, 1);
+      alb = 0.33 + 0.11 * bright + 0.17 * ramp + 0.02 * s2;
+      warm = -0.12 + 0.10 * bright + 0.12 * ramp;
       dst = 0.16;
-    } else if (r < 1.9510) {
-      // B ring: four distinct zones (B1 inner ramp, B2 bright plateau,
-      // B3 opaque core, B4 grooved outer zone with sharp dark lanes).
-      const wB = ringPlateau(r, 1.5265, 1.9510, 0.0008);
-      const b1ToB2 = smoothstep(1.638, 1.646, r);
-      const b2ToB3 = smoothstep(1.720, 1.730, r);
-      const b3ToB4 = smoothstep(1.830, 1.840, r);
-
-      const tauB1 = 0.88 + 0.72 * smoothstep(1.528, 1.635, r);
-      const tauB2 = 2.15 + 0.55 * smoothstep(1.650, 1.715, r);
-      const tauB3 = 3.25 + 0.65 * smoothstep(1.740, 1.810, r);
-      const tauB4 = 2.25 - 0.50 * smoothstep(1.880, 1.946, r) + 0.35 * ringPlateau(r, 1.946, 1.9510, 0.0012);
-
-      let bTau = mix(tauB1, tauB2, b1ToB2);
-      bTau = mix(bTau, tauB3, b2ToB3);
-      bTau = mix(bTau, tauB4, b3ToB4);
-
-      const grooveMod = 1 + 0.18 * bands.coarse + 0.16 * bands.mid + 0.11 * bands.fine;
-      bTau *= max(0.55, grooveMod);
-      bTau *= ringGap(r, 1.8550, 0.0024, 0.42)
-        * ringGap(r, 1.8820, 0.0022, 0.48)
-        * ringGap(r, 1.9120, 0.0025, 0.45)
-        * ringGap(r, 1.9380, 0.0020, 0.52);
-      tau = wB * bTau;
-
-      const innerBorder = 1 - smoothstep(1.527, 1.558, r);
-      const outerRim = ringPlateau(r, 1.944, 1.9510, 0.0015);
-      let bAlb = mix(0.73 + 0.09 * smoothstep(1.53, 1.64, r), 0.87, b1ToB2);
-      bAlb = mix(bAlb, 0.91, b2ToB3);
-      bAlb = mix(bAlb, 0.86, b3ToB4);
-      bAlb += 0.06 * outerRim + 0.055 * bands.coarse + 0.045 * bands.mid + 0.025 * bands.fine;
-      bAlb -= 0.08 * innerBorder;
-      alb = clamp(bAlb, 0.58, 0.96);
-
-      let bWarm = mix(0.54, 0.64, b1ToB2);
-      bWarm = mix(bWarm, 0.70, b2ToB3);
-      bWarm = mix(bWarm, 0.48, b3ToB4);
-      bWarm += 0.22 * innerBorder - 0.14 * outerRim + 0.24 * bands.coarse + 0.16 * bands.mid;
-      warm = clamp(bWarm, -0.2, 1.0);
-      dst = 0.04;
-    } else if (r < 2.0271) {
-      // Cassini Division: smoky taupe dust sheet, Huygens/Laplace gaps,
-      // embedded bright ringlets, and the Cassini triple bright band.
-      const wCas = ringPlateau(r, 1.9510, 2.0271, 0.0008);
-      const triple = ringPlateau(r, 1.9840, 1.9890, 0.0008) * 0.085
-        + ringPlateau(r, 1.9970, 2.0005, 0.0007) * 0.095
-        + ringPlateau(r, 2.0030, 2.0120, 0.0009) * 0.110;
-      const outerRamp = 0.045 * smoothstep(2.014, 2.026, r);
-      tau = wCas * (0.075 + 0.035 * smoothstep(1.970, 2.022, r) + triple + outerRamp);
-      tau *= max(0.70, 1 + 0.14 * bands.mid + 0.08 * bands.fine);
-      tau *= ringGap(r, 1.9535, 0.0020, 0.97)
-        * ringGap(r, 1.9630, 0.0012, 0.82)
-        * ringGap(r, 1.9695, 0.0011, 0.80)
-        * ringGap(r, 1.9750, 0.0012, 0.84)
-        * ringGap(r, 1.9815, 0.0010, 0.78)
-        * ringGap(r, 1.9910, 0.0017, 0.90)
-        * ringGap(r, 1.9958, 0.0009, 0.78)
-        * ringGap(r, 2.0015, 0.0010, 0.82);
-      const huygens = ringPeak(r, 1.9562, 0.00050, 0.85);
-      const strange = ringPeak(r, 1.9585, 0.00032, 0.30);
-      const laplace = ringPeak(r, 1.9912, 0.00035, 0.36);
-      tau += huygens + strange + laplace;
-
-      const tBright = clamp((triple + outerRamp) / 0.11, 0, 1);
-      alb = 0.36 + 0.14 * tBright + 0.03 * bands.mid;
-      warm = -0.18 + 0.16 * tBright;
-      if (huygens > 0.04) {
-        const k = clamp(huygens / 0.85, 0, 1);
-        alb = mix(alb, 0.72, k);
-        warm = mix(warm, 0.35, k);
-      }
-      if (strange + laplace > 0.04) {
-        const k = clamp((strange + laplace) / 0.36, 0, 1);
-        alb = mix(alb, 0.58, k);
-        warm = mix(warm, 0.12, k);
-      }
-      dst = 0.34;
-    } else if (r < 2.2695) {
-      // A ring: silky silver-ivory sheet, inner bright collar, Encke & Keeler gaps.
-      const wA = ringPlateau(r, 2.0271, 2.2695, 0.0008);
-      const innerCollar = ringPlateau(r, 2.0275, 2.0540, 0.003);
-      let aTau = 0.50 + 0.08 * innerCollar + 0.06 * smoothstep(2.060, 2.170, r) + 0.10 * smoothstep(2.175, 2.240, r);
-      aTau *= max(0.80, 1 + 0.06 * bands.coarse + 0.06 * bands.mid + 0.04 * bands.fine);
-      aTau *= ringGap(r, 2.2145, 0.0028, 0.99, 0.45) * ringGap(r, 2.2655, 0.00065, 0.96, 0.35);
-      const pan = ringPeak(r, 2.2156, 0.00024, 0.26);
-      const keelerEdges = ringPeak(r, 2.2643, 0.00045, 0.14) + ringPeak(r, 2.2667, 0.00045, 0.14);
-      tau = wA * (aTau + pan + keelerEdges);
-
-      alb = 0.78 + 0.09 * smoothstep(2.035, 2.220, r) + 0.03 * innerCollar + 0.025 * bands.coarse + 0.018 * bands.mid;
-      warm = 0.08 + 0.14 * smoothstep(2.035, 2.180, r) - 0.12 * smoothstep(2.200, 2.265, r) + 0.08 * bands.coarse;
-      dst = mix(0.06, 0.75, clamp(pan / 0.26, 0, 1));
-    } else if (r < 2.320) {
-      // Roche division: ultra-faint dusty lane between A and F rings.
-      tau = 0.0025 * ringPlateau(r, 2.271, 2.318, 0.002);
+    } else if (km < 136770) {
+      // A ring: denser inner belt, smooth middle, wave-crowded outer third.
+      const belt = 1 - smoothstep(122600, 124900, km);
+      const calm = ringPlateau(km, 125800, 131500, 900);
+      tau = 0.50 + 0.38 * belt - 0.02 * calm + 0.10 * smoothstep(131500, 136500, km);
+      tau *= 1 + 0.05 * s0 + mix(0.10, 0.035, calm) * s1 + mix(0.10, 0.035, calm) * s2 + 0.045 * s3 + 0.03 * s4;
+      alb = 0.80 + 0.035 * belt + 0.025 * calm - 0.045 * smoothstep(133700, 134200, km)
+        + 0.022 * s0 + mix(0.030, 0.014, calm) * s1 + mix(0.022, 0.012, calm) * s2 + 0.010 * s3;
+      warm = 0.20 - 0.02 * belt + 0.05 * calm - 0.16 * smoothstep(133400, 136500, km) - 0.05 * s1;
+      dst = 0.05;
+    } else if (km < 139000) {
+      // Roche Division: nearly empty dust.
+      tau = 0.0018 * (1 - smoothstep(138700, 139000, km));
       alb = 0.35;
       warm = -0.10;
       dst = 0.90;
     } else {
-      // F ring baseline core (braided multi-strand detail is overlaid in W_RING).
-      tau = ringPeak(r, 2.3245, 0.00065, 0.14);
-      alb = 0.68;
-      warm = -0.18;
-      dst = 0.96;
+      // F ring core; the strands are added in W_RING.
+      tau = ringPeak(km, 140224, 45, 0.16);
+      alb = 0.66;
+      warm = -0.10;
+      dst = 0.92;
+    }
+
+    // Gaps are empty; then the ringlets that live inside them.
+    for (const [start, end, residual] of SATURN_GAPS_KM) {
+      if (km > start - 20 && km < end + 20) tau *= 1 - (1 - residual) * ringPlateau(km, start, end, 6);
+    }
+    for (const [start, end, depth, ringletAlbedo, ringletWarmth, ringletDust] of SATURN_RINGLETS_KM) {
+      if (km < start - 30 || km > end + 30) continue;
+      const w = ringPlateau(km, start, end, 6);
+      if (w * depth <= tau) continue;
+      const k = clamp(w * depth / (w * depth + tau), 0, 1);
+      tau = max(tau, w * depth);
+      alb = mix(alb, ringletAlbedo, k);
+      warm = mix(warm, ringletWarmth, k);
+      dst = mix(dst, ringletDust, k);
     }
 
     values[i] = clamp(tau, 0, 4.5);
@@ -310,6 +292,57 @@ function buildSaturnRingLut(size = 4096) {
     dust[i] = clamp(dst, 0, 1);
   }
   return { values, albedo, warmth, dust, inner, outer };
+}
+
+/**
+ * Optical depth seen by the direct solar beam. The profile stops at tau 4.5,
+ * but the B-ring core is opaque to stellar occultations (tau > 5-10): against
+ * a source as bright as the Sun that difference decides whether it shows, so
+ * the dense end is tripled. Same formula in W_RING.
+ */
+function directBeamTau(tau) {
+  return tau * (1 + 2 * smoothstep(2.0, 3.7, tau));
+}
+
+/**
+ * How much of the continuous sheet is left at distance t (planet radii) from a
+ * camera `height` above the ring plane: 1 beyond ~1,400 km, thinning to the
+ * unresolved fines where the individual fragments take over. Same formula
+ * (without its clumps) in W_RING.
+ */
+function ringSheetPresence(t, height, slantTau) {
+  const x = (Math.log2(Math.max(t, 1e-7)) - Math.log2(0.0022)) / (Math.log2(0.024) - Math.log2(0.0022));
+  const floorLevel = mix(RING_SHEET_FLOOR, 0.96, smoothstep(0.5, 1.6, slantTau));
+  return mix(floorLevel, 1, Math.max(smoothstep(0, 1, x), smoothstep(0.006, 0.020, height)));
+}
+
+/**
+ * Direct transmission of a line of sight through a ring sheet, as W_RING draws
+ * it: `ro` is the start point relative to the planet centre and `rd` the unit
+ * direction, both in the planet's equatorial frame (z = pole), `radius` its
+ * equatorial radius in the same units. `tauValues` is the normal optical-depth
+ * profile from `inner` to `outer` (planet radii). Returns 1 when the line does
+ * not cross the rings, or crosses them only after hitting the planet. Close to
+ * the camera the sheet thins out like the shader's near-field dissolve.
+ */
+function ringLineTransmission(tauValues, inner, outer, opacity, ro, rd, radius) {
+  if (Math.abs(rd[2]) < 1e-6) return 1;
+  const t = -ro[2] / rd[2];
+  if (!(t > 0)) return 1;
+  const qx = ro[0] + rd[0] * t;
+  const qy = ro[1] + rd[1] * t;
+  const r = Math.hypot(qx, qy) / radius;
+  if (r < inner || r > outer) return 1;
+  // a planet in front of the crossing hides the rest of the line anyway
+  const b = (ro[0] * rd[0] + ro[1] * rd[1] + ro[2] * rd[2]) / radius;
+  const c = (ro[0] * ro[0] + ro[1] * ro[1] + ro[2] * ro[2]) / (radius * radius) - 1;
+  const disc = b * b - c;
+  if (disc > 0 && -b - Math.sqrt(disc) > 0 && (-b - Math.sqrt(disc)) * radius < t) return 1;
+  const x = (r - inner) / (outer - inner) * (tauValues.length - 1);
+  const i = Math.min(Math.floor(x), tauValues.length - 2);
+  const tau = (tauValues[i] + (tauValues[i + 1] - tauValues[i]) * (x - i)) * opacity;
+  const slab = 1 - Math.exp(-directBeamTau(tau) / Math.abs(rd[2]));
+  return 1 - slab * ringSheetPresence(t / radius, Math.abs(ro[2]) / radius, tau / Math.sqrt(Math.abs(rd[2])));
 }
 
 const HALF_FLOAT_F32 = new Float32Array(1);
@@ -385,11 +418,6 @@ function buildSaturnRingMipChain(size = 8192) {
 }
 
 /**
- * Build packed ring particles: radius (planet radii), angle, vertical offset,
- * physical radius, albedo, seed, reserved, style.
- * style: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter.
- */
-/**
  * Reflection/transmission of a homogeneous slab by repeated adding (doubling)
  * of a thin layer. The first-order thin layer is exact to O(dτ²); the adding
  * recursion is the standard R' = R + T²R/(1-R²), T' = T²/(1-R²). For a
@@ -436,128 +464,10 @@ function buildRingDoublingLut(tauSamples = 32, omegaSamples = 64) {
 
 
 /**
- * Local optical depth of the Saturn ring slab: radial profile, B-ring spokes
- * and the F-ring braid. Pure and shared with the regression suite so the
- * Monte Carlo LUT can be calibrated against the doubling LUT at the same tau.
+ * Build packed ring particles: radius (planet radii), angle, vertical offset,
+ * physical radius, albedo, seed, reserved, style.
+ * style: 0 Saturn, 1 Uranus, 2 Neptune, 3 Jupiter.
  */
-function saturnTauAt(values, inner, outer, r, angle) {
-  const normalized = clamp((r - inner) / (outer - inner), 0, 1);
-  const x = normalized * (values.length - 1);
-  const i = floor(x);
-  const f = x - i;
-  const a = values[i] || 0;
-  const b = values[min(i + 1, values.length - 1)] || a;
-  let tau = a + (b - a) * f;
-  // B-ring spokes: a slow azimuthal modulation that fades out at the edges.
-  const spokeBand = smoothstep(1.56, 1.64, r) * (1 - smoothstep(1.84, 1.90, r));
-  const spokes = 0.5 + 0.5 * sin(3.0 * angle + r * 42.0) * sin(5.0 * angle - r * 17.0 + 0.7);
-  tau *= max(0.55, 1.0 + spokeBand * (spokes - 0.5) * 0.85);
-  // Braided F ring just outside the A ring.
-  const braid = 0.5 + 0.5 * sin(3.0 * angle + r * 240.0);
-  if (r > 2.305 && r < 2.335) tau += 0.12 * (0.55 + 0.75 * braid);
-  return tau;
-}
-
-/**
- * Non-axisymmetric 3D Monte Carlo ring-on-ring LUT. The ring is sampled on a
- * radial x azimuthal x elevation grid; backward photons start at the local
- * bottom face and travel toward the Sun through a finite-thickness slab, so the
- * full optical depth is traversed. The
- * optical depth includes the measured radial profile, B-ring spokes and the
- * braided F ring, and every photon can scatter laterally and azimuthally.
- * First-collision distances are stratified (variance reduction); the stored
- * transmittance is the escape fraction, so T + absorbed = 1 by construction.
- */
-function buildRingShadowLut(radiusSamples = 64, phiSamples = 24, muSamples = 12, samples = 128) {
-  const width = max(2, radiusSamples);
-  const height = max(2, phiSamples);
-  const depth = max(2, muSamples);
-  const profile = buildSaturnRingLut(1024);
-  const inner = profile.inner;
-  const outer = profile.outer;
-  const profileValues = profile.values;
-  const tauAt = (r, angle) => saturnTauAt(profileValues, inner, outer, r, angle);
-  const halfThickness = 0.00004;
-  const totalThickness = halfThickness * 2;
-  const albedo = 0.8;
-  const data = new Float32Array(width * height * depth * 4);
-  for (let z = 0; z < depth; z++) {
-    const mu = max(z / (depth - 1), 0.0005);
-    const horizontal = sqrt(max(1 - mu * mu, 0));
-    for (let y = 0; y < height; y++) {
-      const phi = (y / (height - 1)) * TAU;
-      for (let x = 0; x < width; x++) {
-        const radius = inner + (outer - inner) * (x / (width - 1));
-        const random = createRandom((x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ 0x9e3779b9);
-        let transmitted = 0;
-        for (let sample = 0; sample < samples; sample++) {
-          // Enter through the bottom face: a ray crossing the slab must
-          // traverse the full optical depth, not half of it from the mid-plane.
-          // Starting at z=0 measured only tau/2 and made the MC transmission
-          // systematically too high relative to the doubling LUT.
-          let px = radius * cos(phi);
-          let py = radius * sin(phi);
-          let pz = -halfThickness;
-          let dx = horizontal;
-          let dy = 0;
-          let dz = mu;
-          let escaped = false;
-          for (let bounce = 0; bounce < 20; bounce++) {
-            const r = hypot(px, py);
-            if (r < inner || r > outer) { escaped = true; break; }
-            const tau = tauAt(r, atan2(py, px));
-            if (tau <= 0) { escaped = true; break; }
-            const density = tau / totalThickness;
-            // Stratify the first collision distance, then use the deterministic
-            // stream for the scattering directions; this cuts variance at the
-            // low-transmission grazing angles without changing the estimator.
-            const u = bounce === 0 ? (sample + 0.5) / samples : random();
-            const distance = -Math.log(max(1 - u, 1e-9)) / density;
-            const nextX = px + dx * distance;
-            const nextY = py + dy * distance;
-            const nextZ = pz + dz * distance;
-            const nextR = hypot(nextX, nextY);
-            // Only a photon that exits through the sunward face contributes to
-            // transmission. A radial exit leaves the local annulus, and a
-            // downward exit is back-reflection: both are losses for this
-            // estimator, not transmitted light.
-            if (nextR < inner || nextR > outer || nextZ < -halfThickness) { break; }
-            if (nextZ > halfThickness) { escaped = true; break; }
-            px = nextX; py = nextY; pz = nextZ;
-            if (random() > albedo) break;
-            const cosT = 2 * random() - 1;
-            const sinT = sqrt(max(1 - cosT * cosT, 0));
-            const scatterPhi = 2 * PI * random();
-            let ux, uy, uz;
-            if (abs(dz) < 0.999) {
-              const norm = hypot(dx, dy) || 1;
-              ux = -dy / norm; uy = dx / norm; uz = 0;
-            } else {
-              ux = 1; uy = 0; uz = 0;
-            }
-            const vx = dy * uz - dz * uy;
-            const vy = dz * ux - dx * uz;
-            const vz = dx * uy - dy * ux;
-            const nx = dx * cosT + (ux * cos(scatterPhi) + vx * sin(scatterPhi)) * sinT;
-            const ny = dy * cosT + (uy * cos(scatterPhi) + vy * sin(scatterPhi)) * sinT;
-            const nz = dz * cosT + (uz * cos(scatterPhi) + vz * sin(scatterPhi)) * sinT;
-            const norm = hypot(nx, ny, nz) || 1;
-            dx = nx / norm; dy = ny / norm; dz = nz / norm;
-          }
-          if (escaped) transmitted++;
-        }
-        const tOut = clamp(transmitted / samples, 0, 1);
-        const offset = ((z * height + y) * width + x) * 4;
-        data[offset] = tOut;
-        data[offset + 1] = 0;
-        data[offset + 2] = 1 - tOut;
-        data[offset + 3] = 1;
-      }
-    }
-  }
-  return { width, height, depth, data };
-}
-
 function buildRingParticles(count, style, seed) {
   const random = createRandom(seed);
   const data = new Float32Array(count * 8);
@@ -576,9 +486,9 @@ function buildRingParticles(count, style, seed) {
     const sizeBias = random();
     // Visual boulders, not physical ring grains: real ring particles are
     // centimetres to metres, with a handful of kilometre-scale moonlets. A
-    // handful of 8 km clumps is the visual compromise; the rest stay sub-km so
+    // handful of 5 km clumps is the visual compromise; the rest stay sub-km so
     // a close pass does not turn the rings into confetti.
-    let sizeKm = 0.05 + 2.0 * Math.pow(sizeBias, 5.0) + 8.0 * Math.pow(sizeBias, 28.0);
+    let sizeKm = 0.05 + 2.0 * Math.pow(sizeBias, 5.0) + 4.0 * Math.pow(sizeBias, 28.0);
     if (random() < 0.035) sizeKm = 0.8 + 6.0 * random();
 
     const albedoBase = style === 0 ? saturnRingAlbedo(radius) : 0.30 + 0.30 * random();

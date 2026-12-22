@@ -50,6 +50,30 @@ let velocityBindGroupLayout;
 let velocityPipelineLayout;
 let velocityBindGroup;
 
+/** Rebuilt when the noise-field cubemap is reallocated (field-bake.js). */
+function createSceneBindGroup() {
+  sceneBindGroup = device.createBindGroup({
+    layout: sceneBindGroupLayout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+      { binding: 1, resource: { buffer: bodyBuffer } },
+      { binding: 2, resource: { buffer: casterBuffer } },
+      { binding: 3, resource: skyTextureView },
+      { binding: 4, resource: skySampler },
+      { binding: 5, resource: landTexture.createView() },
+      { binding: 6, resource: landSampler },
+      { binding: 7, resource: ringLutView },
+      { binding: 8, resource: ringLutSampler },
+      { binding: 9, resource: ringMsView },
+      { binding: 10, resource: ringMsSampler },
+      { binding: 13, resource: bakeAlbedoView },
+      { binding: 14, resource: bakeMaterialView },
+      { binding: 15, resource: bakeSampler },
+      { binding: 16, resource: fieldView },
+    ],
+  });
+}
+
 /** Main world pass: camera/body/caster uniforms, sky cubemap, land mask. */
 function initSceneBinding() {
   sceneBindGroupLayout = device.createBindGroupLayout({
@@ -65,35 +89,14 @@ function initSceneBinding() {
       { binding: 8, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 9, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 10, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 11, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
-      { binding: 12, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 13, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
       { binding: 14, visibility: VERTEX_FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
       { binding: 15, visibility: VERTEX_FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 16, visibility: SHADER_STAGE.FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube-array' } },
     ],
   });
   scenePipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [sceneBindGroupLayout] });
-  sceneBindGroup = device.createBindGroup({
-    layout: sceneBindGroupLayout,
-    entries: [
-      { binding: 0, resource: { buffer: uniformBuffer } },
-      { binding: 1, resource: { buffer: bodyBuffer } },
-      { binding: 2, resource: { buffer: casterBuffer } },
-      { binding: 3, resource: skyTextureView },
-      { binding: 4, resource: skySampler },
-      { binding: 5, resource: landTexture.createView() },
-      { binding: 6, resource: landSampler },
-      { binding: 7, resource: ringLutView },
-      { binding: 8, resource: ringLutSampler },
-      { binding: 9, resource: ringMsView },
-      { binding: 10, resource: ringMsSampler },
-      { binding: 11, resource: ringShadowView },
-      { binding: 12, resource: ringShadowSampler },
-      { binding: 13, resource: bakeAlbedoView },
-      { binding: 14, resource: bakeMaterialView },
-      { binding: 15, resource: bakeSampler },
-    ],
-  });
+  createSceneBindGroup();
 }
 
 /** Background sky cubemap. */

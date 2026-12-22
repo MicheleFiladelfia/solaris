@@ -67,7 +67,7 @@ const SHOT_POSES = {
   moonclose: ['moon', 0.9, 0.14, 0.28], jupiterclose: ['jupiter', 0.85, 0.20, 0.26], jupiterwide: ['jupiter', 0.85, 0.20, 0.72], marsclose: ['mars', 0.8, 0.18, 0.26],
   // Jupiter's polar caps: the circumpolar cyclones only read from high elevation.
   jupiterpolar: ['jupiter', 0.85, 1.15, 0.42],
-  jupitergrs: ['jupiter', 0.55, 0.16, 0.34],
+  jupitergrs: ['jupiter', 0.55, 0.16, 0.44],
   venusclose: ['venus', 0.85, 0.15, 0.26],
 };
 
@@ -189,14 +189,14 @@ function lunarEclipseDay(baseDay) {
  * longitudes are recomputed from the clock at pose time. */
 function featureAimFor(name) {
   const t = clock.simDays;
-  if (name === 'pluto') return [-1.9, -0.20, 0.35];          // Sputnik Planitia heart
+  if (name === 'pluto') return [2.97, 0.28, 0.35];           // Sputnik Planitia heart
   // the dark leading hemisphere (Cassini Regio) is centred on 270° E, the
   // bright trailing one on 90° E: the sub-Saturn meridian frames the split
   if (name === 'iapetus') return [-0.75, 0.05, 0.0];
   if (name === 'mars') return [2.45, -0.02, 0.5];            // Syrtis / Valles Marineris
   if (name === 'charon') return [0.0, 1.05, 0.55];           // Mordor Macula north cap
   if (name === 'neptunegds') return [-1.85 + 0.0004 * t, -0.32, 0.45];
-  if (name === 'jupitergrs') return [...TOUR_FEATURES.grs(t), 0.5];
+  if (name === 'jupitergrs') return [...TOUR_FEATURES.grs(t), 0.06];
   if (name === 'jupitersl9') return [-0.55, -0.70, 0.5];         // D, G, Q1, R, S scars
   if (name === 'phobosstickney') return [-49 * DEG, -1 * DEG, 0.5];
   if (name === 'mimasherschel') return [-111.8 * DEG, 1.7 * DEG, 0.5];
@@ -264,6 +264,32 @@ window.__shot = async (name) => {
     const radius = compressHeliocentricRadius(2.7);
     lookAt(radius, 0, 30, radius, radius * 0.9, 10);
     exposure = exposureTarget = 1.8;
+  } else if (name === 'ringencke') {
+    const satIdx = BODY.findIndex((body) => body.id === 'saturn');
+    focus = satIdx;
+    travel = null;
+    cinematicOrbitTime = 0;
+    orbits = false;
+    followFocus = true;
+    settleWorldForTeleport();
+    const sat = BODY[satIdx];
+    const pole = bodyPole(sat);
+    const sun = sunwardDirection(sat);
+    const { sunwardInPlane, sideways } = equatorialPoseBasis(sun, pole);
+    const sunDot = sun[0] * pole[0] + sun[1] * pole[1] + sun[2] * pole[2];
+    const side = sunDot < -0.005 ? -1 : 1;
+    const at = (r, a, h) => [0, 1, 2].map((k) => sat.pos[k]
+      + sat.R * (sunwardInPlane[k] * r + sideways[k] * a + pole[k] * side * h));
+    lookAt(...at(2.225, 0, 0.010), ...at(2.14, 0.55, -0.014));
+    lastFocusIndex = satIdx;
+    lastFocusPosition[0] = sat.pos[0];
+    lastFocusPosition[1] = sat.pos[1];
+    lastFocusPosition[2] = sat.pos[2];
+    camera.velocityX = camera.velocityY = camera.velocityZ = 0;
+    camera.upside = pole[2] * side >= 0 ? 1 : -1;
+    setFov(50);
+    updateCameraBasis();
+    exposure = exposureTarget = computeExposureTarget();
   } else {
     const pose = SHOT_POSES[name] || SHOT_POSES.saturn;
     const index = BODY.findIndex((body) => body.id === pose[0]);
@@ -333,7 +359,8 @@ window.__shot = async (name) => {
 };
 
 window.__info = () => `${renderWidth}x${renderHeight} focus=${BODY[focus].id} bodies=${BODY.length} lv=${qualityLevel} aa=${AA} detail=${perfDetail.toFixed(2)} tone=${['aces','agx','pbr'][toneMapper]}${histogramMode ? ` hist=${histogramExposure.toFixed(2)}` : ''}${timestampQuerySet ? ` frame=${gpuTotalMs.toFixed(2)}ms` : ''}`
-  + (timestampQuerySet ? ` gpu=${gpuFrameMs.toFixed(2)}ms` : '');
+  + (timestampQuerySet ? ` gpu=${gpuFrameMs.toFixed(2)}ms` : '')
+  + (fieldBake.body >= 0 ? ` field=${BODY[fieldBake.body].id}${fieldBake.ready ? '' : ` ${fieldBake.next}/${fieldBake.jobs.length}`}` : '');
 
 /** Eclipse geometry probe: sub-lunar point, angular radii, visibility. */
 window.__eclipse = () => {
@@ -541,6 +568,62 @@ window.__gpuTotalHistory = () => JSON.stringify(timestampTotalHistory);
 window.__gpuRaw = () => JSON.stringify(lastTimestampValues);
 window.__resetGpuHistory = () => { timestampHistory.length = 0; };
 
+/** Wait until every shader variant the current view asks for is in use. */
+async function variantsSettled() {
+  for (let i = 0; i < 4; i++) {
+    renderFrame();
+    if (!sceneVariantsPending.size && i) return;
+    await Promise.all([...sceneVariantsPending]);
+  }
+}
+
+/** Replace the active ?dbg= pass list at run time: __dbgPasses('nosky', 'noglow'). */
+window.__dbgPasses = (...names) => { debugPasses.length = 0; debugPasses.push(...names); };
+
+/**
+ * Benchmark the current view (needs ?perf=1): `frames` frames back to back with
+ * the page's own loop held. Returns the minimum and median GPU time of the
+ * scene pass and of the whole frame, and the CPU time of renderFrame(), in ms.
+ */
+window.__bench = async (frames = 24) => {
+  frameLoopHeld = true;
+  await variantsSettled();
+  await gpuQueue.onSubmittedWorkDone();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  timestampHistory.length = 0;
+  timestampTotalHistory.length = 0;
+  const cpu = [];
+  for (let i = 0; i < frames; i++) {
+    const t0 = performance.now();
+    renderFrame();
+    cpu.push(performance.now() - t0);
+    if (i % 3 === 2) await gpuQueue.onSubmittedWorkDone();
+  }
+  await gpuQueue.onSubmittedWorkDone();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const stats = (list) => {
+    const sorted = [...list].sort((a, b) => a - b);
+    return { min: +(sorted[0] ?? 0).toFixed(3), med: +(sorted[sorted.length >> 1] ?? 0).toFixed(3) };
+  };
+  const out = { scene: stats(timestampHistory), total: stats(timestampTotalHistory), cpu: stats(cpu) };
+  frameLoopHeld = false;
+  return out;
+};
+
+/** The current view as a base64 PNG of the canvas at render resolution. */
+window.__still = async () => {
+  await variantsSettled();
+  clock.animSeconds = 40; // clouds and lightning follow this clock: compare like with like
+  renderFrame();
+  renderFrame();
+  const still = new OffscreenCanvas(renderWidth, renderHeight);
+  still.getContext('2d').drawImage(canvas, 0, 0);
+  const bytes = new Uint8Array(await (await still.convertToBlob()).arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+};
+
 window.__hiz = async () => {
   const slots = 2 + ringGroups.length;
   const read = device.createBuffer({
@@ -581,6 +664,23 @@ window.__probes = () => JSON.stringify(PROBES.map((probe) => {
   };
 }));
 window.__hist = () => (histogramStats ? JSON.stringify(histogramStats) : 'null');
+// Photo-mode hooks for headless checks: __photoMode(on) enters/leaves photo
+// mode; __photo() captures the still saveSnapshot() would download and
+// resolves to its PNG as base64.
+window.__photoMode = (on = true) => {
+  if (!!on !== photoMode) togglePhotoMode();
+  return JSON.stringify({ photoMode, photoFilter });
+};
+window.__photoFilter = (index = 1) => { photoFilter = index % 4; return photoFilter; };
+window.__photo = async () => {
+  const size = photoCaptureSize();
+  const still = photoMode ? captureStill(size.width, size.height, size.supersample) : captureStill(renderWidth, renderHeight, 1);
+  const blob = await new Promise((resolve) => still.toBlob(resolve));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+};
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],
   glide: { ...glide }, orbitDrag, cinematic: cinematicOrbitTime, menuOpen,
@@ -688,6 +788,13 @@ window.__day = (iso) => {
   return clock.simDays;
 };
 
+/** Set the shader animation clock (lightning, aurora, meteors), frozen in shot mode. */
+window.__anim = (seconds) => {
+  clock.animSeconds = seconds;
+  renderFrame();
+  return seconds;
+};
+
 /** Light-time delays from the camera, in minutes: __light(). */
 window.__light = () => {
   updateWorld(clock.simDays, camera);
@@ -710,6 +817,79 @@ window.__mags = () => {
     out[b.id] = +apparentMagnitude(b, at, obs).toFixed(2);
   }
   return JSON.stringify(out);
+};
+
+/**
+ * Place the camera in a world's sun-aligned frame, in its radii:
+ * __place('saturn', a, b, c) puts it at a·sunward + b·sideways + c·pole (c on
+ * the lit ring face when positive), then optionally looks at `lookId`.
+ */
+window.__place = (id, a, b, c, lookId = id, fov = 50, dyaw = 0, dpitch = 0) => {
+  const index = BODY.findIndex((body) => body.id === id);
+  const body = BODY[index];
+  const sunward = sunwardDirection(body);
+  const pole = bodyPole(body);
+  const { sunwardInPlane, sideways } = equatorialPoseBasis(sunward, pole);
+  const litSide = (sunward[0] * pole[0] + sunward[1] * pole[1] + sunward[2] * pole[2]) < 0 ? -1 : 1;
+  focus = index;
+  const at = [0, 1, 2].map((k) => body.pos[k] + body.R * (a * sunwardInPlane[k] + b * sideways[k] + c * litSide * pole[k]));
+  camera.x = at[0]; camera.y = at[1]; camera.z = at[2];
+  return window.__lookAt(lookId, fov, dyaw, dpitch);
+};
+
+/**
+ * Close-ups of Saturn's rings: __ring(r, h, dr, da, dh, fov) puts the camera at
+ * radius r and height h over the sunlit face (negative = unlit face) and looks
+ * at the point displaced by dr outward, da along the orbit and dh from the
+ * plane, all in planet radii. `angle` turns the spot away from noon.
+ */
+window.__ring = (r, h, dr = 0, da = 0, dh = 0, fov = 50, angle = 0) => {
+  const index = SATURN_INDEX;
+  const body = BODY[index];
+  const pole = bodyPole(body);
+  const sunward = sunwardDirection(body);
+  const { sunwardInPlane, sideways } = equatorialPoseBasis(sunward, pole);
+  const litSide = (sunward[0] * pole[0] + sunward[1] * pole[1] + sunward[2] * pole[2]) < 0 ? -1 : 1;
+  const at = (out, along, up) => [0, 1, 2].map((k) => body.pos[k] + body.R * (
+    sunwardInPlane[k] * (out * cos(angle) - along * sin(angle)) + sideways[k] * (out * sin(angle) + along * cos(angle)) + pole[k] * litSide * up));
+  focus = index;
+  travel = null;
+  orbits = false;
+  settleWorldForTeleport();
+  lookAt(...at(r, 0, h), ...at(r + dr, da, dh));
+  lastFocusIndex = index;
+  for (let k = 0; k < 3; k++) lastFocusPosition[k] = body.pos[k];
+  setFov(fov);
+  updateCameraBasis();
+  exposure = exposureTarget = computeExposureTarget();
+};
+
+/** Where the camera->Sun line crosses Saturn's ring plane, and what the glare scale makes of it. */
+window.__sunRing = () => {
+  const b = BODY.find((x) => x.id === 'saturn');
+  const sd = hypot(camera.x, camera.y, camera.z);
+  const d = [-camera.x / sd, -camera.y / sd, -camera.z / sd];
+  const m = b.mat;
+  const o = [camera.x - b.pos[0], camera.y - b.pos[1], camera.z - b.pos[2]];
+  const ro = [0, 1, 2].map((k) => m[k] * o[0] + m[k + 3] * o[1] + m[k + 6] * o[2]);
+  const rd = [0, 1, 2].map((k) => m[k] * d[0] + m[k + 3] * d[1] + m[k + 6] * d[2]);
+  const t = -ro[2] / rd[2];
+  const radius = b.axes ? b.axes[0] : b.R;
+  const r = Math.hypot(ro[0] + rd[0] * t, ro[1] + rd[1] * t) / radius;
+  return JSON.stringify({ t: t / radius, r, rdz: rd[2], glare: sunGlareScale, visible: sunVisible, axes: b.axes, R: b.R });
+};
+
+/** Sun disc visibility measured on the GPU (W_SUNVIS) and the CPU factors: __sunVis(). */
+window.__sunVis = async () => {
+  const staging = device.createBuffer({ size: 16, usage: BUFFER_USAGE.MAP_READ | BUFFER_USAGE.COPY_DST });
+  const encoder = device.createCommandEncoder();
+  encoder.copyBufferToBuffer(sunVisBuffer, 0, staging, 0, 16);
+  gpuQueue.submit([encoder.finish()]);
+  await staging.mapAsync(GPUMapMode.READ);
+  const gpu = new Float32Array(staging.getMappedRange().slice(0))[0];
+  staging.unmap();
+  staging.destroy();
+  return JSON.stringify({ gpu, bodies: sunBodyOcclusion, ring: sunRingFactor, measured: sunMeasureThisFrame, glare: Math.min(gpu, sunBodyOcclusion) * sunRingFactor });
 };
 
 /** Look from the camera toward a world: __lookAt('jupiter', 20). */

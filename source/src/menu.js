@@ -9,6 +9,7 @@ function setMenuOpen(open) {
   menuOpen = open;
   if (open) {
     photoMode = false;
+    photoFilter = 0;
     stopTour();
     openPopover(null);
   }

@@ -28,7 +28,7 @@
 ### 0.3 Regole trasversali
 
 1. Nessuna modifica a `index.html` a mano. Si modifica `source/src/*.js` o `source/template.html`, poi `npm run build`.
-2. `npm test` (53 test), `npm run build`, `npm run check` devono restare verdi.
+2. `npm test`, `npm run build`, `npm run check` devono restare verdi.
 3. Nessun errore o warning WGSL in console (`createShaderModule` logga).
 4. Belt, stelle, ring particle e screenshot restano deterministici (`createRandom(seed)`).
 5. Ogni costante fisica nuova ha una fonte citata nel commento o nel test.
@@ -227,7 +227,7 @@ Budget: frame GPU p95 ≤ 16,7 ms a 1600×900 su high, senza regressioni di posa
 
 ### 6.1 Automatica
 
-- `npm test` deve passare (48 + i nuovi test).
+- `npm test` deve passare (93 test al 2026-12-22, più i nuovi).
 - `npm run build` e `npm run check`.
 - Nuovi test puri: densità di colonna della fascia, flusso `1/r²`, distribuzione Terra notturna se pura.
 
@@ -276,3 +276,54 @@ Pose di riferimento: `neptunenight`, `belt`, `beltfield`, `orrery`, `venus`, `ea
 - Movimento: voli su Bezier cubiche con partenza/arrivo esponenziali, svolte con quaternioni (yaw/pitch/roll in angoli, direzione fissata all'inizio della svolta), anticipo di 1,2 s, filtro della posa a 7 campioni; nessuno scatto nella traccia completa a 120 Hz.
 - Lag: niente precalcolo durante la riproduzione, budget del bake ridotto a 256k texel/frame, dettaglio e risoluzione adattivi solo a metà volo, esposizione interpolata. Nel browser 60 fps stabili (max 17,8 ms su 75 s).
 - FOV compensato per finestre strette o verticali.
+
+## Revisione del 2026-12-21 (Terra, Plutone, Titano, Giove, Luna)
+
+- **Terra:** nuvole guidate dalla climatologia (aridi, umidi, stratocumuli), cicloni e fronti, neve stagionale, rilievo solo dove ci sono montagne; corona visibile nella totalità; corretto un buco nero (NaN) nel bagliore del Sole.
+- **Plutone:** geografia New Horizons (Sputnik Planitia, Belton Regio, lobo est), foschia continua al posto di sei gusci. **Titano:** foschia analitica al bordo, strato distaccato.
+- **Giove:** getti che aggirano la Grande Macchia Rossa, bordi delle fasce arricciati, niente anelli chiari attorno alle chiatte. **Luna:** 30 regioni di mare unite con coste irregolari, crateri non deformati.
+- **Rumore:** `fbmC` ora sfuma la prima ottava. Prima appariva di colpo a pieno contrasto (disco di grana su Giove, quadratini su Callisto).
+- **Orbite delle lune:** punti relativi al pianeta; a 35 UA in 1:1 la linea di Caronte era seghettata.
+- Test: 90/90; 100 pose headless senza errori WGSL. Verifica su immagini ferme, non in movimento.
+- Aperto: bande di Giove morbide da molto vicino, raggi di Tycho deboli, lobo est del cuore di Plutone poco marcato.
+
+## Revisione del 2026-12-21 (prestazioni vicino ai pianeti)
+
+- Misure su M4, 1600×900, high, minimo del tempo GPU del frame: 16 viste critiche da 181,1 a 110,3 ms in totale (−39%). Marte da vicino 14,6 → 8,8; Terra 13,7 → 8,8; Luna 11,3 → 7,3; Giove 10,5 → 7,4; ISS 16,6 → 9,3; Phobos 13,5 → 5,4.
+- Come: campi di rumore lenti cotti in cubemap (`field-bake.js`), shader specializzati per mondo, lato notturno saltato dove è nero, rumore e crateri senza calcoli ripetuti.
+- Fedeltà: 100 pose e 6 istanti del tour confrontati con la build di partenza, PSNR ≥ 42 dB; gli scarti sono bordi di nuvole entro circa un pixel.
+- Scartati perché costano qualità: risoluzione ridotta, checkerboard, shading a frequenza variabile, riuso temporale.
+- Restano alti: superficie della Terra e di Marte in pieno giorno (~8 ms), vista radente dentro gli anelli (~6,7 ms).
+
+## Revisione del 2026-12-21 (anelli di Saturno)
+
+- **Profilo:** riscritto in km dai bordi pubblicati (PDS); lacune con nome della Divisione di Cassini (manca Kuiper, 3 km) e dell'anello C. Approssimati i plateau C, sintetica la struttura fine.
+- **Resa:** più raggi ombreggiati per pixel (bande nette, lacune continue), raggi della ruota più sottili, ombre delle lune vicino all'equinozio, increspature di Pan ai bordi di Encke.
+- **Da vicino:** foglio chiuso finché la camera non è tra i frammenti; frammenti più piccoli e più fitti.
+- **Tolto:** LUT Monte Carlo ring-on-ring (macchie false all'equinozio) con i suoi 4 test.
+- GPU, 10 viste di Saturno e del tour: 52,4 → 51,6 ms in totale; la peggiore è `tour:158`, +0,8 ms.
+- Aperto: le particelle vicine restano molto più grandi del vero; niente luce diffusa di lato tra anelli.
+
+## Revisione del 2026-12-21 (Sole, centratura delle orbite)
+
+- **Orbite fuori centro (bug):** la linea era esatta solo all'epoca del campionamento. Dopo dieci anni in 1:1 passava a 54 raggi da Saturno e 176 da Urano; le lune di Giove e Saturno seguivano la teoria di Meeus ma la loro linea un'ellisse media (Giapeto a 214-313 raggi); Plutone era spostato di 1,25 raggi (la linea era quella del baricentro). Ora `anchorPath()` misura lo scarto a ogni frame e `W_ORBIT` piega la linea sul corpo; le lune usano la stessa teoria che le muove.
+- **Sole:** nuovo modulo `shader-sun.js`: fotosfera bianca, granuli e supergranuli in scala, macchie con penombra a filamenti, facole, spicole, protuberanze, archi e corona integrata lungo la linea di vista sulla linea neutra magnetica.
+- GPU a 1600×900 high (minimo del frame): Sole intero 4,8 → 7,1 ms, da vicino 6,3 → 11,6 ms.
+- Test: 91/91.
+- Aperto: corona e protuberanze sono molto più luminose del vero accanto al disco (scelta di resa); posizione delle macchie statistica, non quella osservata; niente brillamenti né CME.
+
+## Revisione del 2026-12-21 (tour: regia a stacchi)
+
+- Problema: ogni mondo aveva la stessa scena (disco al centro, deriva laterale, zoom indietro con etichette), circa un quarto del tempo era cielo vuoto e la camera scendeva di rado sotto i 3 raggi.
+- Ora 198 s invece di 247: si segue la luce dal Sole a Plutone e ritorno, con contatore reale di tempo-luce, UA e multipli di c. Stacchi a tempo di musica, passaggi radenti (Sole, Europa di notte, Valles Marineris, Grande Macchia Rossa), mondi con altri mondi sullo sfondo (Phobos, Io, Mimas, Tritone), montaggio di sei lune, Halley nel 2061, ritorno sulla Terra.
+- Musica: tre sezioni armoniche invece di un solo giro di otto battute; colpo di taiko sugli stacchi.
+- Riproduzione reale headless a 1600×900: p50 16,7 ms, p95 17,6 ms.
+- Test: 92/92.
+
+## Revisione del 2026-12-22 (tour: fluidità)
+
+- Problema: scatti lievi. A ogni cambio di mondo la cottura della superficie accodava fino a 58 ms sulla GPU; alcune scene (Sole, canyon di Marte, Phobos, Encelado) costavano 13-18 ms a piena risoluzione, senza margine se altri programmi usano la GPU.
+- Cotture a fette più piccole e, nel tour, anticipate all'inquadratura precedente; shader dei mondi compilati in anticipo; corpi nascosti scartati prima dello shading; quota di pixel per inquadratura (`px`) e controllo della risoluzione sulla coda della GPU.
+- Prova con un carico GPU aggiuntivo fisso (~5 ms per frame), da Marte a Giove, 22 s a 1600×900: vecchia build 56 e 59 frame persi, nuova 0 e 0.
+- Test: 93/93.
+- Aperto: ~0,25 s di pausa sul nero alla fine del tour; Phobos resta caro per pixel (marcia della forma irregolare).

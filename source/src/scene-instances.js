@@ -9,10 +9,13 @@ const glowIndices = new Int32Array(MAX_BODIES);
 const ringIndices = new Int32Array(MAX_BODIES);
 const casterIndices = new Int32Array(MAX_BODIES);
 const bodySlot = new Int32Array(MAX_BODIES);
+const opaquePipeKind = new Uint8Array(MAX_BODIES);
+const opaqueIndices = new Int32Array(MAX_BODIES); // slot -> BODY index
 const bodyDistances = new Float64Array(MAX_BODIES);
 const ringParticleParams = new Float32Array(8);
-const RING_NEAR_INSTANCES = 5 * 56 * 56; // five grids, see W_RINGNEAR
-const BELT_NEAR_INSTANCES = 4 * 12 * 12 * 8; // four 3D grids, see W_BELTNEAR
+const RING_NEAR_INSTANCES = RING_NEAR_LEVELS * RING_NEAR_GRID * RING_NEAR_GRID; // 8 persistent cascades, see W_RINGNEAR
+const BELT_NEAR_LEVELS = 6;
+const BELT_NEAR_INSTANCES = BELT_NEAR_LEVELS * 12 * 12 * 10; // six 3D grids (12x12x10), see W_BELTNEAR
 let beltNearActive = false;
 
 const drawCounts = { opaque: 0, glow: 0, ring: 0, thickRing: 0, caster: 0, marker: 0 };
@@ -112,11 +115,14 @@ function sortBodiesByDistance(camX, camY, camZ) {
 function uploadOpaqueBodies(camX, camY, camZ) {
   bodySlot.fill(-1);
   let count = 0;
-  for (let k = 0; k < BODY.length; k++) {
-    const bodyIndex = drawOrder[k];
+  for (let i = 0; i < BODY.length; i++) {
+    const bodyIndex = drawOrder[i];
     const body = BODY[bodyIndex];
     if (body.probe) continue;
     bodySlot[bodyIndex] = count;
+    opaqueIndices[count] = bodyIndex;
+    const kind = body.kind;
+    opaquePipeKind[count] = bodyShaderIndex(kind);
     writeBodyRecord(count * 32, body, -1, camX, camY, camZ);
     count++;
   }
@@ -141,7 +147,13 @@ function uploadRingParticleUniforms() {
     // counted from J2000
     ringParticleParams[1] = ((clock.simDays % 0.25) + 0.25) % 0.25;
     const body = BODY[group.bodyIndex];
-    group.near = body.id === 'saturn' && ringAltitude(body, camera.x, camera.y, camera.z) < body.R * 0.125;
+    if (body.id === 'saturn') {
+      const pole = bodyPole(body);
+      // the widest cascade of W_RINGNEAR reaches ~0.06 planet radii
+      group.near = distanceToRing(body, pole, camera.x, camera.y, camera.z) < body.R * 0.08;
+    } else {
+      group.near = false;
+    }
     ringParticleParams[2] = group.count;
     ringParticleParams[3] = group.period;
     ringParticleParams[4] = group.spinRate;
@@ -170,7 +182,7 @@ function collectGlowAndRingBodies() {
 
   for (let k = BODY.length - 1; k >= 0; k--) {
     const body = BODY[drawOrder[k]];
-    if (!body.probe && (body.kind === 0 || body.atmo || body.comet)) {
+    if (!body.probe && (body.kind === 0 || body.atmo || (body.comet && (body.activity || 0) >= 0.002))) {
       glowIndices[glowCount++] = drawOrder[k];
     }
   }
@@ -214,7 +226,9 @@ const pointObserver = new Float64Array(3);
 function uploadPlanetPoints() {
   if (!starBuffer || !planetPointData) return;
   observerPositionAU(camera, pointObserver);
-  const pxPerRadian = renderHeight * 0.5 / tanHalfFov;
+  // in screen pixels: a photo renders more pixels per degree, but a world that
+  // is a point on screen must stay the same point (with its glare) in the still
+  const pxPerRadian = renderHeight * 0.5 / tanHalfFov / max(photoPixelScale, 1);
   let n = 0;
   planetPointData.fill(0);
   for (let i = 1; i < BODY.length && n < PLANET_POINTS; i++) {
@@ -253,9 +267,32 @@ function uploadPlanetPoints() {
  * camera-relative (subtracted in double precision), like the body records: an
  * absolute float32 position is ~0.8 km coarse at Earth and hundreds of km in
  * 1:1 scale, which made a spacecraft marker seen from close range jump.
+ *
+ * Markers are navigation ink drawn at a fixed screen brightness, so on their
+ * own they would show every world as an equally bright dot. Each world's dot
+ * is scaled by its apparent magnitude and faded inside the Sun's glare
+ * (`markerVisibility`): seen from Saturn, the inner planets no longer sit
+ * beside the Sun as four bright beads. With names off, at 1:1 scale or in
+ * photo mode only the true star-like points remain (spacecraft, which have no
+ * point of their own, and the focused world keep a marker outside photos).
  */
+const markerAU = [0, 0, 0];
+const markerObserver = new Float64Array(3);
+
 function uploadMarkers(camX, camY, camZ) {
   let count = 0;
+  if (photoMode) {
+    drawCounts.marker = 0;
+    return;
+  }
+  const worldsHidden = trueScale || !labels;
+  observerPositionAU(camera, markerObserver);
+  const sun = BODY[0];
+  const sunDistance = max(bodyDistances[0], 1e-6);
+  const sunX = (sun.pos[0] - camX) / sunDistance;
+  const sunY = (sun.pos[1] - camY) / sunDistance;
+  const sunZ = (sun.pos[2] - camZ) / sunDistance;
+  const sunRadius = atan(sun.R / sunDistance);
   for (let i = 0; i < BODY.length && count < MAX_MARKERS; i++) {
     const body = BODY[i];
     if (body.kind === 0 || body.unlaunched) continue;
@@ -264,21 +301,38 @@ function uploadMarkers(camX, camY, camZ) {
     const angularRadius = body.R / distance;
     if (!body.probe && angularRadius > 0.006) continue;
     const isFocused = !freeView && i === focus;
+    if (worldsHidden && !body.probe && !isFocused) continue;
     // A moon that cannot be told apart from its planet only adds clutter.
     if (body.orbit && !isFocused && body.orbit.a / distance < 0.012) continue;
+
+    let strength = 1;
+    if (!body.probe) {
+      const home = body.orbit ? BODY[body.parent] : body;
+      let magnitude = 6;
+      if (home.au) {
+        for (let a = 0; a < 3; a++) markerAU[a] = home.au[a] + (body.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
+        magnitude = apparentMagnitude(body, markerAU, markerObserver);
+      }
+      const cosSeparation = ((body.pos[0] - camX) * sunX + (body.pos[1] - camY) * sunY + (body.pos[2] - camZ) * sunZ) / distance;
+      strength = markerVisibility(magnitude, acos(clamp(cosSeparation, -1, 1)), sunRadius);
+      // the focused world stays findable, but never brighter than its magnitude allows
+      if (isFocused) strength = max(strength, 0.5);
+      if (strength < 0.03) continue;
+    }
 
     const major = !!MARKER_COLORS[body.id];
     const color = markerColorFor(body);
     const offset = count * 8;
+    const size = major ? 3.4 : isFocused ? 3.0 : body.probe ? 2.0 : body.orbit ? 1.3 : 1.7;
 
     markerFloats[offset] = body.pos[0] - camX;
     markerFloats[offset + 1] = body.pos[1] - camY;
     markerFloats[offset + 2] = body.pos[2] - camZ;
-    markerFloats[offset + 3] = major ? 3.4 : isFocused ? 3.0 : body.probe ? 2.0 : body.orbit ? 1.3 : 1.7;
+    markerFloats[offset + 3] = max(1, size * mix(0.5, 1, strength));
     markerFloats[offset + 4] = color[0];
     markerFloats[offset + 5] = color[1];
     markerFloats[offset + 6] = color[2];
-    markerFloats[offset + 7] = major || isFocused ? 1.0 : body.probe ? 0.7 : 0.42;
+    markerFloats[offset + 7] = (major || isFocused ? 1.0 : body.probe ? 0.7 : 0.42) * strength;
     count++;
   }
   drawCounts.marker = count;
@@ -368,17 +422,17 @@ function uploadBeltNearUniforms(camX, camY, camZ) {
   }
   out[8] = baseCell; out[9] = trueScale ? 1 : 0; out[10] = densityScale; out[11] = 0;
 
-  for (let L = 0; L < 4; L++) {
-    const cell = baseCell * Math.pow(3.6, L);
-    const reach = cell * 12 * 0.45;
-    const cx = rx + fx * reach * 0.48;
-    const cy = ry + fy * reach * 0.48;
-    const cz = rz + fz * reach * 0.48;
+  for (let L = 0; L < BELT_NEAR_LEVELS; L++) {
+    const cell = baseCell * Math.pow(3.4, L);
+    const reach = cell * 10 * 0.48;
+    const cx = rx + fx * reach * 0.44;
+    const cy = ry + fy * reach * 0.44;
+    const cz = rz + fz * reach * 0.44;
     const ix0 = Math.floor(cx / cell);
     const iy0 = Math.floor(cy / cell);
     const iz0 = Math.floor(cz / cell);
     const bi = 12 + L * 4;
-    const oi = 28 + L * 4;
+    const oi = 36 + L * 4;
     out[bi] = ix0; out[bi + 1] = iy0; out[bi + 2] = iz0; out[bi + 3] = cell;
     out[oi] = ix0 * cell - rx;
     out[oi + 1] = iy0 * cell - ry;

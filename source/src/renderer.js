@@ -45,8 +45,23 @@ function encodeSkyAndStars(pass) {
 /** Opaque bodies, analytic rings, and ring boulders. */
 function encodeBodiesAndRings(pass) {
   pass.setBindGroup(0, sceneBindGroup);
-  pass.setPipeline(bodyPipeline);
-  if (!isDebugPassEnabled('nobody')) pass.draw(4, drawCounts.opaque, 0, 0);
+  if (!isDebugPassEnabled('nobody')) {
+    const pipes = [bodyPipeline, bodyEarthPipeline, bodyGiantPipeline];
+    let runStart = 0;
+    let current = null;
+    for (let i = 0; i < drawCounts.opaque; i++) {
+      const kind = opaquePipeKind[i];
+      const bodyIndex = opaqueIndices[i];
+      const pipeline = sceneVariant(kind, BODY[bodyIndex], BODY[bodyIndex].R / max(bodyDistances[bodyIndex], 1e-6), pipes[kind]);
+      if (pipeline !== current) {
+        if (current) pass.draw(4, i - runStart, 0, runStart);
+        pass.setPipeline(pipeline);
+        current = pipeline;
+        runStart = i;
+      }
+    }
+    if (current) pass.draw(4, drawCounts.opaque - runStart, 0, runStart);
+  }
 
   // Transparent rings are drawn over the planet. The optically thick systems
   // write depth, so orbit lines, belts and glow drawn afterwards are correctly
@@ -71,11 +86,14 @@ function encodeBodiesAndRings(pass) {
       pass.setBindGroup(0, group.bindGroup);
       pass.drawIndirect(group.indirectBuffer, 0);
     }
-    // the individual fragments exist only for a camera inside Saturn's rings
+    // Persistent near-field ring fragments: far analytic impostors first
+    // (no depth write), then sculpted 3D SDF boulders on top.
     for (const group of ringGroups) {
       if (!group.near) continue;
-      pass.setPipeline(ringNearPipeline);
       pass.setBindGroup(0, group.bindGroup);
+      pass.setPipeline(ringNearFarPipeline);
+      pass.draw(4, RING_NEAR_INSTANCES);
+      pass.setPipeline(ringNearPipeline);
       pass.draw(4, RING_NEAR_INSTANCES);
     }
     pass.setBindGroup(0, sceneBindGroup);
@@ -113,8 +131,12 @@ function encodeOrbitLines(pass) {
 function encodeBeltsAndMarkers(pass) {
   if (!isDebugPassEnabled('nobelt')) {
     if (beltNearActive && beltNearPipeline) {
-      pass.setPipeline(beltNearPipeline);
       pass.setBindGroup(0, beltNearBindGroup);
+      if (beltNearFarPipeline) {
+        pass.setPipeline(beltNearFarPipeline);
+        pass.draw(4, BELT_NEAR_INSTANCES, 0, 0);
+      }
+      pass.setPipeline(beltNearPipeline);
       pass.draw(4, BELT_NEAR_INSTANCES, 0, 0);
     }
     pass.setPipeline(beltPipeline);
@@ -134,14 +156,26 @@ function encodeBeltsAndMarkers(pass) {
 /** Additive glow: the Sun, atmospheres, comet tails. */
 function encodeGlow(pass) {
   if (!drawCounts.glow || isDebugPassEnabled('noglow')) return;
-  pass.setPipeline(glowPipeline);
   pass.setBindGroup(0, sceneBindGroup);
-  pass.draw(4, drawCounts.glow, 0, drawCounts.opaque);
+  let runStart = 0;
+  let current = null;
+  for (let i = 0; i < drawCounts.glow; i++) {
+    const body = BODY[glowIndices[i]];
+    const pipeline = sceneVariant(GLOW_VARIANT, body, body.R / max(bodyDistances[glowIndices[i]], 1e-6), glowPipeline);
+    if (pipeline !== current) {
+      if (current) pass.draw(4, i - runStart, 0, drawCounts.opaque + runStart);
+      pass.setPipeline(pipeline);
+      current = pipeline;
+      runStart = i;
+    }
+  }
+  pass.draw(4, drawCounts.glow - runStart, 0, drawCounts.opaque + runStart);
 }
 
 let histogramFrameCounter = 0;
 let hiZFrameCounter = 0;
 let hiZThisFrame = false;
+let depthResolvedThisFrame = false;
 let histogramCopied = false;
 
 /** Dispatch the log-luminance histogram and queue its async readback. */
@@ -265,11 +299,23 @@ function encodeDepthResolve(encoder) {
   // previous pyramid anyway, so halving the update rate is invisible. Photo
   // mode keeps a fresh resolve for DOF.
   hiZThisFrame = (hiZFrameCounter++ & 1) === 0 || photoMode || dofMode || ssaoMode;
-  if (!hiZThisFrame) return;
+  // The Sun's disc test reads this depth too, every frame the Sun is ahead.
+  depthResolvedThisFrame = hiZThisFrame || sunMeasureThisFrame;
+  if (!depthResolvedThisFrame) return;
   const pass = encoder.beginComputePass();
   pass.setPipeline(AA > 1 ? depthResolvePipeline : depthResolve1xPipeline);
   pass.setBindGroup(0, depthResolveBindGroup);
   pass.dispatchWorkgroups(Math.ceil(renderWidth / 8), Math.ceil(renderHeight / 8));
+  pass.end();
+}
+
+/** Measure how much of the Sun's disc is hidden by solid surfaces (W_SUNVIS). */
+function encodeSunVisibility(encoder) {
+  if (!sunVisBindGroup || !sunMeasureThisFrame || !depthResolvedThisFrame) return;
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(sunVisPipeline);
+  pass.setBindGroup(0, sunVisBindGroup);
+  pass.dispatchWorkgroups(1);
   pass.end();
 }
 
@@ -393,11 +439,14 @@ function renderFrame() {
   }
 
   const timestampSlot = acquireTimestampSlot();
+  // Last frame's disc measurement into U.sunv.w (after this frame's upload).
+  if (sunVisBindGroup) encoder.copyBufferToBuffer(sunVisBuffer, 0, uniformBuffer, 87 * 4, 4);
   encodeRingCull(encoder);
   encodeBeltCull(encoder);
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
   encodeDepthResolve(encoder);
+  encodeSunVisibility(encoder);
   encodeSSAO(encoder);
   encodeHiZ(encoder);
   encodeHistogram(encoder);

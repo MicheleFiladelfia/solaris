@@ -1,11 +1,15 @@
 // ============================================================================
-// tour.js — the cinematic tour: one continuous journey from the Sun to Pluto.
+// tour.js — the cinematic tour: following sunlight from the Sun to Pluto, and
+// back home.
 //
-// The tour is a timeline of camera keys. Consecutive keys on the same world
-// form a "run" (a new run also starts on a key marked `shot`): spherical
-// coordinates in a body-centred frame (azimuth from the sunward direction, or
-// from an eclipse site, elevation over the equator, distance in radii)
-// interpolated with time-based Hermite splines. Between two runs the camera
+// The tour is a timeline of camera keys, timed in beats of the score.
+// Consecutive keys on the same world form a "run" (a new run also starts on a
+// key marked `shot` or `cut`): spherical coordinates in a body-centred frame
+// (azimuth from the sunward direction, from the planet a moon circles, or from
+// an eclipse site, elevation over the equator, distance in radii) interpolated
+// with time-based Hermite splines. A run may `chase` its own track: a low pass
+// with the horizon ahead. Two runs are joined by a hard cut on the beat (the
+// date may jump, nothing is averaged across it) or by a flight, where the camera
 // flies: an arc that lifts out of the ecliptic and bends around the Sun and
 // every world it passes, with the distance from the departure world growing
 // exponentially and the distance to the destination shrinking exponentially.
@@ -40,142 +44,176 @@ const TOUR_SMOOTH = Array.from({ length: 13 }, (_, i) => {
 // Feature directions in the body frame used by surf(): [lon, lat] in radians.
 const TOUR_FEATURES = {
   africa: () => [0.30, 0.30],
+  europe: () => [0.22, 0.80], // 13 E, 46 N
   valles: () => [-1.22, -0.17], // 70 W, 10 S: the middle of the canyon
   grs: (day) => [1.14372 - 0.0053833 * day, -0.385], // must match lonF in surf()
   heart: () => [2.97, 0.28], // Sputnik Planitia, 170 E, 16 N
 };
 
+const TOUR_BEAT = 60 / MUSIC_BPM; // cuts and arrivals land on the score's beat
+
 /**
- * Keys. `dt` is the time to the next key: inside a run it is a camera move,
- * on the last key of a run it is the flight to the next world.
+ * Keys. `beats` is the time to the next key: inside a run it is a camera move,
+ * on the last key of a run it is the flight to the next world. A key marked
+ * `cut` starts a new shot with a hard cut (the key before it has 0 beats).
  * Per-run options (read from the run's first key): frame ('sun', 'ecliptic',
  * 'sunFrame', 'site'), toward, look, sunSide, litRings, level, levelUp
- * ('radial'), system, ground, shot (start a new run on the same world).
+ * ('radial'), system, ground, chase (look ahead along the track, for low
+ * passes: `tilt` 0 = straight down, 1 = at the horizon), section (harmony of
+ * the score, from this shot on), px (share of the pixels to render, for shots
+ * that cost more than about 11 ms), shot (start a new run on the same world).
  * Per-key values: az, el, d, fov, w (look blend), hz (horizon blend), ax/ay
- * (aim), level, ev (exposure, stops), sun (true-size Sun 0..1), music
- * (intensity 0..1), rate (days/s), labels, cap (caption), arrive (constraints
- * solved during the flight in), zoomIn (on an arrival key) and zoomOut (on the
- * key a flight leaves from), cue ([name, offset seconds]), id.
+ * (aim: ax > 0 puts the world right of centre), tilt, bank (radians), shake
+ * (radians), level, ev (exposure, stops), sun (true-size Sun 0..1), music
+ * (intensity 0..1), rate (days/s), labels, cap (caption; `quick` for the
+ * montage, `right` for the other side of the frame), arrive (constraints
+ * solved before the shot), zoomIn (on an arrival key) and zoomOut (on the key
+ * a flight leaves from), cue ([name, offset seconds]), id.
  */
 const TOUR_KEYS = [
-  // --- The Sun ---------------------------------------------------------------
-  { body: 'sun', frame: 'ecliptic', dt: 3.6, az: 0.35, el: 0.24, d: 5.2, fov: 44, music: 0.16,
-    cap: { k: 'Our star · 1.39 million km across', t: 'The Sun', p: 'Every second it turns four million tonnes of matter into light.' } },
-  { body: 'sun', dt: 3.6, az: 0.80, el: 0.12, d: 3.5, fov: 42, music: 0.24 },
-  { body: 'sun', dt: 4.8, az: 1.20, el: 0.06, d: 2.9, fov: 46, music: 0.32 },
-  // --- Mercury: a transit, the planet a black disc on the Sun, then around ---
-  // At true scale the Sun is only ~0.7 deg across from here: stand far back
+  // === I. The light leaves ===================================================
+  // --- The Sun: skimming the photosphere, then up and out with its light -----
+  { body: 'sun', frame: 'ecliptic', chase: true, px: 0.85, beats: 4, az: 0.2, el: 0.10, d: 1.30, tilt: 0.80, fov: 54, music: 0.2, shake: 0.0012, section: 0,
+    capFor: 6.2, cap: { k: 'A journey at the edge of light', t: 'Follow the light', p: 'It spent tens of thousands of years fighting its way out of the Sun. Now it is free. Ride with it.' } },
+  { body: 'sun', beats: 4, az: 0.75, el: 0.14, d: 1.22, tilt: 0.92, bank: 0.10, fov: 58, music: 0.4, shake: 0.0016 },
+  { body: 'sun', beats: 4, az: 1.20, el: 0.18, d: 3.0, tilt: 0.0, bank: 0, fov: 50, music: 0.65 },
+  { body: 'sun', beats: 0, az: 1.35, el: 0.20, d: 90, tilt: 0.0, fov: 50, music: 0.8 },
+  // --- Mercury: a speck on the solar disc, then its terminator ----------------
+  // At true scale the Sun is only ~1.4 deg across from here: stand far back
   // with a long lens so the planet is a small disc on it (az/el = separation).
-  { body: 'mercury', dt: 3.2, az: PI - 0.30, el: 0.02, d: 700, fov: 3.0, ev: -1.2, music: 0.45,
-    cap: { k: 'A transit · 0.39 AU', t: 'Mercury', p: 'Silhouetted on the Sun. A solar day here lasts 176 Earth days — longer than its year.' } },
-  { body: 'mercury', dt: 3.0, az: PI - 0.003, el: 0.0015, d: 620, fov: 2.6, ev: -1.4, music: 0.4 },
-  { body: 'mercury', dt: 3.6, az: PI - 0.009, el: 0.004, d: 380, fov: 3.4, ev: -0.8, music: 0.42 },
-  { body: 'mercury', dt: 3.0, az: 2.05, el: 0.22, d: 8.5, fov: 34 },
-  { body: 'mercury', dt: 4.4, az: 1.45, el: 0.14, d: 4.6, fov: 38 },
-  // --- Venus: day side, then into its shadow where the air rings the Sun ------
-  { body: 'venus', dt: 3.0, az: 1.05, el: 0.22, d: 5.6, fov: 40,
-    cap: { k: '0.72 AU', t: 'Venus', p: 'Acid clouds hide a surface at 465 °C under ninety times our air pressure.' } },
-  { body: 'venus', dt: 3.0, az: 1.95, el: 0.12, d: 4.4, fov: 42 },
-  { body: 'venus', dt: 3.0, az: 2.75, el: 0.06, d: 4.6, fov: 40, music: 0.45 },
-  { body: 'venus', dt: 4.6, az: PI - 0.03, el: 0.015, d: 5.2, fov: 36, music: 0.55 },
+  { body: 'mercury', cut: true, beats: 6, az: PI - 0.0075, el: 0.0018, d: 620, fov: 2.7, ax: 0.011, ev: -1.4, music: 0.45,
+    cap: { k: 'The first world', t: 'Mercury', p: 'A speck against the Sun. Between noon and midnight its ground swings by 600 °C.' } },
+  { body: 'mercury', beats: 0, az: PI + 0.0035, el: -0.0008, d: 520, fov: 2.6, ax: 0.011, ev: -1.4, music: 0.5 },
+  { body: 'mercury', cut: true, beats: 5, az: 1.42, el: 0.10, d: 1.55, ax: -0.16, level: 1, fov: 46, music: 0.5 },
+  { body: 'mercury', beats: 4, az: 1.05, el: 0.22, d: 2.2, ax: 0, level: 0.4, fov: 44, music: 0.55 },
+  // --- Venus: into its shadow, where the air rings the Sun --------------------
+  { body: 'venus', beats: 4, az: 1.35, el: 0.20, d: 3.4, fov: 44, ax: 0.20, music: 0.45,
+    cap: { k: 'Earth’s twin, gone wrong', t: 'Venus', p: 'Same size as home. Hot enough to melt lead, under air as heavy as nearly a kilometre of ocean.' } },
+  { body: 'venus', beats: 4, az: 2.75, el: 0.06, d: 2.9, fov: 46, ax: 0.10, music: 0.55 },
+  { body: 'venus', beats: 4, az: PI - 0.02, el: 0.01, d: 3.4, fov: 44, music: 0.7 },
+  // === II. Home ==============================================================
   // --- Earth: the Moon's shadow on the Sahara, then totality from the ground --
-  { body: 'earth', dt: 3.6, az: 0.30, el: 0.44, d: 4.8, fov: 40, arrive: { eclipse: 'totality', lead: 1.0 },
-    cap: { k: 'Home · 1 AU · 20 March 2034', t: 'Earth', p: 'That dark stain on the Sahara is the shadow of the Moon, racing east at 2,500 km/h.' } },
-  { body: 'earth', dt: 3.2, az: 0.06, el: 0.31, d: 2.6, fov: 40, music: 0.3 },
+  { body: 'earth', beats: 4, az: 0.36, el: 0.44, d: 3.6, fov: 42, ax: 0.16, music: 0.4, arrive: { eclipse: 'totality', lead: 1.0 },
+    cap: { k: 'Earth · 20 March 2034', t: 'A hole in the daylight', p: 'That dark stain on the Sahara is the shadow of the Moon, racing east at 2,500 km/h.' } },
+  { body: 'earth', beats: 4, az: 0.06, el: 0.31, d: 2.2, fov: 42, music: 0.3 },
   // down into the shadow: a new shot over the eclipse site, turning with the ground
   { body: 'earth', shot: true, frame: 'site', ground: true, levelUp: 'radial', look: 'sun',
-    dt: 3.4, az: 0.0, el: 0.0, d: 1.12, fov: 46, hz: 0.35, level: 0.6, sun: 1, music: 0.12 },
-  { body: 'earth', id: 'ground', dt: 3.0, az: 0, el: 0, d: 1.0004, fov: 64, w: 1, hz: 0.82, level: 1, sun: 1, ev: 1.0,
-    rate: TOUR_ECLIPSE_RATE, music: 0.04, cue: ['bloom', 2.4] },
-  { body: 'earth', id: 'totality', dt: 3.4, az: 0, el: 0, d: 1.0004, fov: 9, w: 1, hz: 0, level: 1, sun: 1, ev: 0.4,
+    beats: 3, az: 0.0, el: 0.0, d: 1.12, fov: 46, hz: 0.35, level: 0.6, sun: 1, music: 0.1 },
+  { body: 'earth', id: 'ground', beats: 3, az: 0, el: 0, d: 1.0004, fov: 64, w: 1, hz: 0.82, level: 1, sun: 1, ev: 1.0,
+    rate: TOUR_ECLIPSE_RATE, music: 0.0, cue: ['bloom', 3 * TOUR_BEAT - 0.6] },
+  { body: 'earth', id: 'totality', beats: 5, az: 0, el: 0, d: 1.0004, fov: 9, w: 1, hz: 0, level: 1, sun: 1, ev: 0.4, ax: 0.03,
     rate: TOUR_ECLIPSE_RATE, music: 0.85, bloom: true,
-    capFor: 5.4, cap: { k: 'Chad · 10:19 UT · 4 minutes 9 seconds', t: 'Total eclipse', p: 'The Moon covers the Sun exactly, and the corona appears in a darkened sky.' } },
-  { body: 'earth', dt: 2.6, az: 0, el: 0, d: 1.0004, fov: 7.5, w: 1, hz: 0, level: 1, sun: 1, ev: 0.4,
+    capFor: 5.0, cap: { k: 'Chad · 10:19 UT · 4 minutes 9 seconds', t: 'Total eclipse', p: 'The Moon is 400 times smaller than the Sun, and 400 times closer. Pure coincidence.' } },
+  { body: 'earth', beats: 3, az: 0, el: 0, d: 1.0004, fov: 5.5, w: 1, hz: 0, level: 1, sun: 1, ev: 0.4, ax: 0.01,
+    rate: TOUR_ECLIPSE_RATE, music: 0.95, bloom: true },
+  { body: 'earth', beats: 0, az: 0, el: 0, d: 1.0004, fov: 4.8, w: 1, hz: 0, level: 1, sun: 1, ev: 0.4,
     rate: TOUR_ECLIPSE_RATE, music: 0.9, bloom: true },
-  { body: 'earth', dt: 3.0, az: 0, el: 0, d: 1.0004, fov: 16, w: 1, hz: 0, level: 1, sun: 1, ev: 0,
-    rate: TOUR_ECLIPSE_RATE, music: 0.7 },
-  { body: 'earth', dt: 2.8, az: 0.05, el: 0.04, d: 1.35, fov: 46, w: 0, hz: 1, level: 0.8, sun: 0.4, music: 0.5 },
-  { body: 'earth', dt: 3.6, az: 0.30, el: 0.20, d: 2.6, fov: 44, w: 0, hz: 0, level: 0, sun: 0, music: 0.55 },
-  // a new shot in the Sun's frame, so the camera no longer turns with the ground
-  { body: 'earth', shot: true, dt: 3.0, az: 1.75, el: 0.40, d: 3.0, fov: 44,
-    capFor: 4.6, cap: { k: 'Night side · Cities & polar aurora', t: 'City lights', p: 'A blue line of air, barely 100 km thick, separates us from space.' } },
-  { body: 'earth', dt: 3.0, az: 2.30, el: 0.52, d: 3.3, fov: 44 },
-  // pull back: the Moon circles the Earth
-  { body: 'earth', dt: 3.0, az: 2.10, el: 0.45, d: 26, fov: 44, rate: 0.2 },
-  { body: 'earth', dt: 3.4, az: 1.75, el: 0.55, d: 150, fov: 46, rate: 0.45, labels: true,
-    cap: { k: '384,400 km', t: 'Earth and Moon', p: 'The Moon circles us every 27.3 days, always showing the same face.' } },
-  { body: 'earth', dt: 4.4, az: 1.60, el: 0.55, d: 165, fov: 46, rate: 0.45, labels: true },
+  // --- Night: low over the cities, chasing the sunset ------------------------
+  { body: 'earth', cut: true, chase: true, beats: 5, az: 2.25, el: 0.80, d: 1.075, tilt: 0.80, bank: -0.05, fov: 58, ev: 0.5, music: 0.5,
+    arrive: { facing: 'europe', at: 2.0 },
+    cap: { k: 'Europe · 500 km up', t: 'Chasing the sunset', p: 'At this height a whole planet turns beneath you in ninety minutes.' } },
+  { body: 'earth', beats: 4, az: 1.75, el: 0.66, d: 1.07, tilt: 0.92, bank: 0.06, fov: 58, ev: 0.3, music: 0.62 },
+  { body: 'earth', beats: 0, az: 1.36, el: 0.50, d: 1.10, tilt: 0.98, fov: 56, music: 0.7 },
   // --- Earthrise: a telephoto view low over the limb, as from Apollo 8 --------
-  { body: 'moon', id: 'earthrise', frame: 'sun', toward: 'earth', look: 'earth', sunSide: true, level: 'surface',
-    dt: 3.4, az: 1.955, el: 0.04, d: 1.08, fov: 11, w: 1, ay: -0.014, rate: 1 / 1440, arrive: { moonPhase: 50 },
-    cap: { k: 'Over the lunar horizon', t: 'Earthrise', p: 'What Apollo 8 saw on Christmas Eve 1968.' } },
-  { body: 'moon', dt: 3.4, az: 1.91, el: 0.04, d: 1.08, fov: 11, w: 1, ay: -0.034, rate: 1 / 1440 },
-  { body: 'moon', dt: 6.0, az: 1.86, el: 0.05, d: 1.08, fov: 11.5, w: 1, ay: -0.052, rate: 1 / 1440 },
-  // --- Mars ------------------------------------------------------------------
-  { body: 'mars', dt: 2.8, az: 0.15, el: 0.36, d: 5.0, fov: 40,
-    arrive: { facing: 'valles', at: 0.45 },
-    cap: { k: 'The red planet · 1.52 AU', t: 'Mars', p: 'Iron-oxide dust, polar ice and a canyon as long as a continent.' } },
-  { body: 'mars', dt: 3.0, az: 0.58, el: 0.20, d: 3.5, fov: 42 },
-  { body: 'mars', dt: 2.8, az: 1.05, el: 0.14, d: 3.3, fov: 42 },
-  { body: 'mars', dt: 3.0, az: 1.15, el: 0.30, d: 15, fov: 44, rate: 0.02, labels: true },
-  { body: 'mars', dt: 6.6, az: 1.30, el: 0.32, d: 18, fov: 44, rate: 0.02, labels: true, music: 0.5 },
-  // --- Jupiter & Io: the giant locks in and the stars rush past ---------------
-  { body: 'jupiter', dt: 3.2, az: 0.05, el: 0.24, d: 5.4, fov: 36, zoomIn: true,
-    arrive: { facing: 'grs', at: 0.40 },
-    cap: { k: 'King of the planets · 5.2 AU', t: 'Jupiter', p: 'The Great Red Spot is a storm wider than the Earth.' } },
-  { body: 'jupiter', dt: 3.0, az: 0.42, el: 0.09, d: 3.8, fov: 40 },
-  { body: 'jupiter', dt: 2.8, az: 0.80, el: 0.05, d: 3.4, fov: 42 },
-  { body: 'jupiter', dt: 3.6, az: 0.65, el: 0.16, d: 52, fov: 44, rate: 0.12, labels: true,
-    cap: { k: 'Io · Europa · Ganymede · Callisto', t: 'The Galilean moons', p: 'A miniature solar system: Io circles Jupiter in less than two days.' } },
-  { body: 'jupiter', dt: 4.8, az: 0.82, el: 0.18, d: 60, fov: 44, rate: 0.12, labels: true },
-  { body: 'io', dt: 2.8, az: 0.70, el: 0.14, d: 5.0, fov: 42,
-    cap: { k: 'Most volcanic world in the Solar System', t: 'Io', p: 'Tidal flexing from Jupiter melts its interior into glowing lava lakes.' } },
-  { body: 'io', dt: 6.4, az: 1.25, el: 0.08, d: 3.4, fov: 44, level: 0.3 },
-  // --- Saturn: physical ring equator, full 3D dive inside the rings, eclipse -
-  { body: 'saturn', litRings: true, dt: 3.2, az: 0.22, el: 0.34, d: 6.4, fov: 46,
-    cap: { k: 'Lord of the rings · 9.5 AU', t: 'Saturn', p: 'Rings 280,000 km wide and only tens of metres thick.' } },
-  { body: 'saturn', dt: 3.0, az: 0.58, el: 0.14, d: 3.8, fov: 48, level: 0.5 },
-  { body: 'saturn', dt: 3.0, az: 0.82, el: 0.014, d: 2.45, fov: 54, level: 0.92, rate: 1 / 1440 },
-  { body: 'saturn', dt: 3.4, az: 0.96, el: 0.00055, d: 2.12, fov: 58, level: 0.98, ax: 0.58, rate: 1 / 1440, music: 0.6,
-    cap: { k: 'Inside the A ring · Ice boulders in orbit', t: 'Into the rings', p: 'Every shard of ice follows its own orbit; the inner ones overtake the outer.' } },
-  { body: 'saturn', dt: 3.6, az: 1.18, el: 0.00022, d: 1.88, fov: 60, level: 0.98, ax: 0.72, rate: 1 / 1440, music: 0.6 },
-  { body: 'saturn', dt: 3.4, az: 1.45, el: 0.00055, d: 1.72, fov: 56, level: 0.96, ax: 0.44, rate: 1 / 1440 },
-  { body: 'saturn', dt: 3.2, az: 2.15, el: 0.032, d: 3.8, fov: 48, level: 0.55 },
-  { body: 'saturn', dt: 3.0, az: PI - 0.12, el: 0.045, d: 4.3, fov: 44, music: 0.55,
-    cap: { k: 'With the Sun behind the planet', t: 'Eclipse', p: 'Backlit, the dusty rings glow and the night side shines in ringlight.' } },
-  { body: 'saturn', dt: 2.8, az: PI - 0.04, el: 0.055, d: 4.5, fov: 44, music: 0.6 },
-  { body: 'saturn', litRings: true, dt: 3.2, az: PI - 0.48, el: 0.24, d: 38, fov: 46, rate: 0.15, labels: true },
-  { body: 'saturn', dt: 4.8, az: PI - 0.60, el: 0.28, d: 45, fov: 46, rate: 0.15, labels: true },
-  { body: 'enceladus', dt: 2.8, az: 2.35, el: -0.22, d: 6.0, fov: 42,
-    cap: { k: 'Cryovolcanic plumes · Saturn’s E ring', t: 'Enceladus', p: 'Jets of water ice erupt from south-polar fractures into Saturn’s E ring.' } },
-  { body: 'enceladus', dt: 6.4, az: 2.65, el: -0.10, d: 3.8, fov: 44, music: 0.5 },
-  // --- Uranus & its ring system ----------------------------------------------
-  { body: 'uranus', litRings: true, dt: 3.2, az: 0.45, el: 0.42, d: 5.2, fov: 42,
-    cap: { k: 'The tilted giant · 19 AU', t: 'Uranus', p: 'Knocked onto its side, its narrow dark rings orbit an extreme 98° tilt.' } },
-  { body: 'uranus', dt: 3.0, az: 0.95, el: 0.26, d: 3.7, fov: 44 },
-  { body: 'uranus', dt: 3.4, az: 0.85, el: 0.32, d: 42, fov: 44, rate: 0.15, labels: true },
-  { body: 'uranus', dt: 5.8, az: 0.98, el: 0.35, d: 48, fov: 44, rate: 0.15, labels: true, music: 0.5 },
-  // --- Neptune ---------------------------------------------------------------
-  { body: 'neptune', dt: 3.2, az: 1.28, el: 0.22, d: 5.2, fov: 38, zoomIn: true,
-    cap: { k: 'The windiest world · 30 AU', t: 'Neptune', p: 'Sunlight is 900 times fainter here, yet its clouds race at 2,000 km/h.' } },
-  { body: 'neptune', dt: 3.2, az: 2.40, el: 0.10, d: 3.6, fov: 44 },
-  { body: 'neptune', dt: 3.2, az: 2.45, el: 0.30, d: 28, fov: 44, rate: 0.15, labels: true },
-  { body: 'neptune', dt: 5.8, az: 2.35, el: 0.32, d: 33, fov: 44, rate: 0.15, labels: true },
-  // --- Pluto -----------------------------------------------------------------
-  { body: 'pluto', dt: 3.0, az: 0.05, el: 0.40, d: 5.2, fov: 40,
-    arrive: { facing: 'heart', at: 0.50 },
-    cap: { k: 'Beyond Neptune · 35 AU', t: 'Pluto', p: 'A heart-shaped glacier of nitrogen ice, a thousand kilometres wide.' } },
-  { body: 'pluto', dt: 3.0, az: 0.52, el: 0.22, d: 3.6, fov: 42 },
-  { body: 'pluto', dt: 3.4, az: 0.62, el: 0.35, d: 38, fov: 44, rate: 0.3, labels: true },
-  { body: 'pluto', dt: 7.0, az: 0.72, el: 0.38, d: 44, fov: 44, rate: 0.3, labels: true, zoomOut: true, music: 0.6 },
-  // --- Finale: the whole system, a year every dozen seconds -------------------
-  { body: 'sun', frame: 'ecliptic', system: true, dt: 6.0, az: 2.20, el: 0.70, d: 1.20, fov: 50, rate: 36, music: 1,
-    cap: { k: 'Eight planets · five dwarfs · dozens of moons', t: 'The Solar System', p: 'Every world on its real orbit, at its true distance.' } },
-  { body: 'sun', dt: 6.0, az: 2.45, el: 0.80, d: 1.38, fov: 50, rate: 36, music: 0.9 },
-  { body: 'sun', dt: 0, az: 2.60, el: 0.86, d: 1.48, fov: 50, rate: 36, music: 0.6 },
+  { body: 'moon', id: 'earthrise', cut: true, toward: 'earth', look: 'earth', sunSide: true, level: 'surface',
+    beats: 5, az: 1.975, el: 0.04, d: 1.08, fov: 11, w: 1, ay: 0.004, ax: 0.028, rate: 1 / 1440, music: 0.12, arrive: { phase: 50 },
+    cap: { k: 'The Moon · 1.3 light-seconds from home', t: 'Earthrise', p: 'Apollo 8, Christmas Eve 1968. Every human being but three is in this picture.' } },
+  { body: 'moon', beats: 5, az: 1.88, el: 0.05, d: 1.08, fov: 9.5, w: 1, ay: -0.030, ax: 0.016, rate: 1 / 1440, music: 0.4 },
+  // === III. Mars =============================================================
+  // --- One long dive, out of space and down the great canyon -----------------
+  { body: 'mars', chase: true, px: 0.75, beats: 4, az: 1.75, el: 0.10, d: 3.6, tilt: 0.0, ax: 0.18, fov: 42, music: 0.5,
+    arrive: { facing: 'valles', at: 1.02 },
+    cap: { k: 'Mars · 1.5 times farther from the Sun', t: 'Valles Marineris', p: 'Seven kilometres deep. On Earth it would run from New York to Los Angeles.' } },
+  { body: 'mars', beats: 5, az: 1.40, el: -0.14, d: 1.42, tilt: 0.36, ax: 0, bank: 0.10, fov: 56, music: 0.75, shake: 0.0012 },
+  { body: 'mars', beats: 3, az: 1.08, el: -0.17, d: 1.20, tilt: 0.50, bank: -0.08, fov: 58, music: 0.8, shake: 0.0014 },
+  { body: 'mars', beats: 0, az: 0.86, el: -0.15, d: 1.15, tilt: 0.72, fov: 56, music: 0.8 },
+  { body: 'phobos', cut: true, px: 0.62, toward: 'mars', sunSide: true, beats: 6, az: PI - 0.42, el: 0.10, d: 5.2, ax: -0.20, fov: 46, ev: -0.9, music: 0.4, rate: 1 / 1440, arrive: { phase: 60 },
+    cap: { right: true, k: 'Phobos · 22 km across', t: 'Doomed moon', p: 'It falls two metres closer every century. One day Mars will tear it to pieces.' } },
+  { body: 'phobos', beats: 5, az: PI - 0.20, el: 0.04, d: 3.6, ax: -0.10, fov: 48, ev: -0.9, music: 0.5, rate: 1 / 1440 },
+  // === IV. The giants ========================================================
+  { body: 'jupiter', chase: true, beats: 4, az: 1.35, el: -0.05, d: 3.4, tilt: 0.0, ax: 0.18, fov: 40, zoomIn: true, music: 0.6,
+    arrive: { facing: 'grs', at: 0.50 },
+    cap: { k: 'Jupiter · heavier than all the others together', t: 'The storm', p: 'It has been raging for at least two centuries, and the whole Earth would fit inside.' } },
+  { body: 'jupiter', beats: 5, az: 0.98, el: -0.30, d: 1.46, tilt: 0.45, ax: 0, bank: 0.12, fov: 52, music: 0.85, shake: 0.0016 },
+  { body: 'jupiter', beats: 3, az: 0.62, el: -0.36, d: 1.28, tilt: 0.58, bank: -0.06, fov: 56, music: 0.9, shake: 0.0020 },
+  { body: 'jupiter', beats: 0, az: 0.40, el: -0.34, d: 1.30, tilt: 0.86, fov: 56, music: 0.9, shake: 0.0012 },
+  { body: 'io', cut: true, toward: 'jupiter', sunSide: true, beats: 6, az: PI - 0.50, el: 0.06, d: 4.6, ax: -0.20, fov: 42, music: 0.45, arrive: { phase: 62 },
+    cap: { right: true, k: 'Io · 400 active volcanoes', t: 'Melted by gravity', p: 'Jupiter kneads this moon like dough. Its rock never has time to cool.' } },
+  { body: 'io', beats: 0, az: PI - 0.26, el: 0.02, d: 3.0, ax: -0.10, fov: 46, music: 0.6 },
+  // --- Montage: a moon every two beats ---------------------------------------
+  { body: 'europa', cut: true, beats: 2, az: 0.95, el: 0.12, d: 2.7, ax: 0.14, fov: 44, music: 0.86,
+    cap: { quick: true, k: 'Europa', t: 'An ocean under ice' } },
+  { body: 'europa', beats: 0, az: 1.12, el: 0.10, d: 2.45, ax: 0.14, fov: 44, music: 0.86 },
+  { body: 'ganymede', cut: true, beats: 2, az: 1.35, el: -0.10, d: 2.3, ax: -0.16, fov: 44, music: 0.88,
+    cap: { quick: true, right: true, k: 'Ganymede', t: 'Bigger than Mercury' } },
+  { body: 'ganymede', beats: 0, az: 1.18, el: -0.06, d: 2.5, ax: -0.16, fov: 44, music: 0.88 },
+  { body: 'callisto', cut: true, beats: 2, az: 1.75, el: 0.05, d: 1.9, ax: 0.22, fov: 46, music: 0.9,
+    cap: { quick: true, k: 'Callisto', t: 'Four billion years of craters' } },
+  { body: 'callisto', beats: 0, az: 1.60, el: 0.05, d: 2.05, ax: 0.22, fov: 46, music: 0.9 },
+  { body: 'titan', cut: true, beats: 2, az: 2.15, el: 0.08, d: 2.7, ax: -0.14, fov: 44, music: 0.92,
+    cap: { quick: true, right: true, k: 'Titan', t: 'Rivers of methane' } },
+  { body: 'titan', beats: 0, az: 2.40, el: 0.08, d: 2.5, ax: -0.14, fov: 44, music: 0.92 },
+  { body: 'hyperion', cut: true, beats: 2, az: 0.95, el: 0.18, d: 3.0, ax: 0.14, fov: 42, music: 0.94, rate: 0.02,
+    cap: { quick: true, k: 'Hyperion', t: 'A sponge of ice' } },
+  { body: 'hyperion', beats: 0, az: 1.15, el: 0.10, d: 2.6, ax: 0.14, fov: 42, music: 0.94, rate: 0.02 },
+  { body: 'mimas', cut: true, toward: 'saturn', sunSide: true, beats: 3, az: PI - 0.50, el: 0.10, d: 4.0, ax: -0.24, fov: 52, music: 1, arrive: { phase: 55 },
+    cap: { quick: true, right: true, k: 'Mimas', t: 'And, behind it…' } },
+  { body: 'mimas', beats: 0, az: PI - 0.78, el: 0.16, d: 6.5, ax: -0.46, fov: 58, music: 1 },
+  // --- Saturn: the reveal, then the dive inside the rings ---------------------
+  { body: 'saturn', cut: true, litRings: true, beats: 5, az: 0.30, el: 0.30, d: 6.2, ax: 0.10, fov: 46, music: 0.15, section: 1,
+    cap: { k: 'Saturn · nine and a half times farther out', t: 'The rings', p: '280,000 km from edge to edge. In most places, no thicker than a house is tall.' } },
+  { body: 'saturn', beats: 4, az: 0.58, el: 0.14, d: 3.7, ax: 0, fov: 48, level: 0.5, music: 0.5 },
+  { body: 'saturn', beats: 3, az: 0.80, el: 0.014, d: 2.45, fov: 54, level: 0.92, rate: 1 / 1440, music: 0.75 },
+  { body: 'saturn', beats: 5, az: 0.94, el: 0.00055, d: 2.12, fov: 58, level: 0.98, ax: 0.58, rate: 1 / 1440, music: 0.7,
+    cap: { k: 'Inside the A ring', t: 'Billions of icebergs', p: 'From pebbles to houses, and every one of them a tiny moon on its own orbit.' } },
+  { body: 'saturn', beats: 4, az: 1.16, el: 0.00022, d: 1.90, fov: 62, level: 0.98, ax: 0.72, bank: 0.05, rate: 1 / 1440, music: 0.75 },
+  { body: 'saturn', beats: 0, az: 1.40, el: 0.0016, d: 1.80, fov: 60, level: 0.96, ax: 0.44, rate: 1 / 1440, music: 0.8 },
+  // --- Behind Saturn ----------------------------------------------------------
+  { body: 'saturn', cut: true, frame: 'sunFrame', beats: 7, az: PI - 0.34, el: 0.10, d: 3.7, ax: 0.12, fov: 50, level: 0.55, music: 0.2,
+    cap: { k: 'Behind the planet', t: 'The dark side', p: 'The Sun goes out, and only the rings light the night.' } },
+  { body: 'saturn', beats: 0, az: PI + 0.10, el: 0.17, d: 4.6, fov: 48, level: 0.4, music: 0.5 },
+  // --- Enceladus: up through the geysers --------------------------------------
+  { body: 'enceladus', cut: true, px: 0.75, beats: 5, az: 2.45, el: -0.55, d: 3.6, ax: 0.14, fov: 46, ev: 0.4, music: 0.5, shake: 0.0008,
+    cap: { k: 'Enceladus · 500 km of ice', t: 'Through a geyser', p: 'A hidden sea sprays into space at 1,300 km/h. We could taste it without ever landing.' } },
+  { body: 'enceladus', beats: 4, az: 2.70, el: -1.05, d: 1.75, ax: 0.10, fov: 60, ev: 0.2, music: 0.8, shake: 0.0030 },
+  { body: 'enceladus', beats: 4, az: 2.95, el: -0.45, d: 2.3, fov: 52, ev: 0.2, music: 0.6, shake: 0.0006 },
+  // === V. The cold ===========================================================
+  // --- Uranus ----------------------------------------------------------------
+  { body: 'uranus', litRings: true, beats: 5, az: 0.55, el: 0.55, d: 4.4, ax: 0.18, fov: 42, music: 0.4,
+    cap: { k: 'Uranus · nineteen times farther out', t: 'The world that fell over', p: 'Something struck it, long ago. It has rolled around the Sun on its side ever since.' } },
+  { body: 'uranus', beats: 4, az: 1.75, el: 0.12, d: 2.5, ax: 0, fov: 50, music: 0.6 },
+  { body: 'neptune', beats: 4, az: 1.15, el: 0.18, d: 3.2, ax: 0.18, fov: 42, zoomIn: true, music: 0.6,
+    cap: { k: 'Neptune · thirty times farther out', t: 'The last planet', p: 'Sunlight is 900 times weaker here, and yet the winds outrun a jet fighter.' } },
+  { body: 'neptune', beats: 0, az: 1.75, el: 0.06, d: 1.9, ax: 0, fov: 50, music: 0.7 },
+  { body: 'triton', cut: true, toward: 'neptune', look: 'neptune', sunSide: true, level: 'surface',
+    beats: 5, az: 2.06, el: 0.02, d: 1.09, fov: 24, w: 1, ay: 0.01, ax: 0.06, music: 0.15, arrive: { phase: 62 },
+    cap: { k: 'Over the ice of Triton', t: 'Neptunerise', p: 'A captured moon that orbits backwards. One spacecraft has seen this, once, in 1989.' } },
+  { body: 'triton', beats: 0, az: 1.84, el: 0.03, d: 1.09, fov: 21, w: 1, ay: -0.05, ax: 0.03, music: 0.45 },
+  { body: 'pluto', cut: true, beats: 3, az: -0.10, el: 0.40, d: 60, ax: 0.10, fov: 40, music: 0.5,
+    arrive: { facing: 'heart', at: 0.35 },
+    cap: { k: 'Pluto · smaller than our Moon', t: 'A heart of ice', p: 'A glacier of frozen nitrogen, a thousand kilometres wide, still flowing.' } },
+  { body: 'pluto', beats: 5, az: 0.12, el: 0.34, d: 4.0, ax: 0.16, fov: 40, music: 0.5 },
+  { body: 'pluto', beats: 0, az: 0.50, el: 0.22, d: 2.1, ax: 0, fov: 46, music: 0.55 },
+  { body: 'pluto', cut: true, frame: 'sunFrame', beats: 7, az: PI - 0.36, el: 0.05, d: 2.5, ax: 0.10, fov: 48, ev: 0.6, music: 0.1,
+    cap: { k: 'Looking back', t: 'That star is the Sun', p: 'The light we set out with has been travelling for about five hours.' } },
+  { body: 'pluto', beats: 0, az: PI - 0.46, el: 0.10, d: 3.3, ax: 0.05, fov: 46, ev: 0.6, music: 0.35 },
+  // === VI. The way back ======================================================
+  { body: 'halley', cut: true, beats: 4, az: 1.15, el: 0.22, d: 1.5e5, ax: 0.10, fov: 50, music: 0.7, arrive: { date: '2061-07-20T00:00:00Z' }, rate: 0.01,
+    cap: { k: 'July 2061', t: 'Everything falls back', p: 'From beyond Neptune, Halley’s Comet returns to the Sun once in a human lifetime.' } },
+  { body: 'halley', beats: 3, az: 1.55, el: 0.16, d: 6e5, ax: 0, fov: 56, music: 0.9, rate: 0.01 },
+  { body: 'halley', beats: 0, az: 1.95, el: 0.16, d: 2.4e6, fov: 60, music: 1, rate: 0.01 },
+  // --- Finale: the whole system, a year every ten seconds, and home -----------
+  { body: 'sun', frame: 'ecliptic', cut: true, system: true, beats: 5, az: 2.20, el: 0.62, d: 1.05, fov: 52, rate: 36, music: 1, section: 2,
+    cap: { k: 'True orbits, true distances', t: 'All of it', p: 'Eight planets, five dwarfs, hundreds of moons, falling around one light.' } },
+  { body: 'sun', beats: 5, az: 2.60, el: 0.86, d: 1.35, fov: 50, rate: 20, music: 0.95 },
+  { body: 'earth', px: 0.8, beats: 6, az: 1.75, el: 0.30, d: 3.4, fov: 44, ax: 0.14, zoomIn: true, music: 0.5,
+    arrive: { facing: 'africa', at: 0.95 },
+    capFor: 6.4, cap: { k: '8 minutes from the Sun', t: 'Home', p: 'Of every place this light will ever reach, the only one known to look back.' } },
+  { body: 'earth', beats: 6, az: 1.05, el: 0.24, d: 2.5, fov: 46, ax: 0.08, music: 0.7, bloom: true },
+  { body: 'earth', beats: 0, az: 0.60, el: 0.20, d: 2.9, fov: 46, ax: 0.04, music: 0.4 },
 ];
 
-const TOUR_DEFAULT_KEY = { az: 0, el: 0.2, d: 4, fov: 45, w: 0, hz: 0, ax: 0, ay: 0, level: 0, ev: 0, sun: 0, music: 0.38 };
+const TOUR_DEFAULT_KEY = { az: 0, el: 0.2, d: 4, fov: 45, w: 0, hz: 0, ax: 0, ay: 0, tilt: 0, bank: 0, shake: 0, level: 0, ev: 0, sun: 0, music: 0.38 };
 let tourSpeed = 1;
 
 let tourPlan = null;
@@ -275,11 +313,10 @@ function tourFacingDay(start, body, feature, angle) {
   return max(start, day);
 }
 
-/** Phase angle of the Earth seen from the Moon (degrees, 0 = full Earth). */
-function tourEarthPhase(day) {
+/** Phase angle of a moon's planet seen from that moon (degrees, 0 = full). */
+function tourParentPhase(day, moon) {
   tourSetDay(day);
-  const earth = BODY[3];
-  const moon = BODY[tourBodyIndex('moon')];
+  const earth = BODY[moon.parent];
   const sx = -earth.pos[0], sy = -earth.pos[1], sz = -earth.pos[2];
   const mx = moon.pos[0] - earth.pos[0], my = moon.pos[1] - earth.pos[1], mz = moon.pos[2] - earth.pos[2];
   const cosine = (sx * mx + sy * my + sz * mz) / (hypot(sx, sy, sz) * hypot(mx, my, mz) || 1);
@@ -351,13 +388,14 @@ function buildTourPlan() {
     key.t = time;
     key.i = i;
     key.index = tourBodyIndex(key.body);
+    key.dt = key.beats * TOUR_BEAT;
     time += key.dt;
   });
   const total = time;
   // runs: consecutive keys on the same world share the run options of the first
   const runs = [];
   for (let i = 0; i < keys.length; i++) {
-    if (i === 0 || keys[i].body !== keys[i - 1].body || keys[i].shot) runs.push({ first: i, last: i, opts: keys[i] });
+    if (i === 0 || keys[i].body !== keys[i - 1].body || keys[i].shot || keys[i].cut) runs.push({ first: i, last: i, opts: keys[i] });
     else runs[runs.length - 1].last = i;
     keys[i].run = runs.length - 1;
   }
@@ -378,7 +416,8 @@ function buildTourPlan() {
     const t0 = (i - 1) * TOUR_TABLE_STEP;
     base[i] = base[i - 1] + 0.5 * (rateAt(t0) + rateAt(t0 + TOUR_TABLE_STEP)) * TOUR_TABLE_STEP;
   }
-  const plan = { keys, runs, total, base, extras: [], rateAt, site: null, cues: [], turnTracks: new Map() };
+  const plan = { keys, runs, total, base, extras: [], rateAt, site: null, cues: [],
+    cuts: keys.filter((key) => key.cut).map((key) => key.t), turnTracks: new Map() };
   tourPlan = plan;
 
   // Solve the arrival constraints in order: each adds a wait to its flight in.
@@ -403,19 +442,18 @@ function buildTourPlan() {
       day = greatest - lookahead;
       plan.site = tourEclipseSite(greatest);
     }
-    if (key.arrive.moonPhase != null) {
-      const target = key.arrive.phaseKey ? keys.find((k) => k.id === key.arrive.phaseKey) : key;
-      const lookahead = tourDayAt(target.t) - arrivalBase;
-      // The phase recurs twice a month (waxing and waning): take the first
+    if (key.arrive.date) day = max(day, (Date.parse(key.arrive.date) - EPOCH) / 864e5);
+    if (key.arrive.phase != null) {
+      // The phase recurs twice an orbit (waxing and waning): take the first
       // date that is close enough, so the wait stays short.
+      const step = abs(body.orbit.P) / 180;
       let bestError = Infinity;
-      for (let step = 0; step < 124; step++) {
-        const candidate = arrivalBase + 0.5 + step * 0.25;
-        const error = abs(tourEarthPhase(candidate + lookahead) - key.arrive.moonPhase);
+      for (let n = 0; n < 200; n++) {
+        const candidate = arrivalBase + n * step;
+        const error = abs(tourParentPhase(candidate, body) - key.arrive.phase);
         if (error < bestError) { bestError = error; day = candidate; }
-        if (error < 3) break;
+        if (error < 1.5) break;
       }
-      if (key.arrive.facing) day -= 0.5; // the facing wait below adds up to one rotation
     }
     if (key.arrive.facing) day = tourFacingDay(day, body, TOUR_FEATURES[key.arrive.facing], key.arrive.at);
     plan.extras.push({ t0: flight.t, dt: flight.dt, days: max(0, day - arrivalBase) });
@@ -435,7 +473,9 @@ function buildTourPlan() {
   for (let i = 1; i < keys.length; i++) {
     const key = keys[i];
     if (key.cap && key.run !== keys[i - 1].run) {
-      plan.cues.push({ t: key.t, name: 'rise' }, { t: key.t + 0.05, name: 'hit' });
+      // a cut lands on a drum alone; an arrival gets the swell and the brass
+      if (key.cut) plan.cues.push({ t: key.t, name: 'cut' });
+      else plan.cues.push({ t: key.t, name: 'rise' }, { t: key.t + 0.05, name: 'hit' });
     }
     if (key.cue) plan.cues.push({ t: key.t + key.cue[1], name: key.cue[0] });
   }
@@ -450,7 +490,8 @@ function tourDayAt(t) {
   const i = Math.min(Math.floor(x), plan.base.length - 2);
   let day = TOUR_START_DAY + mix(plan.base[i], plan.base[i + 1], x - i);
   for (const extra of plan.extras) {
-    day += extra.days * tourSmoother(((t - extra.t0) / extra.dt - 0.18) / 0.64);
+    // across a cut the date simply jumps
+    day += extra.days * (extra.dt > 0 ? tourSmoother(((t - extra.t0) / extra.dt - 0.18) / 0.64) : t >= extra.t0 ? 1 : 0);
   }
   return day;
 }
@@ -465,6 +506,9 @@ function tourFrame(body, opts) {
   if (opts.toward) {
     const other = BODY[tourBodyIndex(opts.toward)];
     reference = normalize3([other.pos[0] - body.pos[0], other.pos[1] - body.pos[1], other.pos[2] - body.pos[2]]);
+  } else if (opts.system) {
+    // fixed among the stars: at a month per second the Earth would drag the view round
+    reference = [1, 0, 0];
   } else if (opts.frame === 'ecliptic') {
     reference = normalize3(BODY[3].pos);
   } else if (opts.frame === 'site' && tourPlan?.site) {
@@ -539,14 +583,28 @@ function tourRunPose(run, t) {
     ((sunwardInPlane[1] * ca + sideways[1] * sa) * ce + pole[1] * se) * distance,
     ((sunwardInPlane[2] * ca + sideways[2] * sa) * ce + pole[2] * se) * distance,
   ];
+  let ahead = null;
+  if (opts.chase) {
+    // direction of travel over the ground, from the track itself
+    const first = tourPlan.keys[run.first].t, last = tourPlan.keys[run.last].t;
+    const at = (u) => {
+      const a = tourRunValue(run, 'az', u), e = tourRunValue(run, 'el', u) * (lit || 1), c = cos(e);
+      return [0, 1, 2].map((k) => (sunwardInPlane[k] * cos(a) + sideways[k] * sin(a) * side) * c + pole[k] * sin(e));
+    };
+    const p0 = at(clamp(t - 0.15, first, last - 0.3)), p1 = at(clamp(t + 0.15, first + 0.3, last));
+    ahead = normalize3([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]);
+  }
   return {
-    body, offset,
+    body, offset, ahead,
     position: [body.pos[0] + offset[0], body.pos[1] + offset[1], body.pos[2] + offset[2]],
     fov: tourRunValue(run, 'fov', t),
     w: tourRunValue(run, 'w', t),
     hz: tourRunValue(run, 'hz', t),
     ax: tourRunValue(run, 'ax', t),
     ay: tourRunValue(run, 'ay', t),
+    tilt: tourRunValue(run, 'tilt', t),
+    bank: tourRunValue(run, 'bank', t),
+    shake: tourRunValue(run, 'shake', t),
     level: tourRunValue(run, 'level', t),
     ev: tourRunValue(run, 'ev', t),
     sun: clamp(tourRunValue(run, 'sun', t), 0, 1),
@@ -573,6 +631,7 @@ function tourRunOrientation(run, state, position) {
     const w = max(state.w, state.hz);
     forward = normalize3([mix(forward[0], toward[0], w), mix(forward[1], toward[1], w), mix(forward[2], toward[2], w)]);
   }
+  if (state.ahead) return tourChaseOrientation(state, position);
   const radialUp = opts.level === 'surface' || opts.levelUp === 'radial';
   // Level the horizon (local vertical, or the ring-plane normal on the
   // camera's side) instead of ecliptic north; the roll is blended as an angle,
@@ -611,8 +670,36 @@ function tourRunOrientation(run, state, position) {
     const roll = angleAbout(quatRotate(q, [0, 1, 0]), quatRotate(levelled, [0, 1, 0]), forward);
     q = quatLook(forward, rotateAbout(quatRotate(q, [0, 1, 0]), forward, roll * level));
   }
+  return tourAim(q, state);
+}
+
+/**
+ * Low pass: the gaze rises from straight down (tilt 0) toward the horizon
+ * ahead (tilt 1), with the track running up the frame. The angle is a share of
+ * the limb's own, so the same key still frames the globe from far away.
+ */
+function tourChaseOrientation(state, position) {
+  const body = state.body;
+  const out = [position[0] - body.pos[0], position[1] - body.pos[1], position[2] - body.pos[2]];
+  const distance = Math.hypot(out[0], out[1], out[2]);
+  const up = [out[0] / distance, out[1] / distance, out[2] / distance];
+  const along = dot3(state.ahead, up);
+  const ahead = normalize3([state.ahead[0] - up[0] * along, state.ahead[1] - up[1] * along, state.ahead[2] - up[2] * along]);
+  const angle = state.tilt * Math.asin(min(1, body.R / distance));
+  const c = cos(angle), sn = sin(angle);
+  const forward = [ahead[0] * sn - up[0] * c, ahead[1] * sn - up[1] * c, ahead[2] * sn - up[2] * c];
+  const top = [ahead[0] * c + up[0] * sn, ahead[1] * c + up[1] * sn, ahead[2] * c + up[2] * sn];
+  // high up, looking straight down, the track gives way to ecliptic north
+  const low = smoothstep(0.05, 0.5, state.tilt);
+  const north = quatRotate(quatLook(forward, [0, 0, 1]), [0, 1, 0]);
+  const roll = angleAbout(north, top, forward);
+  return tourAim(quatLook(forward, rotateAbout(north, forward, roll * low)), state);
+}
+
+/** Composition offsets (yaw about screen-up, then pitch about screen-right) and banking. */
+function tourAim(q, state) {
+  if (state.bank) q = quatLook(quatForward(q), rotateAbout(quatRotate(q, [0, 1, 0]), quatForward(q), state.bank));
   if (state.ax || state.ay) {
-    // composition offsets: yaw about screen-up, then pitch about screen-right
     const r = quatRotate(q, [1, 0, 0]), u = quatRotate(q, [0, 1, 0]);
     const f = quatForward(q);
     const cy = cos(state.ax), sy = sin(state.ax);
@@ -777,12 +864,12 @@ function tourPose(t) {
     let q = tourRunOrientation(run, state, state.position);
     const keys = tourPlan.keys;
     const last = keys[run.last], next = keys[run.last + 1];
-    if (next && t > last.t - TOUR_TURN_LEAD) {
+    if (next && !next.cut && t > last.t - TOUR_TURN_LEAD) {
       const nextRun = tourPlan.runs[next.run];
       const qb = tourRunOrientation(nextRun, tourRunPose(nextRun, next.t), state.position);
       q = tourTurn(q, qb, tourTurnWeight(t, last), tourTurnReference(run, nextRun, last, next));
     }
-    return { position: state.position, q, fov: state.fov, ev: state.ev, sun: state.sun, music: state.music };
+    return { position: state.position, q, fov: state.fov, ev: state.ev, sun: state.sun, music: state.music, shake: state.shake };
   }
   const { from, to, s } = segment;
   const runA = tourPlan.runs[from.run], runB = tourPlan.runs[to.run];
@@ -915,6 +1002,7 @@ function tourPose(t) {
   return {
     position, q, fov, music,
     ev: mix(a.ev, b.ev, tourSmooth((s - 0.3) / 0.4)),
+    shake: mix(a.shake, b.shake, s),
     sun: mix(a.sun, b.sun, tourSmooth((s - 0.25) / 0.5)),
   };
 }
@@ -952,7 +1040,7 @@ function startTour() {
   setTrueScale(true);
   $('fade').style.transition = '';
   buildTourPlan();
-  tour = { t: 0, saved, caption: -1, labels: false, speed: tourSpeed, cue: 0 };
+  tour = { t: 0, saved, caption: -1, labels: false, speed: tourSpeed, cue: 0, shot: -1, sinceCut: 0, px: 1, ink: 0, previous: null, warp: 0, odometer: 0 };
   freeView = false;
   followFocus = true;
   orbits = true;
@@ -962,6 +1050,7 @@ function startTour() {
   tourSeek(0);
   setTourSpeed(tourSpeed);
   applyBodyClass();
+  warmSceneVariants(new Set(tourPlan.keys.map((key) => BODY[key.index])));
   startMusic();
   announceSr(T('srTourStart'));
 }
@@ -1054,6 +1143,7 @@ function setTourSpeed(speed) {
 function tourSeek(t) {
   if (!tour) return;
   tour.t = clamp(t, 0, tourPlan.total);
+  tour.shot = -1; // a seek is a cut
   // cues behind the new time are spent
   tour.cue = tourPlan.cues.findIndex((cue) => cue.t >= tour.t - 0.05);
   if (tour.cue < 0) tour.cue = tourPlan.cues.length;
@@ -1066,7 +1156,8 @@ function skipTourShot(delta) {
   const keys = tourPlan.keys;
   const chapters = [0];
   for (let i = 1; i < keys.length; i++) {
-    if (keys[i].cap && keys[i].run !== keys[i - 1].run) chapters.push(keys[i - 1].t);
+    // the montage counts as one chapter
+    if (keys[i].cap && !keys[i].cap.quick && keys[i].run !== keys[i - 1].run) chapters.push(keys[i - 1].t);
   }
   const t = tour.t;
   let target;
@@ -1092,8 +1183,15 @@ function advanceTourClock(dt) {
 /** Adaptive quality may only change in the dark middle of a flight, never on a world. */
 function tourAdaptWindow() {
   if (!tour) return true;
+  if (tour.sinceCut < 2) return true; // the first frames of a shot hide it as well
   const segment = tourSegment(tour.t);
   return segment.flight && segment.s > 0.3 && segment.s < 0.7;
+}
+
+/** Share of the pixels the shot on screen, or the one a flight leads to, asks for. */
+function tourPixelShare() {
+  const segment = tourSegment(tour.t);
+  return (segment.flight ? tourPlan.runs[segment.to.run] : segment.run).opts.px || 1;
 }
 
 /** Is the eclipse shot (or a flight into or out of it) on the ground? */
@@ -1109,6 +1207,7 @@ function updateTourMusic(intensity, dt) {
   const t = tour.t;
   let bloom = 0;
   for (const key of keys) if (key.bloom && t >= key.t - 0.6 && t < key.t + key.dt) bloom = 1;
+  for (const run of tourPlan.runs) if (run.opts.section != null && t >= run.opts.t) music.section = run.opts.section;
   updateMusic(intensity, bloom, dt);
   if (!audioContext) return;
   const speed = tour.speed || 1;
@@ -1127,6 +1226,51 @@ function updateTourMusic(intensity, dt) {
   }
 }
 
+/** On the first frame of a shot after a cut (or a seek), everything that eases must land at once. */
+function tourCrossCut(t) {
+  let shot = 0;
+  for (const cut of tourPlan.cuts) if (t >= cut) shot++;
+  if (shot === tour.shot) { tour.sinceCut++; return; }
+  tour.shot = shot;
+  tour.sinceCut = 0;
+  tour.previous = null;
+  settleWorldForTeleport(); // positions were seen from the previous shot's camera
+  exposure = exposureTarget = tourExposureAt(t);
+}
+
+/** Rumble of a low pass: a few slow, incommensurate sines (none with reduced motion). */
+function tourShake(q, amount, t) {
+  if (!(amount > 1e-5) || reducedMotion) return q;
+  const wave = (a, b, c) => 0.5 * sin(t * a) + 0.3 * sin(t * b + 1.3) + 0.2 * sin(t * c + 4.1);
+  const yaw = amount * wave(7.1, 12.7, 21.3), pitch = amount * wave(8.3, 14.9, 24.1), roll = 0.7 * amount * wave(5.3, 9.7, 17.9);
+  return tourAim(q, { ax: yaw, ay: pitch, bank: roll });
+}
+
+/**
+ * The thread of the journey: how far the camera is from the Sun, how long light
+ * takes to get here and, when it
+ * outruns light, by how much (not over the finale's time-lapse).
+ */
+function updateTourOdometer(dt, system) {
+  const r = Math.hypot(camera.x, camera.y, camera.z);
+  const previous = tour.previous;
+  if (previous && dt > 0) {
+    const moved = Math.hypot(camera.x - previous[0], camera.y - previous[1], camera.z - previous[2]) * EARTH_RADIUS_KM;
+    const speed = moved / dt / SPEED_OF_LIGHT_KMS;
+    tour.warp += (speed - tour.warp) * min(1, dt * 10);
+  } else tour.warp = 0;
+  tour.previous = [camera.x, camera.y, camera.z];
+  tour.odometer -= dt;
+  if (tour.odometer > 0) return;
+  tour.odometer = 1 / 20;
+  const au = r / AU_IN_EARTH_RADII;
+  setText($('odolight'), formatLightTime(au));
+  setText($('odoau'), `${au.toFixed(au < 10 ? 3 : 2)} AU`);
+  const fast = !system && tour.warp > 5;
+  if (fast) setText($('odowarp'), T('tourWarp').replace('{n}', Math.round(tour.warp).toLocaleString('en-US')));
+  $('odowarp').style.opacity = fast ? '1' : '0';
+}
+
 /** Place the camera; returns true while the tour owns it. */
 function updateTourCamera(dt = 0) {
   if (!tour) return false;
@@ -1134,6 +1278,7 @@ function updateTourCamera(dt = 0) {
   const segment = tourSegment(t);
   focus = segment.flight ? segment.to.index : segment.run.opts.index;
   tourPlan.turnCache = new Map();
+  tourCrossCut(t);
 
   // Low-pass the pose over a Gaussian window. Positions are averaged in
   // log-polar coordinates about the world in view (directions summed, log
@@ -1144,11 +1289,15 @@ function updateTourCamera(dt = 0) {
   const centre = tourPose(t);
   tourTurnCommit = false;
   const window = tour.raw ? [[0, 1]] : TOUR_SMOOTH;
+  // Never average across a cut: the window closes (symmetrically, so the
+  // motion keeps its speed) as one approaches.
+  let reach = 1;
+  for (const cut of tourPlan.cuts) reach = min(reach, abs(t - cut) / 1.21); // the last sample stays short of it
   const refs = segment.flight ? [BODY[segment.from.index], BODY[segment.to.index]] : [BODY[segment.run.opts.index]];
   const sums = refs.map(() => [0, 0, 0, 0]);
   let qx = 0, qy = 0, qz = 0, qw = 0, fov = 0, weights = 0;
   for (const [offset, weight] of window) {
-    const pose = offset === 0 ? centre : tourPose(clamp(t + offset, 0, tourPlan.total));
+    const pose = offset === 0 ? centre : tourPose(clamp(t + offset * reach, 0, tourPlan.total));
     let q = pose.q;
     if (q[0] * centre.q[0] + q[1] * centre.q[1] + q[2] * centre.q[2] + q[3] * centre.q[3] < 0) q = [-q[0], -q[1], -q[2], -q[3]];
     refs.forEach((body, k) => {
@@ -1176,7 +1325,7 @@ function updateTourCamera(dt = 0) {
   camera.y = position[1];
   camera.z = position[2];
   const ql = Math.hypot(qx, qy, qz, qw) || 1;
-  const q = [qx / ql, qy / ql, qz / ql, qw / ql];
+  const q = tourShake([qx / ql, qy / ql, qz / ql, qw / ql], centre.shake, t);
   const forward = quatForward(q);
   const up = quatRotate(q, [0, 1, 0]);
   camera.yaw = atan2(forward[1], forward[0]);
@@ -1200,6 +1349,9 @@ function updateTourCamera(dt = 0) {
     updateSunRadius();
   }
   updateTourMusic(centre.music, dt);
+  updateTourOdometer(dt, !segment.flight && !!segment.run.opts.system);
+  // Orbit lines belong to the flights and the finale, not to the portraits.
+  tour.ink = segment.flight ? Math.sin(PI * segment.s) : segment.run.opts.system ? 1 : 0;
 
   // Fades, caption, labels and progress.
   const fade = max(1 - t / TOUR_FADE_IN, (t - (tourPlan.total - TOUR_FADE_OUT)) / TOUR_FADE_OUT);
@@ -1207,20 +1359,23 @@ function updateTourCamera(dt = 0) {
   const keys = tourPlan.keys;
   let captionIndex = -1;
   for (let i = 0; i < keys.length; i++) {
-    if (keys[i].cap && t >= keys[i].t + 0.4) captionIndex = i;
+    if (keys[i].cap && t >= keys[i].t + (keys[i].cap.quick ? 0 : keys[i].cut ? 0.7 : 0.4)) captionIndex = i;
   }
   if (captionIndex !== tour.caption && captionIndex >= 0) {
     const cap = keys[captionIndex].cap;
     $('capk').textContent = cap.k;
     $('capt').textContent = cap.t;
-    $('capp').textContent = cap.p;
+    $('capp').textContent = cap.p || '';
     tour.caption = captionIndex;
-    if (captionIndex > 0) announceSr(T('srTourStop').replace('{name}', cap.t));
+    if (captionIndex > 0 && !cap.quick) announceSr(T('srTourStop').replace('{name}', cap.t));
   }
   const captionRunEnd = captionIndex >= 0 ? keys[tourPlan.runs[keys[captionIndex].run].last].t : 0;
-  const captionOn = captionIndex >= 0 && t < min(keys[captionIndex].t + 0.4 + (keys[captionIndex].capFor || 4.8), captionRunEnd - 0.2)
+  // fade out in time for a cut, or the old words hang over the new world
+  const cutNext = captionIndex >= 0 && !!keys[tourPlan.runs[keys[captionIndex].run].last + 1]?.cut;
+  const captionOn = captionIndex >= 0 && t < min(keys[captionIndex].t + 0.4 + (keys[captionIndex].capFor || 4.8), captionRunEnd - (keys[captionIndex].cap.quick ? 0 : cutNext ? 0.9 : 0.2))
     && t < tourPlan.total - 1.2;
-  const captionClass = captionOn ? 'on' : '';
+  const cap = captionIndex >= 0 ? keys[captionIndex].cap : null;
+  const captionClass = ((captionOn ? 'on' : '') + (cap?.quick ? ' quick' : '') + (cap?.right ? ' right' : '')).trim();
   if ($('cap').className !== captionClass) $('cap').className = captionClass;
   const showLabels = !segment.flight && (tour.speed || 1) < 5
     && keys.some((k) => k.run === segment.run.opts.run && k.labels && t >= k.t - 0.6 && t < k.t + k.dt + 0.2);

@@ -96,7 +96,7 @@ function drawMapCameraCone(context, toMap) {
   context.fill();
 }
 
-function drawMapBody(context, body, bodyIndex, point, isHot, half) {
+function drawMapBody(context, body, bodyIndex, point, isHot) {
   if (isHot) {
     context.beginPath();
     context.arc(point[0], point[1], 6.5, 0, TAU);
@@ -110,9 +110,10 @@ function drawMapBody(context, body, bodyIndex, point, isHot, half) {
   context.arc(point[0], point[1], dotRadius, 0, TAU);
   context.fillStyle = bodyIndex === 0 ? '#ffd480' : mapBodyColor(body);
   context.fill();
+}
 
-  if (!isHot) return;
-
+/** Name of the focused world, drawn last with a dark outline so no dot covers it. */
+function drawMapLabel(context, point, half) {
   // Keep the focused label inside the minimap: flip it toward the centre.
   const radialDistance = hypot(point[0] - half, point[1] - half);
   const rightSide = radialDistance < half * 0.45 ? point[0] < half : point[0] > half;
@@ -120,7 +121,13 @@ function drawMapBody(context, body, bodyIndex, point, isHot, half) {
   context.fillStyle = '#ffb765';
   context.textAlign = rightSide ? 'right' : 'left';
   context.textBaseline = 'middle';
-  context.fillText(BODY[focus].name.toUpperCase(), point[0] + (rightSide ? -9 : 9), point[1]);
+  const name = BODY[focus].name.toUpperCase();
+  const x = point[0] + (rightSide ? -9 : 9);
+  context.strokeStyle = 'rgba(8,10,16,0.9)';
+  context.lineWidth = 3;
+  context.lineJoin = 'round';
+  context.strokeText(name, x, point[1]);
+  context.fillText(name, x, point[1]);
 }
 
 /** Redraw the minimap and refresh its hit-test points. */
@@ -158,13 +165,16 @@ function drawMinimap() {
   drawMapCameraCone(context, toMap);
 
   mapPoints.length = 0;
+  let hotPoint = null;
   for (const bodyIndex of mapBodies) {
     const body = BODY[bodyIndex];
     const point = toMap(body.pos[0], body.pos[1]);
     const isHot = !freeView && (bodyIndex === focus || (bodyIndex > 0 && bodyIndex === hotBody));
     mapPoints.push([point[0], point[1], bodyIndex]);
-    drawMapBody(context, body, bodyIndex, point, isHot, half);
+    drawMapBody(context, body, bodyIndex, point, isHot);
+    if (isHot) hotPoint = point;
   }
+  if (hotPoint) drawMapLabel(context, hotPoint, half);
 }
 
 /** Click a world to travel there; Enter/Space opens the world picker. */

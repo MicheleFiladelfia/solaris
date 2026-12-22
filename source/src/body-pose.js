@@ -29,6 +29,9 @@ function sunwardDirection(body) {
 const PROBE_PHYSICAL_RADIUS = 0.1 * KM_TO_EARTH_RADII;
 const physicalRadius = (body) => (body.probe ? PROBE_PHYSICAL_RADIUS : body.R);
 
+/** Radius of a sphere wholly inside the body; bodyShape() digs at most 1.44 times its amplitude. */
+const solidRadius = (body) => (body.axes ? min(body.axes[0], body.axes[1], body.axes[2]) : min(body.R, body.pol)) * (1 - 1.44 * (body.shape || 0)) * 0.998;
+
 /** Third column of the row-major body rotation = the body's IAU pole. */
 const bodyPole = (body) => [body.mat[2], body.mat[5], body.mat[8]];
 

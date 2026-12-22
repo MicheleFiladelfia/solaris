@@ -28,7 +28,7 @@ const FILES = [
   'eclipse.js',      // Besselian-equivalent solar-eclipse predictor
   'data.js',          // physical constants and the world catalogue
   'events.js',        // astronomical event bookmarks
-  'i18n.js',          // EN/IT dictionary
+  'i18n.js',          // English UI dictionary
   'app-state.js',     // shared camera/view/time state
   'dom.js',           // DOM shell, loading bar, fatal-error UI
   'gpu.js',           // WebGPU device + pipeline factories
@@ -36,6 +36,7 @@ const FILES = [
   'landmap.js',       // generated Earth land mask
   'shader-lib.js',    // shared WGSL constants/noise/rings/quad
   'shader-sky.js',    // baked galaxy + point stars
+  'shader-sun.js',    // photosphere, chromosphere, prominences, corona
   'shader-bodies.js', // world surfaces, glow, rings, ring particles
   'shader-post.js',   // bloom, mip chain, final composite
   'shader-scene.js',  // orbit lines, belts, markers
@@ -52,8 +53,9 @@ const FILES = [
   'music.js',         // the tour's synthesized score
   // --- GPU resources -------------------------------------------------------
   'gpu-buffers.js',   // scene/orbit/belt/marker buffers
-  'gpu-textures.js',
-  'surface-bake.js',  // baked cubemap of the focused static world  // land, galaxy, star textures
+  'gpu-textures.js',  // land, galaxy, star textures
+  'surface-bake.js',  // baked cubemap of the focused static world
+  'field-bake.js',    // slow noise fields of the world in front, as cubemaps
   'gpu-bindings.js',  // layouts and long-lived bind groups
   'gpu-pipelines.js', // every render pipeline
   'sky.js',           // one-time cubemap + mip bake
@@ -93,6 +95,10 @@ if (readable) {
   const css = (_, s) => '<style>' + transformSync(s, { loader: 'css', minify: true }).code.trim();
   html = tpl.replace(/<style>([^]*?)(?=<\/style>)/, css).replace(/>\s+</g, '><').replace('/*SCRIPT*/', () => code).replace(/<script>\s+/, '<script>').replace(/\s+<\/script>/, '</script>');
 }
+
+// The page is distributed on its own, so it carries the licence texts itself.
+const text = (file) => readFileSync(path.join(here, '..', file), 'utf8').trim();
+html = html.replace(/^<!doctype html>\s*/i, (doctype) => `${doctype.trim()}\n<!--\nSolaris\n\n${text('LICENSE')}\n\n${text('THIRD_PARTY_NOTICES.md')}\n-->\n`);
 writeFileSync(path.join(here, '..', out), html);
 const gz = gzipSync(Buffer.from(html), { level: 9 }).length;
 console.log(`${out}: ${(html.length / 1024).toFixed(1)} kB${readable ? ' (readable)' : ''}, ${(gz / 1024).toFixed(1)} kB gzipped`);

@@ -10,7 +10,7 @@ const SUN_RADIUS_TRUE = 696340 / EARTH_RADIUS_KM;
 const SUN_RADIUS_DISPLAY = SUN_RADIUS_TRUE * SUN_DISPLAY_SCALE;
 const KM_TO_EARTH_RADII = 1 / EARTH_RADIUS_KM;
 const ORBIT_SEG = 4096, ORBIT_N = ORBIT_SEG + 1;
-const MOON_SEG = 128, MOON_N = MOON_SEG + 1;
+const MOON_SEG = 512, MOON_N = MOON_SEG + 1;
 // Ring opacity multiplier above which a ring system is optically thick enough
 // to hide what lies behind it. Saturn (tau of order 1) writes depth; the dust
 // sheets of Jupiter, Uranus and Neptune (tau of order 1e-2) do not.
@@ -35,9 +35,9 @@ const PLANETS = [
     meta: ['Gas Giant', '1.90×10²⁷ kg', '24.79 m/s²', '-110 °C', '9.9 h', '11.86 y'] },
   { id: 'saturn', name: 'Saturn', kind: 7, r: 58232, axes: [60268, 60268, 54364], flat: 0.09796, pole: [40.59, 83.54], spin: 0.44401, w0: 38.90, wdot: 810.7939024, seed: 5.6,
     // ring: [inner, outer, opacity multiplier, particle period at 1 Rp in days].
-    // Saturn's multiplier is 1 because ringDensity already returns the true
+    // Saturn's multiplier is 1 because the ring profile is the true
     // optical depth of each region (B ~2.5, A ~0.6, C ~0.1).
-    ring: [1.11, 2.33, 1.0, 0.1660],
+    ring: [1.11, 2.34, 1.0, 0.1660],
     el: [9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448, -0.00125060, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794],
     meta: ['Gas Giant', '5.68×10²⁶ kg', '10.44 m/s²', '-140 °C', '10.7 h', '29.45 y'] },
   { id: 'uranus', name: 'Uranus', kind: 8, r: 25362, axes: [25559, 25559, 24973], flat: 0.02293, pole: [257.31, -15.18], spin: -0.71833, w0: 203.81, wdot: -501.1600928, seed: 8.8, ring: [1.58, 2.12, 0.38, 0.1220],

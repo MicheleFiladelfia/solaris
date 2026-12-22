@@ -29,11 +29,19 @@ jobs:
           npm ci
           npm test
           npm run check
-      - run: |
+      - id: pages
+        uses: actions/configure-pages@v5
+      # Link previews need absolute addresses, known only at deploy time.
+      - env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
           mkdir -p _site/assets
-          cp index.html _site/
-          cp assets/preview.png _site/assets/
-      - uses: actions/configure-pages@v5
+          cp LICENSE THIRD_PARTY_NOTICES.md _site/
+          cp assets/preview.jpg _site/assets/
+          sed -e "s|content=\"assets/preview.jpg\"|content=\"${BASE_URL%/}/assets/preview.jpg\"|g" \
+              -e "s|<meta property=\"og:type\"|<link rel=\"canonical\" href=\"${BASE_URL%/}/\"><meta property=\"og:url\" content=\"${BASE_URL%/}/\">&|" \
+              index.html > _site/index.html
+          test "$(grep -o "${BASE_URL%/}/assets/preview.jpg" _site/index.html | wc -l)" -eq 2
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

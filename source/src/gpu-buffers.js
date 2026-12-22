@@ -15,6 +15,7 @@ const MAX_MARKERS = 64;
 
 // Scene uniforms + per-body / per-caster instance records.
 let uniformFloats;
+let sunVisBuffer;
 let uniformBuffer;
 let bodyFloats;
 let bodyBuffer;
@@ -26,7 +27,7 @@ let casterFloats;
 let casterBuffer;
 
 // Orbit paths.
-const ORBIT_INK_FLOATS = 4 + 24 * 4;
+const ORBIT_INK_FLOATS = 4 + 24 * 4 + 4 + 24 * 4; // struct Ink in W_ORBIT
 let orbitPathData;
 let orbitPathBuffer;
 let moonOrbitData;
@@ -95,11 +96,17 @@ function writeVelocityBody(data, index, body) {
 
 /** Create the scene, orbit, belt, and marker buffers. Call after buildBodies(). */
 function initGpuBuffers() {
-  uniformFloats = new Float32Array(76);
+  uniformFloats = new Float32Array(92);
   uniformBuffer = device.createBuffer({
     size: uniformFloats.byteLength,
     usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST,
   });
+  // Sun disc visibility measured by W_SUNVIS, copied into U.sunv.w each frame.
+  sunVisBuffer = device.createBuffer({
+    size: 16,
+    usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_SRC | BUFFER_USAGE.COPY_DST,
+  });
+  gpuQueue.writeBuffer(sunVisBuffer, 0, new Float32Array([1, 1, 1, 1]));
 
   bodyFloats = new Float32Array(MAX_BODIES * 32);
   bodyBuffer = device.createBuffer({
@@ -145,7 +152,9 @@ function initGpuBuffers() {
     usage: BUFFER_USAGE.STORAGE | BUFFER_USAGE.COPY_DST,
   });
 
-  // Orbit-line style (vec4) plus per-path body position info (24 vec4).
+  // Orbit-line style (vec4), per-path body position info (24 vec4), the
+  // camera-relative anchor of the path points (vec4), and the offsets that pin
+  // each path to its body (24 vec4).
   orbitDimValues = new Float32Array(ORBIT_INK_FLOATS);
   orbitHotValues = new Float32Array(ORBIT_INK_FLOATS);
   orbitMoonValues = new Float32Array(ORBIT_INK_FLOATS);
@@ -153,8 +162,8 @@ function initGpuBuffers() {
   orbitDimUniformBuffer = inkBuffer();
   orbitHotUniformBuffer = inkBuffer();
   orbitMoonUniformBuffer = inkBuffer();
-  moonOrbitVelocityFloats = new Float32Array(8);
-  moonOrbitVelocityBuffer = device.createBuffer({ size: 32, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
+  moonOrbitVelocityFloats = new Float32Array(12);
+  moonOrbitVelocityBuffer = device.createBuffer({ size: 48, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST });
 
   // Asteroid belts: main belt + Trojans solved as one instance buffer, then
   // the Kuiper belt as a second one.
@@ -177,7 +186,7 @@ function initGpuBuffers() {
   gpuQueue.writeBuffer(beltIndirectBuffer, 0, beltIndirectValues);
   gpuQueue.writeBuffer(kuiperIndirectBuffer, 0, kuiperIndirectValues);
 
-  beltNearParamsFloats = new Float32Array(44); // 11 vec4f = 176 bytes
+  beltNearParamsFloats = new Float32Array(60); // 15 vec4f = 240 bytes (6 cascade levels)
   beltNearParamsBuffer = device.createBuffer({
     size: beltNearParamsFloats.byteLength,
     usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST,

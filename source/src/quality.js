@@ -77,4 +77,8 @@ const SKY = qualityLevel > 1 ? 512 : 1024;           // cubemap face size
 const DPRMAX = qualityLevel > 1 ? 1 : qualityLevel ? 1.2 : 1.35;
 const PIXMIN = qualityLevel > 1 ? 32e4 : 36e4;       // adaptive-resolution floor
 const RING_PART_N = qualityLevel > 1 ? 7000 : qualityLevel ? 16000 : 26000;
+/** Radii shaded per pixel of Saturn's ring sheet, at most (W_RING). */
+const RING_TAPS = qualityLevel > 1 ? 2 : qualityLevel ? 3 : 5;
+const RING_NEAR_LEVELS = 8;
+const RING_NEAR_GRID = qualityLevel > 1 ? 34 : qualityLevel ? 44 : 56;
 const BLOOM_N = 2;

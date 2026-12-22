@@ -106,6 +106,20 @@ function heightOverRing(body, pole, x, y, z) {
   return Math.abs(axial);
 }
 
+/**
+ * 3D Euclidean distance from a point to a body's ring annulus [inner, outer]
+ * in the equatorial plane. Smooth everywhere (no jump at the annulus edges).
+ */
+function distanceToRing(body, pole, x, y, z) {
+  const dx = x - body.pos[0];
+  const dy = y - body.pos[1];
+  const dz = z - body.pos[2];
+  const axial = dx * pole[0] + dy * pole[1] + dz * pole[2];
+  const radial = hypot(dx - axial * pole[0], dy - axial * pole[1], dz - axial * pole[2]) / body.R;
+  const dr = radial < body.ring[0] ? body.ring[0] - radial : radial > body.ring[1] ? radial - body.ring[1] : 0;
+  return hypot(axial, dr * body.R);
+}
+
 /** Convert an IAU equatorial pole (RA/Dec degrees) to an ecliptic unit vector. */
 function iauPoleToEcliptic(raDeg, decDeg) {
   const ra = raDeg * DEG;
@@ -269,6 +283,32 @@ function apparentMagnitude(body, at, observer) {
     m += -2.6 * sinB + 1.25 * sinB * sinB;
   }
   return m;
+}
+
+// The photosphere is ~1e5-1e6 times brighter than sunlit ring ice, so the Sun
+// seen through a ring stays saturated until the direct transmission falls
+// below ~1e-5 (only the B ring's dense core hides it).
+const SUN_RING_CONTRAST = 2e5;
+/** Share of Saturn's ring sheet left right around the camera, between the separate fragments (W_RING, rings.js). */
+const RING_SHEET_FLOOR = 0.30;
+/** Perceived fraction (0..1) of the Sun's disc and glare left behind a ring of direct transmission T. */
+function sunThroughRing(transmission) {
+  return clamp(transmission * SUN_RING_CONTRAST, 0, 1);
+}
+
+/**
+ * How strongly a navigation marker shows (0..1) for a world of apparent
+ * magnitude `magnitude` seen `sunSeparation` rad from a Sun of angular radius
+ * `sunRadius` rad. A bright world in open sky gets the full dot; a faint one
+ * keeps only a dim hint, so Venus outshines Mars as it does in the sky; inside
+ * the Sun's glare (a few degrees beyond its disc) the dot fades out, as the
+ * world itself would be lost there.
+ */
+function markerVisibility(magnitude, sunSeparation, sunRadius) {
+  const bright = clamp((6.5 - magnitude) / 6.5, 0.12, 1);
+  const glareEdge = sunRadius * 2 + 0.02;
+  const glare = smoothstep(glareEdge, glareEdge + 0.1, sunSeparation);
+  return bright * glare;
 }
 
 /**

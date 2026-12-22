@@ -5,17 +5,21 @@
 // ============================================================================
 
 let bodyPipeline;
+let bodyEarthPipeline;
+let bodyGiantPipeline;
 let glowPipeline;
 let ringPipeline;
 let thinRingPipeline;
 let skyPipeline;
 let starPipeline;
 let ringParticlePipeline;
+let ringNearFarPipeline;
 let ringNearPipeline;
 let ringCullPipeline;
 let orbitPipeline;
 let orbitVelocityPipeline;
 let beltPipeline;
+let beltNearFarPipeline;
 let beltNearPipeline;
 let beltCullPipeline;
 let beltVelocityPipeline;
@@ -41,6 +45,7 @@ let bloomPrefilterCompute;
 let bloomDownCompute;
 let histogramPipeline;
 let hiZPipeline;
+let sunVisPipeline;
 let noopPipeline;
 let taaPipeline;
 let velocityPipeline;
@@ -48,12 +53,74 @@ let copyPipeline;
 
 const ringGroups = [];
 
+// ---------------------------------------------------------------------------
+// Specialised variants. The generic body and glow shaders carry the code of
+// every world; a GPU sizes a thread's registers for the worst path, so Mars
+// paid for Venus, Io and the Sun. A variant fixes the class of world as a
+// pipeline constant: same source, same image, far less program. It is compiled
+// off the main thread when a world first grows past a few pixels, and the
+// generic pipeline draws it until then.
+// ---------------------------------------------------------------------------
+const GLOW_VARIANT = 3;
+const BODY_VARIANT_OPTIONS = { topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND };
+const SCENE_VARIANT_OPTIONS = [
+  BODY_VARIANT_OPTIONS, BODY_VARIANT_OPTIONS, BODY_VARIANT_OPTIONS,
+  { topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true },
+];
+const VARIANT_MIN_ANGLE = 0.004;
+let sceneVariantModules = [];
+const sceneVariants = new Map();
+const sceneVariantsPending = new Set();
+
+/**
+ * Pipeline for `body` in shader `index` (0-2 bodies, 3 glow), or `fallback`
+ * while its variant is missing, compiling or not worth compiling.
+ */
+function sceneVariant(index, body, angularRadius, fallback) {
+  const ringless = !body.ring;
+  const regular = ringless ? !body.shape && !body.comet : true;
+  const key = (body.kind * 4 + (ringless ? 2 : 0) + (regular ? 1 : 0)) * 4 + index;
+  const ready = sceneVariants.get(key);
+  if (ready) return ready;
+  if (ready === undefined && angularRadius > VARIANT_MIN_ANGLE && !isDebugPassEnabled('novariant')) {
+    sceneVariants.set(key, null);
+    const constants = { KIND: body.kind, RINGLESS: ringless ? 1 : 0, REGULAR: regular ? 1 : 0 };
+    const pending = device.createRenderPipelineAsync(scenePipelineDescriptor(
+      sceneVariantModules[index], 'vs', 'fs', { ...SCENE_VARIANT_OPTIONS[index], constants },
+    )).then((pipeline) => { sceneVariants.set(key, pipeline); })
+      .catch((error) => console.warn('shader variant unavailable:', error))
+      .finally(() => sceneVariantsPending.delete(pending));
+    sceneVariantsPending.add(pending);
+  }
+  return fallback;
+}
+
+/** Shader of a body's surface: 1 Earth, 2 giants, 0 everything else. */
+const bodyShaderIndex = (kind) => (kind === 3 ? 1 : kind >= 6 && kind <= 9 ? 2 : 0);
+
+/**
+ * Compile the variants of `bodies` ahead of their first appearance, one body
+ * at a time so that the compiler never competes with the frame loop.
+ */
+async function warmSceneVariants(bodies) {
+  for (const body of bodies) {
+    if (body.probe) continue;
+    if (body.kind !== 0) sceneVariant(bodyShaderIndex(body.kind), body, 1, null);
+    if (body.kind === 0 || body.atmo || body.comet) sceneVariant(GLOW_VARIANT, body, 1, null);
+    await Promise.all([...sceneVariantsPending]);
+  }
+}
+
 /** Body, glow, ring, sky, star, and ring-particle pipelines share scene layouts. */
 function initScenePipelines() {
-  bodyPipeline = createScenePipeline(W_BODY, 'vs', 'fs', { topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND });
-  glowPipeline = createScenePipeline(W_GLOW, 'vs', 'fs', {
-    topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
-  });
+  const bodyModules = [W_BODY, W_BODY_EARTH, W_BODY_GIANT].map((code) => createShaderModule(code));
+  const glowModule = createShaderModule(W_GLOW);
+  sceneVariantModules = [...bodyModules, glowModule];
+  const generic = (index) => device.createRenderPipeline(scenePipelineDescriptor(sceneVariantModules[index], 'vs', 'fs', SCENE_VARIANT_OPTIONS[index]));
+  bodyPipeline = generic(0);
+  bodyEarthPipeline = generic(1);
+  bodyGiantPipeline = generic(2);
+  glowPipeline = generic(GLOW_VARIANT);
   ringPipeline = createScenePipeline(W_RING, 'vs', 'fs', {
     topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
   });
@@ -68,6 +135,9 @@ function initScenePipelines() {
   });
   starPipeline = createFullscreenPipeline(createShaderModule(W_STARS), {
     layout: starPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'always', ms: 1,
+  });
+  ringNearFarPipeline = createScenePipeline(W_RINGNEAR, 'vsFar', 'fsFar', {
+    layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND, noWrite: true,
   });
   ringNearPipeline = createScenePipeline(W_RINGNEAR, 'vs', 'fs', {
     layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
@@ -224,6 +294,10 @@ function initPostPipelines() {
     layout: 'auto',
     compute: { module: createShaderModule(W_HISTOGRAM), entryPoint: 'main' },
   });
+  sunVisPipeline = device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_SUNVIS), entryPoint: 'main' },
+  });
   hiZPipeline = device.createComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_HIZ_BUILD), entryPoint: 'main' },
@@ -249,6 +323,9 @@ function initBeltPipelines() {
   beltCullPipeline = device.createComputePipeline({
     layout: beltCullPipelineLayout,
     compute: { module: createShaderModule(W_BELT_CULL), entryPoint: 'main' },
+  });
+  beltNearFarPipeline = createScenePipeline(W_BELTNEAR, 'vsFar', 'fsFar', {
+    layout: beltNearPipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND, noWrite: true,
   });
   beltNearPipeline = createScenePipeline(W_BELTNEAR, 'vs', 'fs', {
     layout: beltNearPipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,

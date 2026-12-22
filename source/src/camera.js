@@ -334,6 +334,11 @@ function ringAltitude(body, x, y, z) {
   return heightOverRing(body, bodyPole(body), x, y, z);
 }
 
+/** Smooth 3D Euclidean distance to a body's ring annulus. */
+function ringDistance(body, x, y, z) {
+  return distanceToRing(body, bodyPole(body), x, y, z);
+}
+
 /** Jump to a spot just above the sunlit face of Saturn's B ring. */
 function diveIntoRings() {
   const index = BODY.findIndex((body) => body.id === 'saturn');

@@ -13,7 +13,9 @@ const W_ORBIT = W_LIB + /*wgsl*/`
 @group(0) @binding(1) var<storage, read> P: array<vec4f>;
 // style: alpha, half width (px), 1 for moon orbits
 // info[i]: position of the body along path i (0..1), direction of motion, alpha
-struct Ink { style: vec4f, info: array<vec4f, 24> };
+// anchor: moon paths are relative to their planet; its camera-relative centre
+// pin[i]: offset from path i, at info.x, to the true centre of its body
+struct Ink { style: vec4f, info: array<vec4f, 24>, anchor: vec4f, pin: array<vec4f, 24> };
 @group(0) @binding(2) var<uniform> C: Ink;
 struct O {
   @builtin(position) p: vec4f,
@@ -40,7 +42,16 @@ fn inkColor(i: u32) -> vec3f {
   // two triangles: (end, side)
   var ends = array<u32, 6>(0u, 1u, 0u, 0u, 1u, 1u);
   var sides = array<f32, 6>(-1.0, -1.0, 1.0, 1.0, -1.0, 1.0);
-  var pts = array<vec3f, 2>(P[base].xyz - U.origin.xyz, P[base + 1u].xyz - U.origin.xyz);
+  let shift = select(-U.origin.xyz, C.anchor.xyz, moon);
+  // Bend the line onto its body: the full offset on the segment that holds
+  // it, fading over a few percent of the path to either side.
+  let slot = min(orbit, 23u);
+  var pinned = array<vec3f, 2>();
+  for (var k = 0u; k < 2u; k++) {
+    let gap = abs(fract(f32(seg + k) / f32(segs) - C.info[slot].x + 0.5) - 0.5);
+    pinned[k] = C.pin[slot].xyz * exp(-sqr(max(gap - 1.5 / f32(segs), 0.0) / 0.04));
+  }
+  var pts = array<vec3f, 2>(P[base].xyz + shift + pinned[0], P[base + 1u].xyz + shift + pinned[1]);
   var v = array<vec3f, 2>(
     vec3f(dot(pts[0], U.rgt.xyz), dot(pts[0], U.upv.xyz), dot(pts[0], U.fwd.xyz)),
     vec3f(dot(pts[1], U.rgt.xyz), dot(pts[1], U.upv.xyz), dot(pts[1], U.fwd.xyz)));
@@ -415,7 +426,7 @@ fn projectBelt(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, tanX: f3
 const W_ORBIT_VELOCITY = W_LIB + /*wgsl*/`
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> P: array<vec4f>;
-struct PV { current: vec4f, previous: vec4f };
+struct PV { current: vec4f, previous: vec4f, anchor: vec4f };
 @group(0) @binding(2) var<uniform> PVU: PV;
 struct VO {
   @builtin(position) p: vec4f,
@@ -432,8 +443,7 @@ fn projectOrbitVertex(w: vec3f, cam: vec3f, fwd: vec3f, rgt: vec3f, up: vec3f, t
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
   var o: VO;
   let stride = ${MOON_N}u;
-  let wp = P[ii * stride + vi].xyz;
-  let d = wp - U.origin.xyz;
+  let d = P[ii * stride + vi].xyz + PVU.anchor.xyz;
   let zf = dot(d, U.fwd.xyz);
   let xc = dot(d, U.rgt.xyz) / U.rgt.w;
   let yc = dot(d, U.upv.xyz) / U.fwd.w;
@@ -523,22 +533,24 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 // ---------------------------------------------------------------------------
 // Near-field 3D asteroid swarms (Main Belt, Jupiter Trojans, Kuiper Belt):
-// nested co-rotating 3D Cartesian grids ray-marched per-rock when the camera
-// flies inside a belt, far sparser than Saturn's ring fragments.
+// six persistent nested co-rotating 3D Cartesian grids with NO inner deletion
+// and NO 1e-9 depth pop. Far asteroids use an analytic ellipsoid impostor
+// (vsFar/fsFar) and promote smoothly into full 3D raymarched rocks up close.
 // ---------------------------------------------------------------------------
 const W_BELTNEAR = W_LIB + /*wgsl*/`
 struct BN {
   v0: vec4f, // cosA, sinA, jupiterLon, beltKind (1=main, 2=trojan, 3=kuiper)
   v1: vec4f, // nearest body camera-relative xyz, exclusion radius
   v2: vec4f, // baseCell, trueScale, densityScale, reserved
-  lvlBase: array<vec4f, 4>, // ix0, iy0, iz0, cell
-  lvlOff:  array<vec4f, 4>, // offX, offY, offZ (Float64 i0*cell - rotCam), reach
+  lvlBase: array<vec4f, 6>, // ix0, iy0, iz0, cell
+  lvlOff:  array<vec4f, 6>, // offX, offY, offZ (Float64 i0*cell - rotCam), reach
 };
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<uniform> BNU: BN;
+const BN_LEVELS: u32 = 6u;
 const BN_XY: u32 = 12u;
-const BN_Z: u32 = 8u;
-const BN_PER_LVL: u32 = 1152u;
+const BN_Z: u32 = 10u;
+const BN_PER_LVL: u32 = 1440u;
 fn pcg3(v0: vec3u) -> vec3f {
   var v = v0 * 1664525u + vec3u(1013904223u);
   v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -624,17 +636,17 @@ struct O {
   @location(2) @interpolate(flat) axes: vec4f,   // triaxial ratios, seed
   @location(3) @interpolate(flat) col: vec3f,
   @location(4) @interpolate(flat) sun: vec3f,
-  @location(5) @interpolate(flat) fade: f32,
+  @location(5) @interpolate(flat) fadePix: vec2f, // x: outer fade, y: screen radius (px)
 };
-@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
+fn evalBeltRock(vi: u32, ii: u32, isFar: bool) -> O {
   var o: O;
   o.p = vec4f(9.0, 9.0, 0.0, 1.0);
   let level = ii / BN_PER_LVL;
-  if (level >= 4u) { return o; }
+  if (level >= BN_LEVELS) { return o; }
   let rem = ii % BN_PER_LVL;
   let dx = i32(rem % BN_XY) - 6;
   let dy = i32((rem / BN_XY) % BN_XY) - 6;
-  let dz = i32(rem / (BN_XY * BN_XY)) - 4;
+  let dz = i32(rem / (BN_XY * BN_XY)) - 5;
   let base = BNU.lvlBase[level];
   let off = BNU.lvlOff[level];
   let cell = base.w;
@@ -658,18 +670,25 @@ struct O {
   let kind = i32(BNU.v0.w + 0.5);
   let locDens = bnDensity(rAU, sinLat, lon, BNU.v0.z, kind);
   if (h2.x > locDens * BNU.v2.z) { return o; }
-  let size = cell * (0.0055 + 0.022 * pow(h2.y, 3.5));
+  let size = cell * (0.0040 + 0.012 * pow(max(h2.y, 1e-6), 3.0));
   let dist = length(d);
   let zf = dot(d, U.fwd.xyz);
-  var fade = 1.0 - smoothstep(reach * 0.65, reach * 0.98, dist);
-  if (level > 0u) { fade *= smoothstep(reach * 0.12, reach * 0.25, dist); }
+  let jitter = (fract(h3.x * 7.13 + h3.z * 3.7) - 0.5) * 0.24;
+  // Persistent cascades: NO inner fade so coarser asteroids stay until near-clip.
+  var fade = 1.0 - smoothstep(reach * (0.68 + jitter), reach * (0.98 + jitter * 0.15), dist);
   fade *= smoothstep(size * 1.9, size * 3.2, dist) * smoothstep(size * 1.5, size * 2.4, zf);
   if (fade <= 0.01 || dist < size * 1.9 || zf <= size * 1.5) { return o; }
-  let pix = size * (U.scr.y * 0.5) / (zf * U.fwd.w);
-  if (pix < 0.45) { return o; }
-  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  // screen pixels (see W_RINGNEAR): a photo keeps the screen's level of detail
+  let pix = size * (U.scr.y * 0.5) / (zf * U.fwd.w) / max(U.solar.w, 1.0);
+  if (pix < 0.35) { return o; }
+  if (isFar && pix >= 4.2) { return o; }
+  if (!isFar && pix < 2.8) { return o; }
   let ndc = vec2f(dot(d, U.rgt.xyz) / U.rgt.w, dot(d, U.upv.xyz) / U.fwd.w) / zf;
-  let ext = vec2f(1.0 / U.rgt.w, 1.0 / U.fwd.w) * (size * 1.48 / zf) * (dist / zf) + 2.0 * U.scr.zw;
+  let padScale = select(1.48, 1.22, isFar);
+  let padPx = select(2.0, 1.5, isFar);
+  let ext = vec2f(1.0 / U.rgt.w, 1.0 / U.fwd.w) * (size * padScale / zf) * (dist / zf) + padPx * U.scr.zw;
+  if (abs(ndc.x) > 1.05 + ext.x || abs(ndc.y) > 1.05 + ext.y) { return o; }
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
   o.p = vec4f((ndc + corner * ext) * zf, U.upv.w, zf);
   o.centre = vec4f(d, size);
   let u1 = h3.x; let u2 = h3.y * TAU; let u3 = h3.z * TAU;
@@ -709,8 +728,50 @@ struct O {
   let expFlux = 0.95 / max(U.misc2.z, 0.12);
   let flux = max(physFlux, expFlux);
   o.col = matCol * albedo * flux * 2.2;
-  o.fade = fade;
+  o.fadePix = vec2f(fade, pix);
   return o;
+}
+@vertex fn vsFar(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
+  return evalBeltRock(vi, ii, true);
+}
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
+  return evalBeltRock(vi, ii, false);
+}
+@fragment fn fsFar(in: O) -> @location(0) vec4f {
+  let rd = rayDir(in.p.xy);
+  let size = in.centre.w;
+  let ro = qrot(in.rot, -in.centre.xyz, -1.0) / size;
+  let rl = qrot(in.rot, rd, -1.0);
+  let ax = in.axes.xyz;
+  let roe = ro / ax;
+  let rle = rl / ax;
+  let aE = dot(rle, rle);
+  let bE = dot(roe, rle);
+  let cE = dot(roe, roe) - 1.0;
+  let hE = bE * bE - aE * cE;
+  let pixAng = 2.0 * U.fwd.w / U.scr.y;
+  let invA = 1.0 / max(aE, 1e-6);
+  let tNear = (-bE - sqrt(max(hE, 0.0))) * invA;
+  if (tNear <= 0.0 && hE >= 0.0) { discard; }
+  let minAx = min(ax.x, min(ax.y, ax.z));
+  let sgnDist = select(-sqrt(max(-hE, 0.0) * invA), sqrt(max(hE, 0.0) * invA), hE >= 0.0) * minAx;
+  let cover = clamp(0.5 + sgnDist / max(max(tNear, 0.05) * pixAng, 1e-6), 0.0, 1.0);
+  if (cover < 0.01) { discard; }
+  let tc = max((-bE - sqrt(max(hE, 0.0))) * invA, -bE * invA);
+  let pl = ro + rl * max(tc, 0.0);
+  let n = normalize(pl / (ax * ax));
+  let Ll = qrot(in.rot, in.sun, -1.0);
+  let V = -rl;
+  let mu0 = max(dot(n, Ll), 0.0);
+  let mu = max(dot(n, V), 0.05);
+  let direct = mix(mu0, 2.0 * mu0 / (mu0 + mu), 0.55);
+  let opp = 1.0 + 0.28 * pow(max(dot(V, Ll), 0.0), 6.0);
+  let col = in.col * (direct * opp * 1.7 + 0.004);
+  let pixFade = smoothstep(0.35, 1.4, in.fadePix.y);
+  let lodKeep = 1.0 - smoothstep(3.6, 4.2, in.fadePix.y);
+  let alpha = cover * in.fadePix.x * pixFade * lodKeep;
+  if (alpha < 0.005) { discard; }
+  return vec4f(col * alpha, alpha);
 }
 fn astSdf(p: vec3f, axes: vec3f, seed: f32) -> f32 {
   let q = p / axes;
@@ -730,11 +791,13 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let bs = raySphere(ro, rl, 1.42);
   if (bs.y <= 0.0) { discard; }
   let pixAng = 2.0 * U.fwd.w / U.scr.y;
+  let maxSteps = i32(clamp(16.0 + in.fadePix.y * max(U.solar.w, 1.0) * 1.2 * U.tone.z, 18.0, 38.0));
   var t = max(bs.x, 0.0);
   var minD = 1e9;
   var minT = t;
   var hit = false;
-  for (var i = 0; i < 40; i++) {
+  for (var i = 0; i < 38; i++) {
+    if (i >= maxSteps) { break; }
     let dd = astSdf(ro + rl * t, in.axes.xyz, in.axes.w);
     let cone = dd / max(t * pixAng, 1e-6);
     if (cone < minD) { minD = cone; minT = t; }
@@ -758,9 +821,11 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
   let opp = 1.0 + 0.28 * pow(max(dot(V, Ll), 0.0), 6.0);
   let tex = 0.80 + 0.38 * vnoise(pl * 10.0 + in.axes.w) - 0.10 * smoothstep(0.55, 0.85, vnoise(pl * 3.2 - in.axes.w));
   let col = in.col * tex * (direct * opp * 1.7 + 0.004);
-  let alpha = cover * in.fade;
+  let lodW = smoothstep(2.8, 3.7, in.fadePix.y);
+  let alpha = cover * in.fadePix.x * lodW;
+  if (alpha < 0.01) { discard; }
   o.col = vec4f(col * alpha, alpha);
-  o.d = select(1e-9, depthOf(tc * size, rd), alpha > 0.5);
+  o.d = depthOf(tc * size, rd);
   return o;
 }
 `;

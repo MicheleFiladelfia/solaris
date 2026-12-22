@@ -301,7 +301,9 @@ fn fxaa(uv: vec2f) -> vec3f {
   }
   col += bl * 0.050 + bl2 * 0.032;
   let sunUV = U.misc3.xy;
-  let sv = U.misc3.z;
+  // misc3.z holds the CPU sphere occlusion; the GPU depth test of the disc
+  // (U.sunv.w) also catches boulders and irregular shapes.
+  let sv = U.misc3.z * select(1.0, clamp(U.sunv.w / U.sunx.y, 0.0, 1.0), U.sunx.y > 1e-4);
   if (sv > 0.001) {
     let d = uv - sunUV;
     let da = length(d * vec2f(U.scr.x * U.scr.w, 1.0));
@@ -437,6 +439,53 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
+
+// Sun disc visibility: 52 taps on the disc in the resolved depth buffer. A tap
+// is hidden when something solid lies in front of the Sun's near face, except
+// the thick ring sheet of Saturn, whose transmission the CPU already counts
+// (U.sunx.z). The result is copied into U.sunv.w at the start of the next
+// frame and scales the far glare and the lens flare: a boulder or an irregular
+// moon crossing the disc now dims it, which the CPU sphere test cannot see.
+const W_SUNVIS = W_LIB + /*wgsl*/`
+@group(0) @binding(0) var tDepth: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> U: Uni;
+@group(0) @binding(2) var<storage, read_write> SV: array<f32>;
+var<workgroup> seen: atomic<u32>;
+var<workgroup> total: atomic<u32>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(local_invocation_id) lid: vec3u, @builtin(local_invocation_index) li: u32) {
+  if (li == 0u) { atomicStore(&seen, 0u); atomicStore(&total, 0u); }
+  workgroupBarrier();
+  let s = U.sun.xyz;
+  let z = dot(s, U.fwd.xyz);
+  let g = (vec2f(lid.xy) + 0.5) / 4.0 - 1.0;
+  if (z > 0.0 && dot(g, g) <= 1.0) {
+    atomicAdd(&total, 1u);
+    let dims = vec2f(textureDimensions(tDepth));
+    let ndc = vec2f(dot(s, U.rgt.xyz) / U.rgt.w, dot(s, U.upv.xyz) / U.fwd.w) / z;
+    let rPx = max(tan(U.sun.w) / U.fwd.w * dims.y * 0.5, 0.5) * 0.9;
+    let px = vec2f((ndc.x * 0.5 + 0.5) * dims.x, (0.5 - ndc.y * 0.5) * dims.y) + g * rPx;
+    var vis = true;
+    if (all(px >= vec2f(0.0)) && all(px < dims)) {
+      let d = textureLoad(tDepth, vec2i(px), 0).r;
+      // depth of the Sun's near face (larger = nearer), with a margin
+      let sunD = U.upv.w / max(z - U.sunc.w, 1e-6) * 1.01;
+      if (d > sunD) {
+        let n = vec2f(px.x / dims.x * 2.0 - 1.0, 1.0 - px.y / dims.y * 2.0);
+        let rd = normalize(U.fwd.xyz + U.rgt.xyz * n.x * U.rgt.w + U.upv.xyz * n.y * U.fwd.w);
+        let ringD = U.upv.w * dot(rd, U.sunv.xyz) / max(dot(rd, U.fwd.xyz), 1e-6);
+        vis = ringD > 0.0 && abs(d - ringD) < ringD * 0.01;
+      }
+    }
+    if (vis) { atomicAdd(&seen, 1u); }
+  }
+  workgroupBarrier();
+  if (li == 0u) {
+    let t = atomicLoad(&total);
+    SV[0] = select(1.0, f32(atomicLoad(&seen)) / f32(max(t, 1u)), t > 0u);
+  }
+}
+`;
 
 // Single-sample depth resolve for the default FXAA path (no MSAA depth).
 const W_DEPTH_RESOLVE_1X = /*wgsl*/`

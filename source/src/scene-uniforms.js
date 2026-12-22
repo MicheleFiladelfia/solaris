@@ -124,38 +124,98 @@ function computeExposureTarget() {
 
 /**
  * Where the Sun lands on screen, and how much of it is visible after
- * analytic occlusion by nearer bodies. Sets sunScreenU/V and sunVisible.
+ * analytic occlusion by nearer bodies and Saturn's rings. Sets sunScreenU/V,
+ * sunVisible (lens flare: also faded toward the screen edge) and
+ * sunGlareScale (the in-scene glare, which is drawn over the ring sheet
+ * rather than cut by its depth, so it needs the line-of-sight attenuation).
  */
+let sunGlareScale = 1;
+let sunBodyOcclusion = 1;
+let sunRingFactor = 1;
+let sunMeasureThisFrame = false;
+const sunRingRo = [0, 0, 0];
+const sunRingRd = [0, 0, 0];
+let saturnTauProfile = null;
+
+// Five points across the solar disc (centre and four at 0.7 of the radius):
+// projected on the ring plane at low elevation the disc spans dozens of
+// ringlets, so a single line through its centre flips between hidden and
+// blazing as it crosses one, and part of the disc can shine while the rest
+// is behind the dense B ring.
+const SUN_DISC_SAMPLES = [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]];
+
+/** Perceived visibility (0..1) of the Sun through thick rings, averaged over its disc. */
+function sunRingVisibility(dirX, dirY, dirZ, sunDistance, sunAngularRadius) {
+  let sum = 0;
+  for (const [u, v] of SUN_DISC_SAMPLES) {
+    let x = dirX + (camera.rightX * u + camera.upX * v) * sunAngularRadius;
+    let y = dirY + (camera.rightY * u + camera.upY * v) * sunAngularRadius;
+    let z = dirZ + (camera.rightZ * u + camera.upZ * v) * sunAngularRadius;
+    const length = hypot(x, y, z) || 1;
+    sum += sunLineTransmission(x / length, y / length, z / length, sunDistance);
+  }
+  return sunThroughRing(sum / SUN_DISC_SAMPLES.length);
+}
+
+/**
+ * Saturn's ring plane, camera-relative, as its normal divided by the signed
+ * camera-plane distance: a ray rd meets it at t = 1 / dot(rd, n / c). W_SUNVIS
+ * uses it to tell the ring sheet's depth from a solid occluder.
+ */
+function writeRingPlaneUniform(out, offset) {
+  out[offset] = 0; out[offset + 1] = 0; out[offset + 2] = 0;
+  const body = BODY[SATURN_INDEX];
+  if (!body || body.id !== 'saturn') return;
+  const m = body.mat;
+  // body z axis in world space (third column of body->world)
+  const nx = m[2], ny = m[5], nz = m[8];
+  let c = nx * (body.pos[0] - camera.x) + ny * (body.pos[1] - camera.y) + nz * (body.pos[2] - camera.z);
+  if (abs(c) < 1e-9) c = c < 0 ? -1e-9 : 1e-9;
+  out[offset] = nx / c; out[offset + 1] = ny / c; out[offset + 2] = nz / c;
+}
+
+/** Direct transmission of one line from the camera through thick rings. */
+function sunLineTransmission(dirX, dirY, dirZ, sunDistance) {
+  let transmission = 1;
+  for (let i = 1; i < BODY.length; i++) {
+    const body = BODY[i];
+    if (!body.ring || body.id !== 'saturn' || bodyDistances[i] >= sunDistance) continue;
+    if (!saturnTauProfile) saturnTauProfile = buildSaturnRingLut(2048).values;
+    const m = body.mat;
+    const ox = camera.x - body.pos[0], oy = camera.y - body.pos[1], oz = camera.z - body.pos[2];
+    // world -> body frame (transpose of the body->world rows)
+    sunRingRo[0] = m[0] * ox + m[3] * oy + m[6] * oz;
+    sunRingRo[1] = m[1] * ox + m[4] * oy + m[7] * oz;
+    sunRingRo[2] = m[2] * ox + m[5] * oy + m[8] * oz;
+    sunRingRd[0] = m[0] * dirX + m[3] * dirY + m[6] * dirZ;
+    sunRingRd[1] = m[1] * dirX + m[4] * dirY + m[7] * dirZ;
+    sunRingRd[2] = m[2] * dirX + m[5] * dirY + m[8] * dirZ;
+    const radius = body.axes ? body.axes[0] : body.R;
+    transmission *= ringLineTransmission(saturnTauProfile, body.ring[0], body.ring[1], body.ring[2], sunRingRo, sunRingRd, radius);
+  }
+  return transmission;
+}
+
 function computeSunScreenVisibility(sunDistance, tanX) {
   sunScreenU = -9;
   sunScreenV = -9;
   sunVisible = 0;
+  sunGlareScale = 1;
+  sunBodyOcclusion = 1;
+  sunRingFactor = 1;
+  sunMeasureThisFrame = false;
   if (sunDistance <= BODY[0].R * 1.05) return;
 
   const toSunX = -camera.x;
   const toSunY = -camera.y;
   const toSunZ = -camera.z;
-  const forwardDistance = toSunX * camera.forwardX + toSunY * camera.forwardY + toSunZ * camera.forwardZ;
-  if (forwardDistance <= 0) return;
-
-  const screenX = (toSunX * camera.rightX + toSunY * camera.rightY + toSunZ * camera.rightZ)
-    / (forwardDistance * tanX);
-  const screenY = (toSunX * camera.upX + toSunY * camera.upY + toSunZ * camera.upZ)
-    / (forwardDistance * tanHalfFov);
-  sunScreenU = screenX * 0.5 + 0.5;
-  sunScreenV = 1 - (screenY * 0.5 + 0.5);
-
-  let visibility = clamp(1.25 - max(abs(screenX), abs(screenY)) * 0.85, 0, 1);
-  if (visibility <= 0) {
-    sunVisible = 0;
-    return;
-  }
-
   const sunDirX = toSunX / sunDistance;
   const sunDirY = toSunY / sunDistance;
   const sunDirZ = toSunZ / sunDistance;
   const sunAngularRadius = asin(clamp(BODY[0].R / sunDistance, 0, 1));
 
+  // occlusion by nearer bodies (fraction of the disc left, softened)
+  let occlusion = 1;
   for (let i = 1; i < BODY.length; i++) {
     if (BODY[i].probe || bodyDistances[i] >= sunDistance) continue;
     const body = BODY[i];
@@ -169,31 +229,47 @@ function computeSunScreenVisibility(sunDistance, tanX) {
     const bodyAngularRadius = asin(clamp(body.R / max(bodyDistances[i], body.R), 0, 1));
 
     if (separation < bodyAngularRadius - sunAngularRadius * 0.3) {
-      visibility = 0;
+      occlusion = 0;
       break;
     }
     if (separation < bodyAngularRadius + sunAngularRadius) {
-      visibility *= clamp(
+      occlusion *= clamp(
         (separation - (bodyAngularRadius - sunAngularRadius * 0.3)) / max(sunAngularRadius * 1.3, 1e-5),
         0, 1,
       );
     }
   }
+  sunBodyOcclusion = occlusion;
+  if (occlusion > 0) sunRingFactor = sunRingVisibility(sunDirX, sunDirY, sunDirZ, sunDistance, sunAngularRadius);
+  occlusion *= sunRingFactor;
+  sunGlareScale = occlusion;
 
-  sunVisible = visibility;
+  const forwardDistance = toSunX * camera.forwardX + toSunY * camera.forwardY + toSunZ * camera.forwardZ;
+  if (forwardDistance <= 0) return;
+  sunMeasureThisFrame = occlusion > 0;
+  const screenX = (toSunX * camera.rightX + toSunY * camera.rightY + toSunZ * camera.rightZ)
+    / (forwardDistance * tanX);
+  const screenY = (toSunX * camera.upX + toSunY * camera.upY + toSunZ * camera.upZ)
+    / (forwardDistance * tanHalfFov);
+  sunScreenU = screenX * 0.5 + 0.5;
+  sunScreenV = 1 - (screenY * 0.5 + 0.5);
+  const edge = clamp(1.25 - max(abs(screenX), abs(screenY)) * 0.85, 0, 1);
+  sunVisible = edge * occlusion;
 }
 
 /**
  * Per-frame orbit styling. Heliocentric paths fade out as the focused world
  * fills the view; each path records where its body is, to draw the trail.
  */
+const ORBIT_PIN_OFFSET = 4 + 24 * 4 + 4; // Ink.pin, in floats
+const orbitAnchorScratch = new Float64Array(4);
 function updateOrbitInk() {
   if (!orbits) return;
   const sysIdx = activeSystemFocus();
   const sysBody = sysIdx >= 0 ? BODY[sysIdx] : null;
   const angular = sysBody ? atan2(sysBody.R, max(bodyDistances[sysIdx], sysBody.R)) : 0;
   // the tour keeps the map ink quieter: it frames the journey, not the picture
-  const fade = (1 - smoothstep(0.06, 0.20, angular)) * (tour ? 0.6 : 1);
+  const fade = (1 - smoothstep(0.06, 0.20, angular)) * (tour ? 0.6 * tour.ink : 1);
   orbitDimValues[0] = 0.20 * fade;
   orbitDimValues[1] = 0.65;
   // The highlighted path runs through the focused world itself, so it bows out
@@ -203,27 +279,43 @@ function updateOrbitInk() {
   for (let i = 0; i < HELIOS.length && i < 24; i++) {
     const body = HELIOS[i];
     const o = 4 + i * 4;
-    const t = pathFraction(orbitPathData, i * ORBIT_N * 4, ORBIT_SEG, body.pos);
+    const hit = anchorPath(orbitPathData, i * ORBIT_N * 4, ORBIT_SEG, body.pos,
+      keplerPathFraction(i, body.au), orbitAnchorScratch);
+    const t = hit[0];
     const weight = i < PLANETS.length ? 1 : body.comet ? 0.45 : 0.22;
     orbitDimValues[o] = orbitHotValues[o] = t;
     orbitDimValues[o + 1] = orbitHotValues[o + 1] = 1;
     orbitDimValues[o + 2] = orbitHotValues[o + 2] = (sysBody && i === sysBody.orbitIdx) ? 1 : weight;
+    // the shader subtracts the camera rounded to float32: undo that too
+    const pin = ORBIT_PIN_OFFSET + i * 4;
+    orbitDimValues[pin] = orbitHotValues[pin] = hit[1] + Math.fround(camera.x) - camera.x;
+    orbitDimValues[pin + 1] = orbitHotValues[pin + 1] = hit[2] + Math.fround(camera.y) - camera.y;
+    orbitDimValues[pin + 2] = orbitHotValues[pin + 2] = hit[3] + Math.fround(camera.z) - camera.z;
   }
   gpuQueue.writeBuffer(orbitDimUniformBuffer, 0, orbitDimValues);
   gpuQueue.writeBuffer(orbitHotUniformBuffer, 0, orbitHotValues);
 
   if (!visibleMoonOrbitCount) return;
   // the focused moon sits on its own path: let it bow out as the disc grows
-  orbitMoonValues[0] = 0.10 * (1 - smoothstep(0.03, 0.13, angular));
+  orbitMoonValues[0] = 0.10 * (1 - smoothstep(0.03, 0.13, angular)) * (tour ? tour.ink : 1);
   orbitMoonValues[1] = 0.55;
   orbitMoonValues[2] = 1;
   const parentIndex = moonOrbitParentIndex;
+  // the paths are relative to the planet; anchor them in double precision
+  const parentPos = BODY[parentIndex].pos;
+  const anchor = 4 + 24 * 4;
+  orbitMoonValues[anchor] = parentPos[0] - camera.x;
+  orbitMoonValues[anchor + 1] = parentPos[1] - camera.y;
+  orbitMoonValues[anchor + 2] = parentPos[2] - camera.z;
   let slot = 0;
   for (let i = 1; i < BODY.length && slot < visibleMoonOrbitCount; i++) {
     const body = BODY[i];
     if (body.parent !== parentIndex || !body.orbit) continue;
     const o = 4 + slot * 4;
-    orbitMoonValues[o] = pathFraction(moonOrbitData, slot * MOON_N * 4, MOON_SEG, body.pos);
+    const hit = anchorPath(moonOrbitData, slot * MOON_N * 4, MOON_SEG,
+      moonOrbitOffsetNow(body.pos, parentPos), -1, orbitAnchorScratch);
+    orbitMoonValues[o] = hit[0];
+    for (let k = 0; k < 3; k++) orbitMoonValues[ORBIT_PIN_OFFSET + slot * 4 + k] = hit[1 + k];
     orbitMoonValues[o + 1] = body.orbit.P < 0 ? -1 : 1;
     orbitMoonValues[o + 2] = i === sysIdx ? 2.2 : 1;
     slot++;
@@ -233,18 +325,37 @@ function updateOrbitInk() {
 
 /** Rebuild the local moon-orbit geometry for the focused planet. */
 let moonOrbitParentIndex = -1;
+let moonOrbitPathParent = -1;
+let moonOrbitPathDay = NaN;
+let moonOrbitPathCount = 0;
+const moonOffsetScratch = [0, 0, 0];
+
+function moonOrbitOffsetNow(pos, parentPos) {
+  for (let k = 0; k < 3; k++) moonOffsetScratch[k] = pos[k] - parentPos[k];
+  return moonOffsetScratch;
+}
 let moonOrbitPrevParent = new Float64Array(3);
 
 function updateMoonOrbitGeometry() {
   const sysIdx = activeSystemFocus();
   const active = sysIdx >= 0 ? BODY[sysIdx] : null;
   const moonParent = active ? (active.el ? sysIdx : active.parent > 0 ? active.parent : -1) : -1;
-  visibleMoonOrbitCount = (orbits && !isDebugPassEnabled('noorbit') && moonParent > 0)
-    ? buildMoonOrbitPaths(moonParent, moonOrbitData)
-    : 0;
+  if (!orbits || isDebugPassEnabled('noorbit') || moonParent <= 0) {
+    visibleMoonOrbitCount = 0;
+  } else {
+    // Monthly is enough for the precession of the nodes (the lines are pinned
+    // to their moons meanwhile); at high time rates, at most once a second.
+    const day = simDaysNow - lightDelay[moonParent];
+    if (moonOrbitPathParent !== moonParent || !(abs(day - moonOrbitPathDay) <= max(30, abs(simulationSpeed)))) {
+      moonOrbitPathCount = buildMoonOrbitPaths(moonParent, moonOrbitData, day);
+      moonOrbitPathParent = moonParent;
+      moonOrbitPathDay = day;
+      if (moonOrbitPathCount) gpuQueue.writeBuffer(moonOrbitBuffer, 0, moonOrbitData, 0, moonOrbitPathCount * MOON_N * 4);
+    }
+    visibleMoonOrbitCount = moonOrbitPathCount;
+  }
 
   if (visibleMoonOrbitCount) {
-    gpuQueue.writeBuffer(moonOrbitBuffer, 0, moonOrbitData, 0, visibleMoonOrbitCount * MOON_N * 4);
     const parent = BODY[moonParent];
     if (moonOrbitParentIndex !== moonParent) {
       moonOrbitParentIndex = moonParent;
@@ -260,6 +371,9 @@ function updateMoonOrbitGeometry() {
     moonOrbitVelocityFloats[5] = moonOrbitPrevParent[1];
     moonOrbitVelocityFloats[6] = moonOrbitPrevParent[2];
     moonOrbitVelocityFloats[7] = 1;
+    moonOrbitVelocityFloats[8] = parent.pos[0] - camera.x;
+    moonOrbitVelocityFloats[9] = parent.pos[1] - camera.y;
+    moonOrbitVelocityFloats[10] = parent.pos[2] - camera.z;
     gpuQueue.writeBuffer(moonOrbitVelocityBuffer, 0, moonOrbitVelocityFloats);
     moonOrbitPrevParent[0] = parent.pos[0];
     moonOrbitPrevParent[1] = parent.pos[1];
@@ -376,8 +490,35 @@ function updateNearPlane() {
     const d = hypot(camera.x - body.pos[0], camera.y - body.pos[1], camera.z - body.pos[2]) - physicalRadius(body);
     if (d < gap) gap = d;
   }
+  // ring fragments are met long before the globe: keep them in front of the
+  // near plane down to ~2 km
+  const saturn = BODY[SATURN_INDEX];
+  if (saturn) gap = min(gap, max(distanceToRing(saturn, bodyPole(saturn), camera.x, camera.y, camera.z), 3e-4));
   const target = clamp(gap * 0.3, 1e-6, NEAR_MAX);
   NEAR = target >= NEAR_MAX ? NEAR_MAX : 2 ** Math.floor(Math.log2(target));
+}
+
+/**
+ * Uniform slots 88..91: a sphere inside the solid body that hides most of the
+ * view. It is a pixel or two smaller than the disc, so that the blended edge
+ * of the limb still finds the world behind it.
+ */
+function writeOccluderUniform(uniforms, height) {
+  let best = -1;
+  let bestSine = 0.02;
+  let bestRadius = 0;
+  for (let i = 0; i < BODY.length; i++) {
+    const body = BODY[i];
+    if (body.probe || body.kind === 0) continue;
+    const distance = bodyDistances[i];
+    const radius = solidRadius(body) - 2 * distance * 2 * tanHalfFov / height;
+    if (radius <= 0 || distance <= radius) continue;
+    if (radius / distance > bestSine) { bestSine = radius / distance; best = i; bestRadius = radius; }
+  }
+  uniforms[88] = best < 0 ? 0 : BODY[best].pos[0] - camera.x;
+  uniforms[89] = best < 0 ? 0 : BODY[best].pos[1] - camera.y;
+  uniforms[90] = best < 0 ? 0 : BODY[best].pos[2] - camera.z;
+  uniforms[91] = best < 0 ? 0 : bestRadius;
 }
 
 /** Prepare the scene, write the uniform block, and upload every instance array. */
@@ -391,6 +532,7 @@ function updateFrameUniforms() {
 
   fillSceneBuffers();
   updateSurfaceBake();
+  updateFieldBake();
 
   const sunDistance = hypot(camX, camY, camZ);
   const uniforms = uniformFloats;
@@ -451,7 +593,7 @@ function updateFrameUniforms() {
   uniforms[40] = camX;
   uniforms[41] = camY;
   uniforms[42] = camZ;
-  uniforms[43] = (isDebugPassEnabled('noshadow') ? 1 : 0) + (isDebugPassEnabled('nocloud') ? 2 : 0) + (isDebugPassEnabled('noringox') ? 4 : 0) + (photoMode ? 8 : 0) + (orbits && !isDebugPassEnabled('noorbit') ? 16 : 0);
+  uniforms[43] = (isDebugPassEnabled('noshadow') ? 1 : 0) + (isDebugPassEnabled('nocloud') ? 2 : 0) + (photoMode ? 8 : 0) + (orbits && !isDebugPassEnabled('noorbit') ? 16 : 0);
   const dofBody = activeSystemFocus() >= 0 ? BODY[activeSystemFocus()] : BODY[proximityBodyState().nearIdx >= 0 ? proximityBodyState().nearIdx : focus];
   uniforms[64] = hypot(camera.x - dofBody.pos[0], camera.y - dofBody.pos[1], camera.z - dofBody.pos[2]);
   uniforms[65] = 0.02;
@@ -465,6 +607,20 @@ function updateFrameUniforms() {
   writeSurfaceBakeUniforms(uniforms);
   updateTaaUniforms(uniforms);
   uniforms[63] = mapInkStrength();
+  const solarNow = solarActivity(clock.simDays);
+  const solarLag = solarActivity(clock.simDays - 730);
+  uniforms[76] = solarNow.activity;
+  uniforms[77] = solarNow.phase;
+  uniforms[78] = solarLag.activity;
+  uniforms[79] = photoPixelScale;
+  uniforms[80] = sunGlareScale;
+  uniforms[81] = sunBodyOcclusion;
+  uniforms[82] = sunRingFactor;
+  uniforms[83] = fieldSlotUniform();
+  writeRingPlaneUniform(uniforms, 84);
+  // 87: Sun disc visibility, copied in on the GPU from W_SUNVIS (renderFrame)
+  uniforms[87] = 1;
+  writeOccluderUniform(uniforms, renderHeight);
 
   gpuQueue.writeBuffer(uniformBuffer, 0, uniforms);
   gpuQueue.writeBuffer(bodyBuffer, 0, bodyFloats);

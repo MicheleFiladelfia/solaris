@@ -5,6 +5,12 @@
 
 const lang = 'en';
 
+/**
+ * The fast-flight modifier shown to the user. Ctrl and Alt both work, but on
+ * Windows and Linux Ctrl+W closes the tab and no page can prevent it.
+ */
+const BOOST_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '') ? 'Ctrl' : 'Alt';
+
 const I18N = {
   en: {
     title: 'Solaris — an ultrarealistic solar system, made of code',
@@ -12,12 +18,12 @@ const I18N = {
     engine: 'Solaris · procedural ephemeris engine',
     loading: 'Loading',
     loadingWake: 'Waking the graphics device…', loadingRead: 'Reading the ephemerides…', loadingChart: 'Charting the continents…', loadingShaders: 'Compiling shaders…', loadingSky: 'Baking the sky…', loadingLight: 'Lighting the worlds…', loadingReady: 'Ready.',
-    errWebGpu: 'This scene needs WebGPU. Try a current Chrome or Edge.', errAdapter: 'No compatible WebGPU adapter was found. Try a current Chrome or Edge.', errLost: 'The graphics device was lost. Reload the page to try again.',
+    errWebGpu: 'This browser does not offer WebGPU.', errInsecure: 'WebGPU only works on a secure page: open this address over HTTPS or from localhost.', errAdapter: 'No compatible graphics adapter was found. Check that hardware acceleration is on.', errLost: 'The graphics device was lost. Reload the page to try again.',
     errTitle: 'WebGPU required',
     errHint: 'Solaris renders entirely on the GPU via WebGPU. Open this page in Chrome 113+, Edge 113+, Safari 26+, or a WebGPU-enabled Firefox.',
     reload: 'Reload', tryLow: 'Try Low Detail',
     sub: 'An ultrarealistic solar system, computed from Keplerian elements and procedural matter. Every world is drawn from mathematics — no textures, no models, no engine.',
-    begin: 'Free explore', resume: 'Resume', beginTour: 'Cinematic tour', tourHint: 'A guided, narrated flight through the most beautiful sights', exploreHint: 'Fly anywhere yourself', detail: 'Detail', high: 'High', med: 'Medium', low: 'Low',
+    begin: 'Free explore', resume: 'Resume', beginTour: 'Cinematic tour', tourHint: 'Ride a ray of light from the Sun to Pluto, and back home', exploreHint: 'Fly anywhere yourself', detail: 'Detail', high: 'High', med: 'Medium', low: 'Low',
     now: 'Now', orbits: 'Orbits', labels: 'Names', map: 'Map', orbit: 'Auto-orbit', freeView: 'Free view', sound: 'Sound',
     info: 'Info', photo: 'Photo', snap: 'Snap (K)', exit: 'Exit', photoHint: 'Press K to snap · U filter', share: 'Share', scale1: '1:1', events: 'Events', menu: 'Menu',
     toastSnap: 'Snapshot saved', toastSnap4k: '4K snapshot saved', toastSnap8k: '8K snapshot saved', filter: 'Filter', filterNone: 'None', filterMono: 'Mono', filterWarm: 'Warm', filterCool: 'Cool', toneMapping: 'Tone map', toneAces: 'ACES', toneAgx: 'AgX', tonePbr: 'PBR Neutral', toastRings: 'Inside the rings · WASD to fly', toastLink: 'View link copied', toastLinkFail: 'Could not copy link',
@@ -27,7 +33,7 @@ const I18N = {
     freeOnTouch: 'Free view · no reference world · drag to turn, use the flight pad',
     freeOff: 'Following the selected world again',
     regionKuiper: 'Kuiper belt', regionHeliosheath: 'heliosheath', regionInterstellar: 'interstellar space', regionOort: 'Oort cloud',
-    tourStart: 'Cinematic tour · Esc or any flight key to leave', tourSkip: 'Esc exit · → next · ← previous', tourSpeed: 'Tour speed', toastRangeEnd: 'Ephemerides cover 1800–2100: time paused at the edge',
+    tourStart: 'Cinematic tour · Esc or any flight key to leave', tourSkip: 'Esc exit · → next · ← previous', tourSpeed: 'Tour speed', tourOdo: 'Light from the Sun', tourWarp: '{n} × the speed of light', toastRangeEnd: 'Ephemerides cover 1800–2100: time paused at the edge',
     srTourStart: 'Cinematic tour started. Press Escape to stop.', srTourStop: 'Tour: {name}.', srTourEnd: 'Tour complete.',
     search: 'Search 66 worlds & probes…', type: 'Type', radius: 'Radius', mass: 'Mass', grav: 'Gravity',
     canvasLabel: 'Interactive 3D solar system, focused on {name}. Use Tab for the world picker and the HUD buttons for navigation.',
@@ -48,7 +54,7 @@ const I18N = {
     ],
     hintTouch: 'drag orbit · pinch zoom · two fingers look ·',
     keys: [
-      ['W A S D', 'Fly · <b>Space</b> up · <b>Shift</b> down · <b>Ctrl</b> fast · <b>Scroll</b> zoom'],
+      ['W A S D', `Fly · <b>Space</b> up · <b>Shift</b> down · <b>${BOOST_KEY}</b> fast · <b>Scroll</b> zoom`],
       ['1 – 9, 0', 'Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 66 worlds'],
       ['[ ] · R · G', 'Previous / next world · recenter view · <b>\\</b> orbit cam · <b>G</b> free view (Q/E roll) · <b>Y</b> cinematic tour · <b>B</b> inside Saturn’s rings'],
       ['+ - · , .', 'Faster / slower or reverse time · <b>P</b> pause · <b>T</b> real-time Now'],
@@ -59,7 +65,7 @@ const I18N = {
       ['H M Esc', 'Telemetry · sound · menu'],
     ],
     footer: 'Scale: body sizes and moon distances are true; heliocentric distances are compressed by default (toggle <b>V</b> for 1:1 scale). Orbits, IAU poles, planet phases and eclipses are approximate.',
-    hint: '<b>WASD</b> fly · <b>Ctrl</b> fast · <b>RMB</b> orbit · <b>Tab</b> worlds ·',
+    hint: `<b>WASD</b> fly · <b>${BOOST_KEY}</b> fast · <b>RMB</b> orbit · <b>Tab</b> worlds ·`,
     speeds: [
       '-10 yr / s', '-5 yr / s', '-2 yr / s', '-1 yr / s',
       '-200 d / s', '-40 d / s', '-1 wk / s', '-1.5 d / s', '-12 h / s',

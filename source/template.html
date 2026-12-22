@@ -4,16 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#000">
-<meta name="description" content="Solaris: an ultrarealistic procedural solar system rendered in WebGPU, computed from Keplerian elements and mathematics.">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="A real-time solar system in one HTML file: 66 worlds, Saturn’s rings, eclipses and a cinematic tour, computed from orbital theory and drawn procedurally with WebGPU.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Solaris">
 <meta property="og:title" content="Solaris — an ultrarealistic solar system, made of code">
-<meta property="og:description" content="66 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
-<meta property="og:image" content="assets/preview.png">
+<meta property="og:description" content="A real-time solar system in one HTML file: 66 worlds, Saturn’s rings, eclipses and a cinematic tour, computed from orbital theory and drawn procedurally with WebGPU.">
+<meta property="og:image" content="assets/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Saturn and its rings, rendered by Solaris">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Solaris — an ultrarealistic solar system, made of code">
-<meta name="twitter:description" content="66 worlds, physically modeled Saturn rings, Rayleigh/Mie atmospheres, and GPU-solved asteroid belts rendered in WebGPU in a single zero-asset HTML file.">
-<meta name="twitter:image" content="assets/preview.png">
+<meta name="twitter:description" content="A real-time solar system in one HTML file: 66 worlds, Saturn’s rings, eclipses and a cinematic tour, computed from orbital theory and drawn procedurally with WebGPU.">
+<meta name="twitter:image" content="assets/preview.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='12' fill='%23ffb765'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='10' fill='none' stroke='%23ffffff66' stroke-width='2'/%3E%3C/svg%3E">
 <title>Solaris — an ultrarealistic solar system, made of code</title>
 <style>
@@ -22,6 +26,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#eae6df;
   font:400 14px/1.45 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000;cursor:crosshair;touch-action:none}
+#u .card,#card,#pkl,#evl{scrollbar-width:thin;scrollbar-color:#ffffff2e transparent}
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .skip{position:fixed;left:8px;top:-80px;z-index:10;padding:10px 14px;background:#08090c;border:1px solid #ffb765;color:#fff;
   font:500 11px/1 ui-monospace,monospace;letter-spacing:.12em;text-decoration:none;transition:top .15s}
@@ -42,12 +47,12 @@ body.e #s{color:#ff9b8a}
 /* ---------- menu ---------- */
 #u{position:fixed;inset:0;display:flex;align-items:center;padding:0 max(6vw,env(safe-area-inset-right)) 0 max(6vw,env(safe-area-inset-left));z-index:4;transition:opacity .6s ease}
 body:not(.m) #u{opacity:0;pointer-events:none}
-#u .card{max-width:min(580px,92vw);max-height:92vh;overflow-y:auto;padding:34px 34px 28px;border:1px solid #ffffff1a;background:rgba(8,9,12,.72);
+#u .card{max-width:min(580px,92vw);max-height:92%;overflow-y:auto;padding:34px 34px 28px;border:1px solid #ffffff1a;background:rgba(8,9,12,.72);
   backdrop-filter:blur(18px) saturate(1.1);-webkit-backdrop-filter:blur(18px) saturate(1.1);border-radius:2px;box-shadow:0 40px 120px #000a}
-.br{font:500 10px/1 ui-monospace,monospace;letter-spacing:.38em;color:#ffb765;text-transform:uppercase;margin-bottom:20px}
+.br{font:500 10px/1.5 ui-monospace,monospace;letter-spacing:.38em;color:#ffb765;text-transform:uppercase;margin-bottom:20px}
 h1{font:200 44px/1.02 ui-sans-serif,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.02em;margin:0 0 10px}
 h1 b{font-weight:500}
-.sub{color:#b6afa6;margin:0 0 24px;max-width:44ch;font-size:14px}
+.sub{color:#b6afa6;margin:0 0 24px;max-width:46ch;font-size:14px;text-wrap:pretty}
 .go-row{display:flex;flex-wrap:wrap;gap:12px}
 .go-row small{display:block;margin-top:8px;color:#8f887e;font:400 11px/1.3 ui-sans-serif,-apple-system,sans-serif;letter-spacing:.01em;text-transform:none}
 #d,#dtour{display:inline-flex;align-items:center;gap:12px;padding:14px 24px;border:1px solid #ffffff2e;background:#ffffff0a;color:#fff;
@@ -72,10 +77,11 @@ h1 b{font-weight:500}
 body.g #hud{opacity:1}
 #hud .t{display:flex;align-items:center;gap:8px;font:300 22px/1.1 ui-sans-serif,-apple-system,sans-serif;letter-spacing:.01em;color:#f3efe7;text-shadow:0 2px 20px #000}
 #hud .r{display:flex;align-items:center;gap:4px;font:500 10px/1.8 ui-monospace,monospace;letter-spacing:.2em;color:#b2aaa0;text-transform:uppercase;margin-top:6px}
+#hud .mt:before{content:"· "}
 #hud .meta{color:#8a8378;letter-spacing:.14em;padding-left:2px}
 #dp{pointer-events:auto;background:rgba(8,9,12,.5);color:#dad3c8;border:1px solid #ffffff22;border-radius:2px;
   font:400 12px/1 ui-monospace,monospace;padding:3px 5px;color-scheme:dark;cursor:pointer;max-width:126px}
-.hb,.tb{all:unset;box-sizing:border-box;pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+.hb,.tb{all:unset;box-sizing:border-box;white-space:nowrap;pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
   font:500 10px/1 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;color:#b2aaa0;border:1px solid #ffffff1c;
   background:rgba(8,9,12,.48);padding:5px 8px;border-radius:2px;transition:color .2s,border-color .2s,background .2s,transform 150ms ease-out}
 #hud .hb{background:none;border-color:transparent;padding:3px 6px}
@@ -105,7 +111,7 @@ body.g .pop.on{opacity:1;pointer-events:auto;transform:translateY(0)}
 .pi small{color:#8a8378;font-size:9px;letter-spacing:.08em;white-space:nowrap;flex:none;margin-left:10px}
 .pe{padding:14px 8px;text-align:center;font:400 11px/1.4 ui-monospace,monospace;color:#8a8378}
 
-#card{padding:14px 16px;gap:8px;top:max(92px,calc(env(safe-area-inset-top) + 70px))}
+#card{padding:14px 16px;gap:8px;overflow-y:auto;top:max(92px,calc(env(safe-area-inset-top) + 70px))}
 #card .ch{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #ffffff14;padding-bottom:8px}
 #card .ch b{font:400 16px/1.1 ui-sans-serif,-apple-system,sans-serif;color:#f3efe7}
 #card .ch span{font:500 9px/1 ui-monospace,monospace;letter-spacing:.18em;color:#ffb765;text-transform:uppercase}
@@ -180,6 +186,18 @@ body.tour.tl #lab{opacity:.8!important;transition:opacity .9s}
 #cap .k{font:500 10px/1 ui-monospace,monospace;letter-spacing:.42em;color:#ffb765;text-transform:uppercase;margin-bottom:14px}
 #cap h2{font:200 clamp(30px,4.6vw,58px)/1 ui-sans-serif,-apple-system,"Segoe UI",sans-serif;letter-spacing:.06em;text-transform:uppercase;margin:0 0 14px;color:#f4efe7}
 #cap p{margin:0;color:#c9c1b5;font-size:clamp(13px,1.15vw,16px);line-height:1.55;max-width:52ch;text-shadow:0 1px 12px #000}
+#cap::before{content:"";position:absolute;inset:-26vh -34vw -22vh -20vw;z-index:-1;background:radial-gradient(closest-side,#00000094,#0000007a 25%,#0000004a 50%,#0000001c 75%,#0000)}
+#cap.right::before{inset:-26vh -20vw -22vh -34vw}
+#cap.right{left:auto;right:max(7vw,env(safe-area-inset-right));text-align:right}
+#cap.right p{margin-left:auto}
+#cap.quick{transition:none}
+#cap.quick .k{margin-bottom:10px}
+#cap.quick h2{font-size:clamp(24px,3.2vw,42px);margin:0}
+#odo{position:fixed;left:max(7vw,env(safe-area-inset-left));bottom:calc(4.75vh - 6px);z-index:4;display:flex;gap:2.2em;align-items:baseline;font:500 11px/1 ui-monospace,monospace;letter-spacing:.14em;color:#8f887e;text-transform:uppercase;white-space:nowrap;font-variant-numeric:tabular-nums;opacity:0;transition:opacity 1s;pointer-events:none}
+#odo b{font-weight:500;color:#ffd9a8}
+#odowarp{color:#f4efe7;opacity:0;transition:opacity .4s}
+body.tour #odo{opacity:1}
+@media (max-width:640px){#odo{gap:1.2em;font-size:9px;letter-spacing:.08em}#odokey,#tourx{display:none}}
 #tourx{position:fixed;right:max(4vw,env(safe-area-inset-right));top:calc(9.5vh - 34px);z-index:4;font:500 10px/1 ui-monospace,monospace;letter-spacing:.24em;color:#8f887e;text-transform:uppercase;opacity:0;transition:opacity 1s;pointer-events:none}
 body.tour #tourx{opacity:1}
 #tourbar{position:fixed;left:0;bottom:9.5vh;height:1px;background:#ffb76577;z-index:4;width:0;opacity:0;transition:opacity 1s}
@@ -203,18 +221,32 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 #touch button:active,#touch button.on{background:rgba(255,183,101,.28);color:#fff;border-color:#ffb76588}
 @media (pointer:coarse){#touch{display:grid}}
 
-@media (max-width:680px){
-  #map{width:120px;height:120px;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}
-  #hud,.pop{left:max(14px,env(safe-area-inset-left))}
-  #hud{top:max(14px,env(safe-area-inset-top))}
+@media (max-width:1100px){#tip .hint{display:none}}
+@media (max-width:680px),(max-height:480px){
+  #hud{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}
+  #hud .t{font-size:clamp(13px,4.6vw,22px);white-space:nowrap}
+  #hud .r{flex-wrap:wrap}
+  #hud .mt{flex-basis:100%}
+  #hud .mt:before{content:none}
+  .pop,#card{left:max(14px,env(safe-area-inset-left));top:calc(max(14px,env(safe-area-inset-top)) + 126px);max-height:min(54vh,460px)}
+  #map{width:120px;height:120px;right:max(14px,env(safe-area-inset-right));top:calc(max(14px,env(safe-area-inset-top)) + 126px)}
   #tip{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));
-    flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+    flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-right:28px;
+    -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
   #tip::-webkit-scrollbar{display:none}
   #tip .tb{flex:0 0 auto}
-  #tip .hint,#dp{display:none}
+  #dp{display:none}
+}
+/* phones held sideways: one line fewer in the top bar, panels between the two bars */
+@media (max-height:480px){
+  #hud .mt{flex-basis:auto}
+  #hud .mt:before{content:"· "}
+  #hud .r{flex-wrap:nowrap}
+  .pop,#card{top:calc(max(14px,env(safe-area-inset-top)) + 100px);max-height:calc(100% - 184px)}
+  #map{top:max(14px,env(safe-area-inset-top))}
 }
 @media (pointer:coarse){
-  #d{min-height:44px}
+  #d,#dtour{min-height:44px}
   .q button{min-height:44px;padding:10px 14px}
   .hb,.tb{min-height:44px;padding:7px 10px}
   .pi{min-height:44px;padding:8px 10px}
@@ -253,16 +285,16 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   <p class="sub" id="usub">An ultrarealistic solar system, computed from Keplerian elements and procedural matter. Every world is drawn from mathematics — no textures, no models, no engine.</p>
   <div class="go-row">
     <div><button id="d" type="button"><span></span>Free explore</button><small id="dh">Fly anywhere yourself</small></div>
-    <div><button id="dtour" type="button"><span></span>Cinematic tour</button><small id="dth">A guided, narrated flight through the most beautiful sights</small></div>
+    <div><button id="dtour" type="button"><span></span>Cinematic tour</button><small id="dth">Ride a ray of light from the Sun to Pluto, and back home</small></div>
   </div>
   <div class="q" id="q"><span id="ql">Detail</span><button type="button" aria-pressed="false">High</button><button type="button" aria-pressed="false">Medium</button><button type="button" aria-pressed="false">Low</button></div>
   <div class="keys" id="keys">
-    <b>W A S D</b><div>Fly · <b>Space</b> up · <b>Shift</b> down · <b>Option/Alt</b> fast · <b>Scroll</b> zoom</div>
+    <b>W A S D</b><div>Fly · <b>Space</b> up · <b>Shift</b> down · <b>Ctrl</b> fast · <b>Scroll</b> zoom</div>
     <b>1 – 9, 0</b><div>Travel to Sun, Mercury … Pluto (repeat for moons) · <b>Tab</b> all 66 worlds</div>
-    <b>[ ] · R · G</b><div>Previous / next world · recenter view · <b>\</b> orbit cam · <b>G</b> follow target · <b>Y</b> Grand Tour · <b>B</b> inside Saturn’s rings</div>
+    <b>[ ] · R · G</b><div>Previous / next world · recenter view · <b>\</b> orbit cam · <b>G</b> free view (Q/E roll) · <b>Y</b> cinematic tour · <b>B</b> inside Saturn’s rings</div>
     <b>+ - · , .</b><div>Faster / slower or reverse time · <b>P</b> pause · <b>T</b> real-time Now</div>
     <b>Z X C</b><div>Telescope FOV zoom in / out / reset 50°</div>
-    <b>O L N I</b><div>Orbits · labels · minimap · scientific info</div>
+    <b>O L N I</b><div>Orbit lines · names · minimap · scientific info</div>
     <b>F K U V</b><div>Photo mode (<b>K</b> snapshot inside) · filter · 1:1 true scale</div>
     <b>H M Esc</b><div>Telemetry · sound · menu</div>
   </div>
@@ -271,7 +303,7 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 
 <div id="hud" tabindex="-1">
   <div class="t"><span id="dt">—</span><input id="dp" type="date" min="1800-01-01" max="2100-01-01" aria-label="Jump to date"><button id="bn" class="hb" type="button" title="Jump to real-time UTC (T)" aria-keyshortcuts="T">Now</button><button id="bev" class="hb" type="button" title="Astronomical events" aria-haspopup="dialog" aria-expanded="false">Events</button></div>
-  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (- / ,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" aria-keyshortcuts="P" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (+ / .)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (- / +)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-keyshortcuts="Tab Control+K Meta+K" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button> · <span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></div>
+  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (- / ,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" aria-keyshortcuts="P" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (+ / .)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (- / +)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-keyshortcuts="Tab Control+K Meta+K" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button><span class="mt"><span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></span></div>
 </div>
 <div id="pick" class="pop" role="region" aria-label="World picker">
   <input id="pks" type="search" aria-label="Search worlds and spacecraft" placeholder="Search 66 worlds &amp; probes…">
@@ -320,9 +352,10 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 <div id="tourx" aria-hidden="true">Esc exit · ← → shot · 1–4 speed</div>
 <div id="tourspeed" role="group" aria-label="Tour speed"><button type="button" data-speed="0.5" aria-pressed="false" aria-keyshortcuts="1">0.5×</button><button type="button" data-speed="1" aria-pressed="true" aria-keyshortcuts="2">1×</button><button type="button" data-speed="2" aria-pressed="false" aria-keyshortcuts="3">2×</button><button type="button" data-speed="5" aria-pressed="false" aria-keyshortcuts="4">5×</button></div>
 <div id="tourbar" aria-hidden="true"></div>
+<div id="odo" aria-hidden="true"><span><span id="odokey">Light from the Sun </span><b id="odolight"></b></span><span id="odoau"></span><span id="odowarp"></span></div>
 <div id="sr" class="sr" role="status" aria-live="polite"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="w" role="alert"><h2 id="wt">WebGPU required</h2><p id="wm">This scene needs WebGPU. Try a current Chrome or Edge.</p><p id="wh"></p><div class="wa"><button id="wr" type="button">Reload</button><button id="wl" type="button" hidden>Try Low Detail</button></div></div>
+<div id="w" role="alert"><h2 id="wt">WebGPU required</h2><p id="wm">This browser does not offer WebGPU.</p><p id="wh"></p><div class="wa"><button id="wr" type="button">Reload</button><button id="wl" type="button" hidden>Try Low Detail</button></div></div>
 <noscript><div style="position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:#000;color:#eae6df;padding:24px;text-align:center">Solaris needs JavaScript enabled.</div></noscript>
 <script>/*SCRIPT*/</script>
 </body>

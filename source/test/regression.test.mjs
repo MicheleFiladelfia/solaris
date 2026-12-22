@@ -12,11 +12,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, '../src');
 const pureSources = [
   'constants.js', 'data.js', 'math.js', 'time.js', 'kepler.js', 'lunar.js', 'vsop87-data.js', 'vsop87.js', 'moon-ephemeris.js',
-  'saturnian.js', 'eclipse.js', 'events.js', 'i18n.js', 'orbits.js', 'belts.js', 'star-catalog.js', 'stars.js', 'rings.js', 'shots.js',
+  'saturnian.js', 'eclipse.js', 'events.js', 'i18n.js', 'bodies.js', 'ephemeris.js', 'orbits.js', 'belts.js', 'star-catalog.js', 'stars.js', 'rings.js', 'shots.js',
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, buildRingShadowLut, saturnTauAt, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition };`,
+  `globalThis.__m = { BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -578,126 +578,14 @@ test('ring particles stay inside the ring regions and avoid Saturn gaps', () => 
   assert.equal(particles.length, 2000 * 8);
   for (let i = 0; i < 2000; i++) {
     const radius = particles[i * 8];
-    assert.ok(radius >= 1.108 && radius <= 2.330, `radius ${radius}`);
-    assert.ok(Math.abs(radius - 2.2145) >= 0.0028, `Encke gap ${radius}`);
-    assert.ok(Math.abs(radius - 2.2655) >= 0.0009, `Keeler gap ${radius}`);
-    assert.ok(Math.abs(radius - 1.4565) >= 0.0022, `Maxwell gap ${radius}`);
-    assert.ok(Math.abs(radius - 1.2870) >= 0.0030, `Colombo gap ${radius}`);
+    assert.ok(radius >= 1.110 && radius <= 2.340, `radius ${radius}`);
+    const km = radius * m.SATURN_RADIUS_KM;
+    for (const [start, end] of m.SATURN_GAPS_KM) assert.ok(km <= start || km >= end, `particle at ${km} km in a gap`);
     const offset = particles[i * 8 + 2];
     const sizeKm = particles[i * 8 + 3] * 6371;
     assert.ok(Math.abs(offset) <= 0.0000021, `vertical offset ${offset}`);
     assert.ok(sizeKm > 0 && sizeKm < 11.5, `particle size ${sizeKm} km`);
   }
-});
-
-test('non-axisymmetric 3D Monte Carlo ring LUT is finite and energy-bounded', () => {
-  const lut = m.buildRingShadowLut(16, 8, 4, 64);
-  assert.equal(lut.width, 16);
-  assert.equal(lut.height, 8);
-  assert.equal(lut.depth, 4);
-  assert.equal(lut.data.length, 16 * 8 * 4 * 4);
-  const at = (radius, phiIndex, muRow) => {
-    const x = Math.round((radius - 1.11) / (2.33 - 1.11) * 15);
-    const offset = ((muRow * 8 + phiIndex) * 16 + x) * 4;
-    return [lut.data[offset], lut.data[offset + 1], lut.data[offset + 2]];
-  };
-  for (let z = 0; z < lut.depth; z++) {
-    for (let y = 0; y < lut.height; y++) {
-      for (let x = 0; x < lut.width; x++) {
-        const offset = ((z * 8 + y) * 16 + x) * 4;
-        const T = lut.data[offset];
-        const R = lut.data[offset + 1];
-        const A = lut.data[offset + 2];
-        assert.ok(T >= 0 && T <= 1 && R >= 0 && R <= 1 && A >= 0 && A <= 1);
-        assert.ok(T + R <= 1.000001, `energy ${T + R}`);
-        assert.ok(Math.abs(T + R + A - 1) < 1e-6, `closure ${T + R + A}`);
-      }
-    }
-  }
-  const gapLow = at(2.2145, 0, 0)[0];
-  const gapHigh = at(2.2145, 0, 3)[0];
-  assert.ok(gapLow < gapHigh, `grazing gap ${gapLow} should be darker than normal ${gapHigh}`);
-  let min = 1, max = 0;
-  for (let y = 0; y < 8; y++) {
-    const value = at(1.90, y, 0)[0];
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-  }
-  assert.ok(max - min > 0.005, `B-ring azimuthal variation ${min}..${max}`);
-});
-
-test('Monte Carlo slab transmission is calibrated against the doubling LUT', () => {
-  // Radiometric cross-check: at normal incidence the 3D Monte Carlo
-  // transmittance must track the adding/doubling solution at the same local
-  // optical depth. This is what caught the half-slab (mid-plane start) and the
-  // lateral-escape-as-transmission errors.
-  const profile = m.buildSaturnRingLut(1024);
-  const mc = m.buildRingShadowLut(32, 8, 4, 128);
-  const doubling = m.buildRingDoublingLut(64, 64);
-  const doublingT = (tau) => {
-    const x = Math.max(0, Math.min(63, tau / 4.5 * 63));
-    const i = Math.floor(x);
-    const f = x - i;
-    const row = Math.round(0.8 * 63) * 64 * 4;
-    const t0 = doubling.data[row + i * 4 + 1];
-    const t1 = doubling.data[row + Math.min(63, i + 1) * 4 + 1];
-    return t0 + (t1 - t0) * f;
-  };
-  let maxDiff = 0;
-  for (const radius of [1.5, 1.6, 1.7, 1.8, 1.9, 2.1, 2.2, 2.25]) {
-    const tau = m.saturnTauAt(profile.values, profile.inner, profile.outer, radius, 0);
-    const x = Math.round((radius - profile.inner) / (profile.outer - profile.inner) * 31);
-    const mcT = mc.data[((3 * 8 + 0) * 32 + x) * 4];
-    const diff = Math.abs(mcT - doublingT(tau));
-    maxDiff = Math.max(maxDiff, diff);
-    assert.ok(diff < 0.18, `radius ${radius} tau ${tau.toFixed(2)} MC ${mcT.toFixed(3)} doubling ${doublingT(tau).toFixed(3)}`);
-  }
-  assert.ok(maxDiff < 0.17, `worst radiometric mismatch ${maxDiff.toFixed(3)}`);
-});
-
-test('Monte Carlo transmittance variance decreases with sample count', () => {
-  // Quantitative convergence: the 256-sample LUT is the reference. The
-  // 64-sample estimate must stay within a bounded absolute error, and its
-  // mean error must be strictly larger than the 128-sample estimate.
-  const reference = m.buildRingShadowLut(16, 8, 4, 256);
-  const coarse = m.buildRingShadowLut(16, 8, 4, 64);
-  const fine = m.buildRingShadowLut(16, 8, 4, 128);
-  let coarseMean = 0;
-  let fineMean = 0;
-  let maxError = 0;
-  let count = 0;
-  for (let i = 0; i < reference.data.length; i += 4) {
-    const ref = reference.data[i];
-    const c = Math.abs(coarse.data[i] - ref);
-    const f = Math.abs(fine.data[i] - ref);
-    coarseMean += c;
-    fineMean += f;
-    maxError = Math.max(maxError, c);
-    count++;
-  }
-  coarseMean /= count;
-  fineMean /= count;
-  assert.ok(coarseMean < 0.06, `coarse mean ${coarseMean.toFixed(4)}`);
-  assert.ok(fineMean < 0.05, `fine mean ${fineMean.toFixed(4)}`);
-  assert.ok(fineMean <= coarseMean + 1e-4, `variance not reduced: ${fineMean} vs ${coarseMean}`);
-  assert.ok(maxError < 0.35, `coarse max ${maxError.toFixed(3)}`);
-});
-
-test('Monte Carlo ring LUT converges as samples increase', () => {
-  const coarse = m.buildRingShadowLut(8, 4, 3, 32);
-  const fine = m.buildRingShadowLut(8, 4, 3, 128);
-  assert.equal(coarse.data.length, fine.data.length);
-  let sum = 0;
-  let max = 0;
-  let count = 0;
-  for (let i = 0; i < fine.data.length; i += 4) {
-    const delta = Math.abs(coarse.data[i] - fine.data[i]);
-    sum += delta;
-    max = Math.max(max, delta);
-    count++;
-  }
-  assert.ok(sum / count < 0.12, `mean convergence ${sum / count}`);
-  assert.ok(max < 0.5, `max convergence ${max}`);
 });
 
 test('Hi-Z depth pyramid halves from the half-resolution base to 1x1', () => {
@@ -790,17 +678,17 @@ test('Saturn ring shadow LUT is generated, finite, and preserves the main gaps',
   const lut = m.buildSaturnRingLut(4096);
   assert.equal(lut.values.length, 4096);
   assert.equal(lut.inner, 1.110);
-  assert.equal(lut.outer, 2.330);
+  assert.equal(lut.outer, 2.340);
   for (const value of lut.values) assert.ok(Number.isFinite(value) && value >= 0 && value <= 4.5);
   const sample = (radius) => lut.values[Math.round((radius - lut.inner) / (lut.outer - lut.inner) * 4095)];
   assert.ok(sample(1.9) > 0.8, 'B ring should be optically thick');
-  assert.ok(sample(2.2145) < 0.2, 'Encke gap should be nearly empty');
+  assert.ok(sample(2.2150) < 0.2, 'Encke gap should be nearly empty');
 });
 
 test('Saturn ring optics are physical, not a normalised density', () => {
   const saturn = m.PLANETS.find((planet) => planet.id === 'saturn');
   const [inner, outer, opacity, period] = saturn.ring;
-  // ringDensity() returns a true optical depth for Saturn, so the per-body
+  // the ring profile is a true optical depth for Saturn, so the per-body
   // multiplier must be one; the fourth slot is the particle period at 1 Rp.
   assert.equal(opacity, 1);
   assert.ok(inner > 1 && inner < 1.2, `inner edge ${inner}`);
@@ -828,11 +716,11 @@ test('surface bake covers only worlds whose surface depends on position alone', 
   assert.match(shader, /@compute @workgroup_size\(8, 8, 1\)\s*fn bake\(/);
   assert.match(bake, /BAKE_TEXEL_FOOTPRINT \* \(1 << job\.level\)/);
   // every dispatch stays within the per-frame texel budget (no whole-face hitch)
-  assert.match(bake, /Math\.ceil\(size \* size \/ BAKE_TEXELS_PER_FRAME\)/);
+  assert.match(bake, /Math\.ceil\(size \* size \/ BAKE_TOUR_TEXELS_PER_FRAME\)/);
   assert.match(bake, /dispatchWorkgroups\(Math\.ceil\(job\.size \/ 8\), Math\.ceil\(job\.rows \/ 8\), 1\)/);
   assert.match(shader, /texel\.y >= min\(size, u32\(BK\.b\.z \+ 0\.5\)\)/);
   // and the body pass only skips surf() once a pixel spans a full texel
-  assert.match(shader, /if \(bakeW < 1\.0\) \{\s*s = surf\(/);
+  assert.match(shader, /else if \(bakeW < 1\.0\) \{[\s\S]{0,400}?\n    s = surf\(/);
 });
 
 test('irregular small bodies are ray-marched shapes with a bounded relief amplitude', () => {
@@ -903,6 +791,19 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
   assert.match(html, /min-height:44px/);
   assert.match(html, /id="hud" tabindex="-1"/);
   assert.match(html, /id="dtour"/);
+});
+
+test('the published page carries its licences, share image and platform-safe hints', () => {
+  const html = readFileSync(path.resolve(here, '../../index.html'), 'utf8');
+  assert.match(html, /^<!doctype html>\n<!--\nSolaris/);
+  for (const holder of ['Solaris contributors', 'Sonia Keys', 'Commenthol']) assert.ok(html.includes(holder), holder);
+  // pages.yml rewrites exactly these two into absolute addresses
+  assert.equal(html.split('content="assets/preview.jpg"').length - 1, 2);
+  assert.ok(html.includes('<meta property="og:type"'));
+  assert.ok(readFileSync(path.resolve(here, '../../assets/preview.jpg')).length > 1e4);
+  // Ctrl+W closes the tab outside macOS, so the hint must name Alt there
+  assert.match(m.I18N.en.hint, /<b>Alt<\/b> fast/);
+  assert.match(m.I18N.en.keys[0][1], /<b>Alt<\/b> fast/);
 });
 
 test('English dictionary covers every speed and tooltip', () => {
@@ -999,6 +900,52 @@ test('apparent magnitudes of unresolved worlds match the almanac', () => {
   // Neptune ~7.8
   const nep = m.apparentMagnitude({ id: 'neptune', R: R(24622) }, [30, 0, 0], [1, 0, 0]);
   assert.ok(Math.abs(nep - 7.8) < 0.25, `Neptune ${nep}`);
+});
+
+test('the Sun stays visible through thin rings and is hidden by the dense B ring', () => {
+  const lut = m.buildSaturnRingLut(2048);
+  const R = 9.45;
+  const down = (deg) => [0, Math.cos(deg * Math.PI / 180), -Math.sin(deg * Math.PI / 180)];
+  // camera 0.5 R above the plane, Sun 30 degrees below it, looking outward:
+  // the line meets the plane 0.5/tan(30 deg) = 0.866 R further out along +y
+  const through = (r0) => m.ringLineTransmission(lut.values, 1.11, 2.33, 1.0, [0, (r0 - 0.866) * R, 0.5 * R], down(30), R);
+  const bCore = through(1.80);
+  const cassini = through(1.99);
+  const aRing = through(2.15);
+  assert.ok(bCore < 1e-6, `B core ${bCore}`);
+  assert.ok(cassini > 0.3, `Cassini division ${cassini}`);
+  assert.ok(aRing > 1e-3 && aRing < 0.5, `A ring ${aRing}`);
+  // perceived: saturated through the A ring and the Cassini division, gone behind the B core
+  assert.equal(m.sunThroughRing(aRing), 1);
+  assert.equal(m.sunThroughRing(cassini), 1);
+  assert.ok(m.sunThroughRing(bCore) < 0.2);
+  // a line that misses the rings, or runs parallel to them, is clear
+  assert.equal(m.ringLineTransmission(lut.values, 1.11, 2.33, 1.0, [0, 4 * R, 0.5 * R], down(30), R), 1);
+  // a line that meets the globe before the rings is left to the body occlusion
+  assert.equal(m.ringLineTransmission(lut.values, 1.11, 2.33, 1.0, [0, -1.036 * R, 0.5 * R], down(10), R), 1);
+  assert.equal(m.ringLineTransmission(lut.values, 1.11, 2.33, 1.0, [0, 0, 0.5 * R], [0, 1, 0], R), 1);
+});
+
+test('navigation markers follow apparent magnitude and fade in the solar glare', () => {
+  const deg = Math.PI / 180;
+  const sunRadius = 0.5 * deg;
+  const open = 30 * deg;
+  // Venus (-4) reads as a full dot, Mars from Saturn (+4) as a dim hint
+  assert.equal(m.markerVisibility(-4, open, sunRadius), 1);
+  const mars = m.markerVisibility(4, open, sunRadius);
+  assert.ok(mars > 0.1 && mars < 0.5, `Mars ${mars}`);
+  // fainter worlds never vanish entirely in open sky
+  assert.ok(m.markerVisibility(12, open, sunRadius) > 0.1);
+  // a world a degree from the Sun is lost in its glare
+  assert.equal(m.markerVisibility(-4, 1 * deg, sunRadius), 0);
+  // and comes back monotonically with separation
+  let last = 0;
+  for (let a = 1; a <= 12; a++) {
+    const v = m.markerVisibility(0, a * deg, sunRadius);
+    assert.ok(v >= last, `separation ${a} deg`);
+    last = v;
+  }
+  assert.equal(last, m.markerVisibility(0, open, sunRadius));
 });
 
 test('Halley reaches perihelion on its real dates (1986, 2061)', () => {
@@ -1126,9 +1073,10 @@ test('UX keys cover Solar System far label, unified photo bar, and no EV bias', 
 test('tour Saturn run dives inside physical ring plane without sunFrame tilt', () => {
   const tourSrc = readFileSync(path.join(src, 'tour.js'), 'utf8');
   const saturnStart = tourSrc.indexOf("// --- Saturn:");
-  const uranusStart = tourSrc.indexOf("// --- Uranus");
-  assert.ok(saturnStart >= 0 && uranusStart > saturnStart);
-  const saturnBlock = tourSrc.slice(saturnStart, uranusStart);
+  // (the shot from the planet's shadow that follows is its own run, off the plane)
+  const saturnEnd = tourSrc.indexOf("// --- Behind Saturn");
+  assert.ok(saturnStart >= 0 && saturnEnd > saturnStart);
+  const saturnBlock = tourSrc.slice(saturnStart, saturnEnd);
   assert.doesNotMatch(saturnBlock, /frame:\s*'sunFrame'/);
   assert.match(saturnBlock, /el:\s*0\.000[1-9]/);
 });
@@ -1224,11 +1172,57 @@ test('shaders avoid pow with a possibly negative base and select() over costly p
   }
   const lib = readFileSync(path.join(src, 'shader-lib.js'), 'utf8');
   assert.match(lib, /fn sqr\(x: f32\) -> f32 \{ return x \* x; \}/);
-  // Saturn's ring shadow reads the LUT only: select() would run saturnRingTau too
-  assert.doesNotMatch(lib, /select\(ringDensityCoarse/);
+  // Saturn's ring shadow reads the LUT only: select() would run the procedural profile too
+  assert.doesNotMatch(lib, /select\(ringDensity\(/);
   const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
   assert.doesNotMatch(bodies, /select\(shadowCast|select\(1\.0, ringShadow/);
   assert.match(bodies, /if \(sunSide > 0\.0\) \{/);
+});
+
+test('tour is cut to the beat, varied, and never averages across a cut', () => {
+  const tour = readFileSync(path.join(src, 'tour.js'), 'utf8');
+  const music = readFileSync(path.join(src, 'music.js'), 'utf8');
+  const scope = vm.createContext({});
+  const table = tour.slice(tour.indexOf('const TOUR_BEAT'), tour.indexOf('const TOUR_DEFAULT_KEY'));
+  vm.runInContext(`const PI = Math.PI, TOUR_ECLIPSE_RATE = 1 / 2880, MUSIC_BPM = ${music.match(/MUSIC_BPM = (\d+)/)[1]};\n${table}\nglobalThis.keys = TOUR_KEYS; globalThis.beat = TOUR_BEAT;`, scope);
+  const { keys, beat } = scope;
+  const ids = new Set(['sun', ...[m.PLANETS, m.DWARFS, m.MOONS].flatMap((list) => list.map((body) => body.id))]);
+  let beats = 0;
+  let caption = 0;
+  let sameShot = 0;
+  keys.forEach((key, i) => {
+    assert.ok(ids.has(key.body), key.body);
+    assert.ok(Number.isInteger(key.beats) && key.beats >= 0, `${key.body} key ${i}: whole beats`);
+    // a cut is instantaneous: the key before it holds no time, and no other key may
+    if (i) assert.equal(keys[i - 1].beats === 0, !!key.cut, `${key.body} key ${i}: a cut follows a 0-beat key`);
+    if (i && (key.body !== keys[i - 1].body || key.cut || key.shot)) sameShot = 0;
+    assert.ok(sameShot * beat < 25, `${key.body}: a single shot longer than 25 s`);
+    sameShot += key.beats;
+    if (key.cap) {
+      assert.ok(key.cap.t && (key.cap.quick || key.cap.p));
+      // something new to read or see at least every 15 s
+      assert.ok((beats - caption) * beat < 15, `${key.body}: ${(beats - caption) * beat} s without a new sight`);
+      caption = beats;
+    }
+    beats += key.beats;
+  });
+  const total = beats * beat;
+  assert.ok(total > 170 && total < 215, `tour length ${total}`);
+  assert.ok(keys.filter((key) => key.cut).length >= 15);
+  assert.ok(new Set(keys.map((key) => key.body)).size >= 18);
+  // the pose filter closes at a cut, and what eases lands at once
+  assert.match(tour, /for \(const cut of tourPlan\.cuts\) reach = min\(reach, abs\(t - cut\) \/ 1\.21\)/);
+  assert.match(tour, /function tourCrossCut\(t\)[\s\S]*settleWorldForTeleport\(\);[\s\S]*exposure = exposureTarget = tourExposureAt\(t\)/);
+  assert.match(tour, /reducedMotion\) return q;/); // no rumble with reduced motion
+  // sections used by the keys exist, and each is eight bars of playable chords
+  const sections = vm.runInContext(`${music.slice(music.indexOf('const MUSIC_SECTIONS'), music.indexOf('const MUSIC_BLOOM_CHORD'))}\nMUSIC_SECTIONS`, scope);
+  for (const key of keys) if (key.section != null) assert.ok(sections[key.section]);
+  for (const section of sections) {
+    assert.equal(section.length, 8);
+    for (const bar of section) assert.ok(bar.chord.length === 5 && bar.bass >= 28 && bar.bass < bar.chord[0]);
+  }
+  const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
+  for (const id of ['odo', 'odokey', 'odolight', 'odoau', 'odowarp']) assert.match(html, new RegExp(`id="${id}"`));
 });
 
 test('tour eclipse of 20 March 2034 is total over Chad and the tour wires speed and music', () => {
@@ -1265,11 +1259,20 @@ test('tour eclipse of 20 March 2034 is total over Chad and the tour wires speed 
   assert.ok(build.indexOf("'audio.js'") < build.indexOf("'music.js'"), 'music.js follows audio.js');
 });
 
-test('Saturn ring sheet dissolves into fragments without being cut out in front of the planet', () => {
+test('Saturn ring sheet stays closed until the camera is among its fragments', () => {
   const shader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
   assert.match(shader, /let behind = select\(1e-9, depthOf\(planetHit\.x \/ rdoELen/);
-  assert.match(shader, /o\.d = select\(depthOf\(t, rd\), behind, nearA < 0\.999\)/);
-  assert.doesNotMatch(shader, /near \*= near \* near;/);
+  assert.match(shader, /let below = max\(depthOf\(t \* \(1\.0 \+ /);
+  // from 9,000 km up the planet must not show through the B ring, nor the A ring seen aslant
+  assert.equal(m.ringSheetPresence(0.15, 0.15, 2.5), 1);
+  assert.equal(m.ringSheetPresence(0.05, 0.02, 0.5), 1);
+  // among the fragments a dense or grazing sheet still hides what is behind; a thin one opens
+  assert.ok(m.ringSheetPresence(0.0005, 0.0004, 3) > 0.9);
+  assert.ok(m.ringSheetPresence(0.0005, 0.0004, 0.3) < 0.4);
+  // JS twin and shader share their constants
+  const twin = readFileSync(path.join(src, 'rings.js'), 'utf8');
+  assert.match(shader, /log2\(0\.0022\)\) \/ \(log2\(0\.024\) - log2\(0\.0022\)\)/);
+  assert.match(twin, /log2\(0\.0022\)\) \/ \(Math\.log2\(0\.024\) - Math\.log2\(0\.0022\)\)/);
 });
 
 test('fly-to, wheel and orbit glide: curved log-polar travel, eased input, zoom to cursor', () => {
@@ -1358,17 +1361,39 @@ test('Cassini 8192-texel multi-channel ring LUT, mip chain, and two-sided ring p
   assert.ok(at(1.190).dust > 0.7 && at(1.190).tau < 0.08, 'D ring faint and dusty');
   const c = at(1.36);
   assert.ok(c.tau > 0.04 && c.tau < 0.35, `C ring tau ${c.tau}`);
-  assert.ok(at(1.4565).tau < 0.15 && at(1.4577).tau > 0.45, 'Maxwell gap and ringlet');
-  assert.ok(at(1.2870).tau < 0.15 && at(1.2882).tau > 0.45, 'Colombo gap and Titan ringlet');
+  // named features sit at their measured radii (PDS Ring-Moon Systems Node)
+  const km = (value) => at(value / m.SATURN_RADIUS_KM);
+  for (const [start, end] of m.SATURN_GAPS_KM) {
+    if (end - start < 60) continue; // narrower than a handful of texels
+    const mid = m.SATURN_RINGLETS_KM.some(([a, b]) => a < (start + end) / 2 + 20 && b > (start + end) / 2 - 20)
+      ? start + (end - start) * 0.2 : (start + end) / 2;
+    assert.ok(km(mid).tau < 0.06, `gap at ${mid} km: tau ${km(mid).tau}`);
+  }
+  assert.ok(km(77878).tau > 1.5, 'Titan ringlet');
+  assert.ok(km(87510).tau > 1, 'Maxwell ringlet');
+  assert.ok(km(117815).tau > 0.8, 'Huygens ringlet');
+  assert.ok(km(120057).tau > 0.6, 'Laplace ringlet');
+  // the steps between the regions: C -> B, B -> Cassini Division, A -> Roche
+  assert.ok(km(91900).tau < 0.45 && km(92150).tau > 0.8, 'B ring inner edge');
+  assert.ok(km(117500).tau > 0.4 && km(117640).tau < 0.1, 'B ring outer edge');
+  assert.ok(km(136700).tau > 0.35 && km(136850).tau < 0.02, 'A ring outer edge');
+  const mean = (from, to) => {
+    let sum = 0;
+    let n = 0;
+    for (let x = from; x < to; x += 9) { sum += km(x).tau; n++; }
+    return sum / n;
+  };
+  assert.ok(mean(92500, 99000) > 1.0 && mean(92500, 99000) < 1.6, `B1 ${mean(92500, 99000)}`);
+  assert.ok(mean(104000, 110000) > 3.0 && mean(104000, 110000) < 4.2, `B3 ${mean(104000, 110000)}`);
+  assert.ok(mean(110000, 116500) > 2.0 && mean(110000, 116500) < 3.0, `B4 ${mean(110000, 116500)}`);
+  assert.ok(mean(75000, 90000) > 0.05 && mean(75000, 90000) < 0.2, `C ring ${mean(75000, 90000)}`);
+  assert.ok(mean(118000, 121500) > 0.05 && mean(118000, 121500) < 0.2, `Cassini Division ${mean(118000, 121500)}`);
   const b3 = at(1.78);
   assert.ok(b3.tau > 2.2 && b3.warm > 0.3, `B3 opaque core tau=${b3.tau} warm=${b3.warm}`);
   assert.ok(at(1.987).tau > 0.04 && at(1.987).tau < 0.28, 'Cassini triple band smoky sheet');
-  assert.ok(at(1.9535).tau < 0.15 && at(1.9562).tau > 0.40, 'Huygens gap and ringlet');
   const a = at(2.12);
   assert.ok(a.tau > 0.35 && a.tau < 0.80, `A ring tau ${a.tau}`);
-  assert.ok(at(2.2145).tau < 0.10, 'Encke gap empty');
-  assert.ok(at(2.2655).tau < 0.15, 'Keeler gap empty');
-  const f = at(2.3245);
+  const f = km(140224);
   assert.ok(f.tau > 0.05 && f.dust > 0.80, `F ring tau=${f.tau} dust=${f.dust}`);
 
   const chain = m.buildSaturnRingMipChain(8192);
@@ -1382,6 +1407,466 @@ test('Cassini 8192-texel multi-channel ring LUT, mip chain, and two-sided ring p
   const bodiesShader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
   assert.match(bodiesShader, /fn spiralWave\(/);
   assert.match(bodiesShader, /let gTrans = aT \* exp\(-min\(aT, bT\)\) \* ratioT;/);
-  assert.match(bodiesShader, /let fCore = rring\(/);
+  // the transfer is shaded at several radii across a pixel, then averaged
+  assert.match(bodiesShader, /for \(var i = 0; i < taps; i\+\+\)/);
+  assert.match(bodiesShader, /fn ringMoonShadow\(/);
   assert.match(bodiesShader, /satShine: vec4f/);
+});
+
+test('persistent ring & belt boulder cascades eliminate inner deletion, depth pop, and wire far impostor LOD', () => {
+  const body = { pos: [0, 0, 0], R: 10, ring: [1.11, 2.33, 0.9] };
+  const pole = [0, 0, 1];
+  assert.equal(m.distanceToRing(body, pole, 18, 0, 0), 0);
+  assert.ok(Math.abs(m.distanceToRing(body, pole, 18, 0, 2.5) - 2.5) < 1e-9);
+  assert.ok(Math.abs(m.distanceToRing(body, pole, 26.3, 0, 4.0) - Math.hypot(4.0, (2.63 - 2.33) * 10)) < 1e-6);
+  assert.ok(Math.abs(m.distanceToRing(body, pole, 9.1, 0, -3.0) - Math.hypot(-3.0, (1.11 - 0.91) * 10)) < 1e-6);
+
+  const bodiesShader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const ringNear = bodiesShader.slice(bodiesShader.indexOf('const W_RINGNEAR'));
+  assert.doesNotMatch(ringNear, /if \(level > 0u\) \{\s*fade \*=/);
+  assert.doesNotMatch(ringNear, /select\(1e-9,\s*depthOf/);
+  assert.match(ringNear, /@vertex fn vsFar\(/);
+  assert.match(ringNear, /@fragment fn fsFar\(/);
+  assert.match(ringNear, /slotsPerRev/);
+
+  const sceneShader = readFileSync(path.join(src, 'shader-scene.js'), 'utf8');
+  const beltNear = sceneShader.slice(sceneShader.indexOf('const W_BELTNEAR'));
+  assert.doesNotMatch(beltNear, /if \(level > 0u\) \{\s*fade \*=/);
+  assert.doesNotMatch(beltNear, /select\(1e-9,\s*depthOf/);
+  assert.match(beltNear, /@vertex fn vsFar\(/);
+  assert.match(beltNear, /@fragment fn fsFar\(/);
+
+  const instances = readFileSync(path.join(src, 'scene-instances.js'), 'utf8');
+  assert.match(instances, /BELT_NEAR_LEVELS = 6/);
+  assert.match(instances, /distanceToRing\(body, pole/);
+
+  const pipelines = readFileSync(path.join(src, 'gpu-pipelines.js'), 'utf8');
+  assert.match(pipelines, /ringNearFarPipeline = createScenePipeline\(W_RINGNEAR, 'vsFar', 'fsFar'/);
+  assert.match(pipelines, /beltNearFarPipeline = createScenePipeline\(W_BELTNEAR, 'vsFar', 'fsFar'/);
+
+  const renderer = readFileSync(path.join(src, 'renderer.js'), 'utf8');
+  assert.match(renderer, /setPipeline\(ringNearFarPipeline\)[\s\S]*setPipeline\(ringNearPipeline\)/);
+  assert.match(renderer, /setPipeline\(beltNearFarPipeline\)[\s\S]*setPipeline\(beltNearPipeline\)/);
+});
+
+test('spatial grids match brute-force geographic lookups across random and boundary coordinates', () => {
+  const bodiesShader = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const cut = bodiesShader.indexOf('const W_BODY_COMMON');
+  assert.ok(cut > 0);
+  const gridCtx = vm.createContext({
+    console,
+    window: {},
+    navigator: { language: 'en-US' },
+    localStorage: { getItem: () => null },
+  });
+  vm.runInContext(
+    code + '\n' + bodiesShader.slice(0, cut)
+    + '\nglobalThis.__g = { CITY_HUBS_DATA, CITY_GRID, LIT_REGIONS_DATA, EARTH_DESERTS_DATA, EARTH_FORESTS_DATA, EARTH_HIGHLANDS_DATA, MARS_DARK_DATA, MARS_BRIGHT_DATA, MOON_MARIA_DATA, buildRegionMaskGrid, packRegion, geoDirJS };',
+    gridCtx
+  );
+  const g = gridCtx.__g;
+
+  const litGrid = g.buildRegionMaskGrid(g.LIT_REGIONS_DATA, 1.25);
+  const desGrid = g.buildRegionMaskGrid(g.EARTH_DESERTS_DATA, 1.30);
+  const forGrid = g.buildRegionMaskGrid(g.EARTH_FORESTS_DATA, 1.35);
+  const highGrid = g.buildRegionMaskGrid(g.EARTH_HIGHLANDS_DATA, 1.30);
+  const marsDarkGrid = g.buildRegionMaskGrid(g.MARS_DARK_DATA, 1.88);
+  const marsBrightGrid = g.buildRegionMaskGrid(g.MARS_BRIGHT_DATA, 1.35);
+  const moonGrid = g.buildRegionMaskGrid(g.MOON_MARIA_DATA, 1.75);
+
+  const dlonJS = (a, b) => {
+    const d = a - b;
+    return d - 2 * Math.PI * Math.round(d / (2 * Math.PI));
+  };
+  const geoRegionFastJS = (lat, lon, r) => Math.hypot(dlonJS(lon, r[1]) * r[2], (lat - r[0]) * r[3]);
+  const regionCellJS = (lat, lon) => {
+    const ix = Math.min(Math.max(Math.floor((lon + Math.PI) * (18 / (2 * Math.PI))), 0), 17);
+    const iy = Math.min(Math.max(Math.floor((lat + Math.PI * 0.5) * (9 / Math.PI)), 0), 8);
+    return iy * 18 + ix;
+  };
+  const smoothstep = (e0, e1, x) => {
+    const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  // Deterministic PRNG + poles, antimeridian, equator, prime meridian, and grid borders
+  let seed = 0x12345678;
+  const rnd = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const pts = [];
+  for (let i = 0; i < 5000; i++) {
+    pts.push([(rnd() - 0.5) * 180, (rnd() - 0.5) * 360]);
+  }
+  for (const latD of [-90, -89.99, -80, -60, -40, -20, 0, 20, 40, 60, 80, 89.99, 90]) {
+    for (const lonD of [-180, -179.99, -120, -60, 0, 60, 120, 179.99, 180]) {
+      pts.push([latD, lonD]);
+    }
+  }
+
+  const packedSets = [
+    ['lit', g.LIT_REGIONS_DATA, litGrid, 1.25, 0],
+    ['earthDeserts', g.EARTH_DESERTS_DATA, desGrid, 1.30, 0],
+    ['earthForests', g.EARTH_FORESTS_DATA, forGrid, 1.35, 0],
+    ['earthHighlands', g.EARTH_HIGHLANDS_DATA, highGrid, 1.30, 0],
+    ['marsDark', g.MARS_DARK_DATA, marsDarkGrid, 1.45, -0.40], // includes worst-case fbmC rag * 0.75 <= -0.375
+    ['marsBright', g.MARS_BRIGHT_DATA, marsBrightGrid, 1.35, 0],
+  ];
+
+  for (const [label, raw, grid, cutoff, worstShift] of packedSets) {
+    const packed = raw.map(g.packRegion);
+    for (const [latD, lonD] of pts) {
+      const lat = latD * m.DEG;
+      const lon = lonD * m.DEG;
+      const mask = grid[regionCellJS(lat, lon)];
+      for (let i = 0; i < packed.length; i++) {
+        if (geoRegionFastJS(lat, lon, packed[i]) + worstShift < cutoff) {
+          assert.ok((mask & (1 << i)) !== 0, `${label}[${i}] missed at (${latD.toFixed(2)}, ${lonD.toFixed(2)})`);
+        }
+      }
+    }
+  }
+
+  // City hub cells (10x10 deg) equivalence vs brute-force across all points
+  for (const [latD, lonD] of pts) {
+    const cosLat = Math.max(Math.cos(latD * m.DEG), 0.2);
+    const hx = Math.min(Math.max(Math.floor((lonD + 180) * 0.1), 0), 35);
+    const hy = Math.min(Math.max(Math.floor((latD + 90) * 0.1), 0), 17);
+    const cell = g.CITY_GRID.cells[hy * 36 + hx];
+    const off = cell >>> 8;
+    const cnt = cell & 255;
+    let hubGrid = 0, coreGrid = 0;
+    for (let k = 0; k < cnt; k++) {
+      const [hLat, hLon, hRad, hW] = g.CITY_HUBS_DATA[g.CITY_GRID.idx[off + k]];
+      let dx = lonD - hLon;
+      dx = (dx - 360 * Math.round(dx / 360)) * cosLat;
+      const dy = latD - hLat;
+      const d2 = (dx * dx + dy * dy) / (hRad * hRad);
+      if (d2 < 9) {
+        hubGrid += Math.exp(-d2 * 1.4) * hW;
+        coreGrid += Math.exp(-d2 * 9.0) * hW;
+      }
+    }
+    let hubBrute = 0, coreBrute = 0;
+    for (const [hLat, hLon, hRad, hW] of g.CITY_HUBS_DATA) {
+      let dx = lonD - hLon;
+      dx = (dx - 360 * Math.round(dx / 360)) * cosLat;
+      const dy = latD - hLat;
+      const d2 = (dx * dx + dy * dy) / (hRad * hRad);
+      if (d2 < 9) {
+        hubBrute += Math.exp(-d2 * 1.4) * hW;
+        coreBrute += Math.exp(-d2 * 9.0) * hW;
+      }
+    }
+    assert.ok(Math.abs(hubGrid - hubBrute) < 1e-12 && Math.abs(coreGrid - coreBrute) < 1e-12, `city mismatch at (${latD.toFixed(2)}, ${lonD.toFixed(2)})`);
+  }
+
+  // Lunar maria: the masked smooth union must match the full one, including
+  // the most negative shoreline offset (about -0.32)
+  const mareAt = (lat, lon, mask) => {
+    let sumE = 0, sumW = 0;
+    g.MOON_MARIA_DATA.forEach((row, i) => {
+      if (!(mask & (1 << i))) return;
+      const e = Math.exp(-6 * geoRegionFastJS(lat, lon, g.packRegion(row)));
+      sumE += e;
+      sumW += e * row[4];
+    });
+    return sumE > 1e-5 ? smoothstep(1.17, 0.85, -Math.log(sumE) / 6 - 0.32) * sumW / sumE : 0;
+  };
+  assert.ok(g.MOON_MARIA_DATA.length <= 32);
+  for (const [latD, lonD] of pts) {
+    const lat = latD * m.DEG, lon = lonD * m.DEG;
+    const diff = Math.abs(mareAt(lat, lon, moonGrid[regionCellJS(lat, lon)]) - mareAt(lat, lon, -1));
+    assert.ok(diff < 0.05, `moon maria differ by ${diff.toFixed(3)} at (${latD.toFixed(2)}, ${lonD.toFixed(2)})`);
+  }
+});
+
+test('Uni 88-float layout, split body pipelines, and W_GLOW lossless guards stay wired', () => {
+  const buffers = readFileSync(path.join(src, 'gpu-buffers.js'), 'utf8');
+  const uniforms = readFileSync(path.join(src, 'scene-uniforms.js'), 'utf8');
+  const lib = readFileSync(path.join(src, 'shader-lib.js'), 'utf8');
+  const pipelines = readFileSync(path.join(src, 'gpu-pipelines.js'), 'utf8');
+  const instances = readFileSync(path.join(src, 'scene-instances.js'), 'utf8');
+  const renderer = readFileSync(path.join(src, 'renderer.js'), 'utf8');
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+
+  assert.match(buffers, /uniformFloats\s*=\s*new Float32Array\(92\)/);
+  assert.match(uniforms, /uniforms\[76\]\s*=[\s\S]*uniforms\[77\]\s*=[\s\S]*uniforms\[78\]\s*=/);
+  assert.match(uniforms, /uniforms\[80\]\s*=\s*sunGlareScale/);
+  assert.match(lib, /solar:\s*vec4f/);
+  assert.match(lib, /sunx:\s*vec4f/);
+  assert.match(lib, /sunv:\s*vec4f/);
+  // the GPU disc test lands in U.sunv.w (float 87), after the CPU upload
+  assert.match(renderer, /copyBufferToBuffer\(sunVisBuffer,\s*0,\s*uniformBuffer,\s*87 \* 4/);
+  assert.match(uniforms, /uniforms\[81\]\s*=\s*sunBodyOcclusion/);
+  assert.match(lib, /fn shadowCastMasked\(/);
+
+  assert.match(pipelines, /\[W_BODY, W_BODY_EARTH, W_BODY_GIANT\]\.map/);
+  assert.match(pipelines, /bodyEarthPipeline = generic\(1\)/);
+  assert.match(pipelines, /bodyGiantPipeline = generic\(2\)/);
+  assert.match(instances, /opaquePipeKind/);
+  assert.match(renderer, /pipes\s*=\s*\[bodyPipeline,\s*bodyEarthPipeline,\s*bodyGiantPipeline\]/);
+
+  const glow = bodies.slice(bodies.indexOf('const W_GLOW ='));
+  assert.match(glow, /skipAtmo/);
+  assert.match(glow, /casterMask/);
+  assert.match(glow, /shadowCastMasked\(/);
+  assert.match(glow, /ringPossible/);
+  assert.match(glow, /if \(nlcW > 0\.0\)/);
+  // The far glare is also drawn over the solar disc (x < 1): an unclamped
+  // exp(-(x - 1) * 130) overflows to infinity there and turns into NaN.
+  const sun = readFileSync(path.join(src, 'shader-sun.js'), 'utf8');
+  assert.match(sun, /let up = max\(x - 1\.0, 0\.0\);/);
+  assert.match(sun, /return exp\(-up \/ scale\)/);
+  assert.match(sun, /let r1 = max\(x, 1\.0\);/);
+});
+
+test('Earth weather follows the climatology and totality shows the corona', () => {
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const earth = bodies.slice(bodies.indexOf('const W_BODY_EARTH ='), bodies.indexOf('const W_BODY_GIANT ='));
+  const glow = bodies.slice(bodies.indexOf('const W_GLOW ='), bodies.indexOf('const W_RING ='));
+
+  // the shader loops over the whole climate table: arid, then wet, then decks
+  const table = bodies.match(/const EARTH_CLIMATE_DATA = \[([\s\S]*?)\n\];/)[1];
+  const rows = [...table.matchAll(/\[(-?[\d.]+), (-?[\d.]+), ([\d.]+), ([\d.]+)\]/g)].map((r) => r.slice(1, 5).map(Number));
+  const arid = Number(bodies.match(/EARTH_ARID_COUNT = (\d+)/)[1]);
+  const wet = Number(bodies.match(/EARTH_WET_COUNT = (\d+)/)[1]);
+  const loop = Number(earth.match(/i < (\d+); i\+\+\) \{\s*let d = geoRegionFast\(cLat, cLon, EARTH_CLIMATE\[i\]\)/)[1]);
+  assert.equal(rows.length, loop);
+  assert.ok(arid + wet < rows.length);
+  for (const [lat, lon, w, h] of rows) assert.ok(Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && w > 0 && h > 0);
+  for (const [lat] of rows.slice(arid, arid + wet)) assert.ok(Math.abs(lat) < 10, 'rain forests straddle the equator');
+
+  assert.match(earth, /let sys = earthWeather\(cp\);/);
+  // relief comes from the highland table, not from the distance to the coast
+  assert.match(earth, /let rugged = max\(plateau, 0\.10\);/);
+  // over the disc the Rayleigh veil has the physical gain (pi)
+  assert.match(glow, /gain = mix\(3\.1416, 6\.6,/);
+  // a hidden photosphere switches the glare off, but not the corona
+  assert.match(glow, /let totality = far \* smoothstep\(0\.02, 0\.0, U\.sunx\.y\) \* U\.sunx\.z;/);
+  assert.match(glow, /\(far < 0\.999 \|\| totality > 0\.0\) && x < 4\.5/);
+});
+
+test('Pluto and Titan: mapped geography and a continuous limb haze', () => {
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const shots = readFileSync(path.join(src, 'shots.js'), 'utf8');
+  const tour = readFileSync(path.join(src, 'tour.js'), 'utf8');
+  const glow = bodies.slice(bodies.indexOf('const W_GLOW ='), bodies.indexOf('const W_RING ='));
+  const start = bodies.indexOf('// Geography from the New Horizons map');
+  const pluto = bodies.slice(start, bodies.indexOf('if (kind == 5u)', start));
+
+  // the pose, the tour and the shader must agree on where the heart is
+  const lonShader = Number(pluto.match(/let u = dlon\(lon, radians\(([\d.]+)\)\)/)[1]);
+  const lonPose = Number(shots.match(/name === 'pluto'\) return \[(-?[\d.]+)/)[1]) * 180 / Math.PI;
+  const lonTour = Number(tour.match(/heart: \(\) => \[(-?[\d.]+)/)[1]) * 180 / Math.PI;
+  assert.ok(Math.abs(lonPose - lonShader) < 10 && Math.abs(lonTour - lonShader) < 10);
+
+  // haze: evaluated at the limb height, never as discrete shells or marched
+  assert.match(glow, /let limbHaze = kind == 10u \|\| kind == 15u;/);
+  assert.match(glow, /let skipAtmo = limbHaze \|\|/);
+  assert.doesNotMatch(glow, /let hitK = raySphere/);
+  // layers fade before they alias
+  assert.match(glow, /smoothstep\(0\.15, 0\.40, px \/ 0\.0092\)/);
+});
+
+test('moon orbit paths are stored relative to their planet', () => {
+  const orbits = readFileSync(path.join(src, 'orbits.js'), 'utf8');
+  const build = orbits.slice(orbits.indexOf('function buildMoonOrbitPaths'));
+  assert.doesNotMatch(build, /parent\.pos/);
+  const scene = readFileSync(path.join(src, 'shader-scene.js'), 'utf8');
+  assert.match(scene, /select\(-U\.origin\.xyz, C\.anchor\.xyz, moon\)/);
+  assert.match(scene, /P\[ii \* stride \+ vi\]\.xyz \+ PVU\.anchor\.xyz/);
+});
+
+test('filtered noise fades in and Jupiter keeps its Red Spot clean', () => {
+  const lib = readFileSync(path.join(src, 'shader-lib.js'), 'utf8');
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const shots = readFileSync(path.join(src, 'shots.js'), 'utf8');
+  // fbmC normalises by the surviving weight: without this fade the first
+  // resolved octave appears at full contrast as a hard-edged disc
+  const fbmC = lib.slice(lib.indexOf('fn fbmC('), lib.indexOf('struct Crater'));
+  assert.match(fbmC, /smoothstep\(1\.0, 0\.55, fp \* 3\.4\)/);
+  // the spot's outline follows the true latitude, and no small oval crosses it
+  assert.match(bodies, /gdy = lat \+ 0\.385 \+ \(latW - lat\) \* 0\.10/);
+  assert.match(bodies, /let clear = smoothstep\(1\.3, 2\.1, ge\)/);
+  // the pose must look at the spot, not between it and the Sun
+  const bias = Number(shots.match(/'jupitergrs'\) return \[\.\.\.TOUR_FEATURES\.grs\(t\), ([\d.]+)\]/)[1]);
+  assert.ok(bias < 0.15);
+});
+
+test('baked noise fields match the shaders that read them', () => {
+  const field = readFileSync(path.join(src, 'field-bake.js'), 'utf8');
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const lib = readFileSync(path.join(src, 'shader-lib.js'), 'utf8');
+  const bindings = readFileSync(path.join(src, 'gpu-bindings.js'), 'utf8');
+  const uniforms = readFileSync(path.join(src, 'scene-uniforms.js'), 'utf8');
+  const kinds = new Map(JSON.parse(field.match(/FIELD_KINDS = new Map\((\[\[.*\]\])\);/)[1]));
+  const maxLayers = Number(field.match(/FIELD_MAX_LAYERS = (\d+)/)[1]);
+  const shaders = [
+    bodies.slice(bodies.indexOf('const W_BODY = '), bodies.indexOf('const W_BAKE = ')),
+    bodies.slice(bodies.indexOf('const W_BODY_EARTH = ')).split('`;')[0],
+    bodies.slice(bodies.indexOf('const W_BODY_GIANT = ')).split('`;')[0],
+  ];
+  for (const [kind, [family, layers]] of kinds) {
+    assert.ok(layers <= maxLayers, `kind ${kind}`);
+    assert.match(shaders[family], /fn fieldTexel\(kind: u32, layer: u32, p: vec3f, seed: f32\) -> vec4f/);
+  }
+  // a baked octave must be evaluated at the point, stretch and offset it had:
+  // every fbmLF/fbmCF call names coordinates that a fieldTexel() also bakes
+  const calls = [...bodies.matchAll(/fbm[LC]F\([\w.]+, (\d), ((?:[^(),]|\([^()]*\))+), /g)];
+  assert.ok(calls.length >= 35, `${calls.length} calls`);
+  const baked = new Set([...bodies.matchAll(/lowOctaves\(((?:[^(),]|\([^()]*\))+), (\d)\)/g)]
+    .map(([, at, k]) => `${k} ${at}`));
+  for (const [, k, at] of calls) {
+    const key = `${k} ${at.replace(/^(sph|cpw|cpSh|sys\.p)\b/, 'p')}`;
+    const known = baked.has(key) || (at.startsWith('fold') && baked.has(`${k} eddies`));
+    assert.ok(known, `not baked: ${key}`);
+  }
+  // only where a texel is finer than the octaves it replaces, and only when ready
+  assert.match(bodies, /U\.sunx\.w > 0\.5 && u32\(U\.sunx\.w \+ 0\.5\) == id \+ 1u && fp < FIELD_MAX_FP/);
+  assert.match(lib, /@binding\(16\) var tField: texture_cube_array<f32>/);
+  assert.match(bindings, /binding: 16, resource: fieldView/);
+  assert.match(uniforms, /uniforms\[83\] = fieldSlotUniform\(\)/);
+  // baked a slice per frame, never a whole cubemap at once
+  assert.match(field, /budget = headlessMode \? Infinity : FIELD_TEXELS_PER_FRAME/);
+});
+
+test('the night side is skipped only where it is provably black', () => {
+  const lib = readFileSync(path.join(src, 'shader-lib.js'), 'utf8');
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const rule = lib.slice(lib.indexOf('fn nightIsBlack('), lib.indexOf('fn kindOf('));
+  // relief at its clamp (0.65) must not bring the pixel back to the lit band (ndl > -0.02)
+  const limit = Number(rule.match(/ndl < (-[\d.]+)/)[1]);
+  const strength = Math.max(...bodies.match(/bumpStrength = select\(([\d.]+), ([\d.]+)/).slice(1).map(Number));
+  assert.ok((limit + 0.65 * strength) / Math.hypot(1, 0.65 * strength) < -0.02, 'could still be lit');
+  // the brightest starlight fill that passes ends under half a display level
+  const exposed = Number(rule.match(/b\.s\.x < ([\d.]+)/)[1]);
+  const aces = (x) => (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  assert.ok(aces(exposed) * 12.92 * 255 < 1);
+  // other display transforms and photo filters may lift the blacks
+  assert.match(rule, /U\.tone\.x < 0\.5 && U\.fx\.w < 0\.5/);
+  // lit nights are never skipped: moons (planetshine), Io, Venus, Saturn
+  assert.match(bodies, /nightOnly = !irregular && kind != 2u && kind != 11u && b\.m1\.w < 0\.0 && nightIsBlack/);
+  assert.match(bodies, /if \(!nightOnly \|\| aurora \|\| thunder \|\| cityLights/);
+});
+
+test('value noise keeps the cell hash and its order of operations', () => {
+  const lib = readFileSync(path.join(src, 'shader-lib.js'), 'utf8');
+  // fract() of a product near 20000 magnifies rounding: another order moves the clouds
+  assert.match(lib, /let d = x \* \(y \+ 33\.33\) \+ y \* \(z \+ 33\.33\) \+ z \* \(x \+ 33\.33\);\s*return fract\(\(\(x \+ d\) \+ \(y \+ d\)\) \* \(z \+ d\)\);/);
+});
+
+test('every orbit line runs through the centre of its body', () => {
+  if (!m.BODY.length) m.buildBodies();
+  const epoch = 9800;
+  const hit = new Float64Array(4);
+  // the point the shader draws at the pinned fraction, before the offset
+  const drawn = (line, base, segments, t) => {
+    const k = Math.min(Math.floor(t * segments), segments - 1);
+    const f = t * segments - k;
+    return [0, 1, 2].map((a) => line[base + k * 4 + a] + (line[base + (k + 1) * 4 + a] - line[base + k * 4 + a]) * f);
+  };
+  const check = (name, line, base, segments, position, hint, limit) => {
+    m.anchorPath(line, base, segments, position, hint, hit);
+    const at = drawn(line, base, segments, hit[0]);
+    const miss = Math.hypot(...at.map((v, a) => v + hit[1 + a] - position[a]));
+    const size = Math.hypot(...position);
+    assert.ok(miss < size * 1e-7, `${name} misses its line by ${miss}`);
+    // and the line itself is close: the pin only absorbs small errors
+    const pin = Math.hypot(hit[1], hit[2], hit[3]) / size;
+    assert.ok(pin < limit, `${name} pinned by ${(pin * 100).toFixed(2)}% of its distance`);
+  };
+
+  const line = m.buildHeliocentricOrbitPaths(epoch);
+  const moons = new Float32Array(8 * m.MOON_N * 4);
+  // main.js re-samples the planets after 3650 days, the moons after 30
+  for (const days of [0, 400, 3600]) {
+    m.updateWorld(epoch + days);
+    m.HELIOS.forEach((body, i) => {
+      check(body.id, line, i * m.ORBIT_N * 4, m.ORBIT_SEG, body.pos, m.keplerPathFraction(i, body.au), 0.012);
+    });
+    m.BODY.forEach((parent, parentIndex) => {
+      if (!parent.el) return;
+      const count = m.buildMoonOrbitPaths(parentIndex, moons, epoch + days - 30);
+      const family = m.BODY.filter((b) => b.parent === parentIndex && b.orbit).slice(0, count);
+      family.forEach((moon, slot) => {
+        const offset = [0, 1, 2].map((a) => moon.pos[a] - parent.pos[a]);
+        // Mimas' ellipse turns by 30 degrees in a month
+        check(moon.id, moons, slot * m.MOON_N * 4, m.MOON_SEG, offset, -1, 0.02);
+      });
+    });
+  }
+
+  // W_ORBIT applies the pin at full strength on the segment that holds the body
+  const scene = readFileSync(path.join(src, 'shader-scene.js'), 'utf8');
+  assert.match(scene, /pin: array<vec4f, 24>/);
+  assert.match(scene, /P\[base\]\.xyz \+ shift \+ pinned\[0\]/);
+  const buffers = readFileSync(path.join(src, 'gpu-buffers.js'), 'utf8');
+  assert.match(buffers, /ORBIT_INK_FLOATS = 4 \+ 24 \* 4 \+ 4 \+ 24 \* 4;/);
+});
+
+test('the Sun: white light, real scales, one table of active regions', () => {
+  const sun = readFileSync(path.join(src, 'shader-sun.js'), 'utf8');
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  assert.match(bodies, /W_ROCKY_TABLES \+ W_SUN \+ W_SUN_SURFACE/);
+  assert.match(bodies, /W_BIND \+ W_SUN \+ W_SUN_CORONA/);
+  // spots, plage and loops come from the same regions
+  assert.equal([...sun.matchAll(/= sunRegion\(i, /g)].length, 2);
+
+  // granules are ~1300 km across: cells per solar radius
+  const cells = Number(sun.match(/sunCells\(p \* (\d+)\.0 \+ warp/)[1]);
+  assert.ok(695700 / cells > 1000 && 695700 / cells < 1800, `granule ${695700 / cells} km`);
+  const network = Number(sun.match(/sunCells\(p \* (\d+)\.0 \+ bend/)[1]);
+  assert.ok(695700 / network > 25000 && 695700 / network < 40000, 'supergranules are ~30,000 km');
+
+  // limb darkening exponents rise toward the blue: the rim is warmer
+  const law = sun.match(/pow\(m, ([\d.]+)\), pow\(m, ([\d.]+)\), pow\(m, ([\d.]+)\)/).slice(1).map(Number);
+  assert.ok(law[0] < law[1] && law[1] < law[2]);
+  // nearly neutral at the centre of the disc: the Sun is white, not orange
+  const base = sun.match(/let quiet = vec3f\(([\d.]+), ([\d.]+), ([\d.]+)\)/).slice(1).map(Number);
+  assert.ok(base[2] / base[0] > 0.85, `blue/red ${base[2] / base[0]}`);
+});
+
+test('the tour stays fluid: bakes ahead of cuts, skips hidden worlds, reacts to late frames', () => {
+  const read = (name) => readFileSync(path.join(src, name), 'utf8');
+  const bake = read('surface-bake.js');
+  const main = read('main.js');
+  const lib = read('shader-lib.js');
+  const bodies = read('shader-bodies.js');
+  // the next world is prepared during the shot before it, in small slices
+  assert.match(bake, /tour && !headlessMode \? pickTourBakeTarget\(\)/);
+  const slice = Number(bake.match(/BAKE_TOUR_TEXELS_PER_FRAME = 1 << (\d+)/)[1]);
+  assert.ok(slice <= 15, 'a bigger slice overruns the frame');
+  assert.match(read('tour.js'), /warmSceneVariants\(new Set\(/);
+  // a world behind another one is dropped before its surface is evaluated
+  assert.match(lib, /occl: vec4f/);
+  assert.equal([...bodies.matchAll(/> occluderDistance\(rd\)/g)].length, 2);
+  // pacing is measured on the display's own refresh, not on the average rate
+  const pacing = main.slice(main.indexOf('// Frame pacing over'), main.indexOf('// Work piles up on the GPU'));
+  assert.match(main, /renderFrame\(\);\s*probeGpuBacklog\(\);/);
+  const late = (frames) => vm.runInNewContext(`const { min, max } = Math;\n${pacing}
+    for (const dt of frames) trackFramePacing(dt); pacingLate / pacingMissed.length;`, { frames });
+  assert.equal(late(Array(300).fill(1 / 60)), 0);
+  assert.equal(late(Array(300).fill(1 / 120)), 0);
+  const stutter = Array.from({ length: 300 }, (_, i) => (i % 10 ? 1 / 60 : 2 / 60));
+  assert.ok(Math.abs(late(stutter) - 0.1) < 0.02);
+  // resolution: a shot's share under a cut, relief at once when work piles up,
+  // recovery only where it is hidden, full size after the tour
+  const control = main.slice(main.indexOf('const tourPace'), main.indexOf('/** Hold 60 fps by nudging'));
+  const c = vm.createContext({ Math });
+  vm.runInContext(`const { min, max, abs } = Math; let tour = { px: 1 }, tourPixels = 1, resizes = 0, gpuBehind = 0, pacingLate = 0;
+    const adaptiveMode = true, document = { hidden: false }, pacingMissed = new Float32Array(120);
+    let hidden = true, share = 0.75;
+    const tourAdaptWindow = () => hidden, tourPixelShare = () => share, resizeRenderer = () => { resizes++; };
+    ${control}
+    const play = (seconds) => { for (let i = 0; i < seconds * 60; i++) updateTourResolution(1 / 60); return [tourPixels, resizes]; };`, c);
+  const step = (code) => [...vm.runInContext(code, c)];
+  assert.deepEqual(step('play(0.1)'), [0.75, 1]);
+  assert.deepEqual(step('hidden = false; share = 1; play(3)'), [0.75, 1]);
+  assert.ok(Math.abs(step('gpuBehind = 2; play(0.1)')[0] - 0.6) < 1e-6);
+  assert.ok(step('play(10)')[0] >= 0.37);
+  assert.ok(step('gpuBehind = 0; play(10)')[0] < 0.4);
+  assert.equal(step('hidden = true; play(60)')[0], 1);
+  assert.equal(step('share = 0.5; play(0.1); tour = null; play(0.1)')[0], 1);
 });

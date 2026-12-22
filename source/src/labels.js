@@ -22,6 +22,8 @@ let labelOpacity = new Float32Array(0);
 let labelWidth = new Float32Array(0);
 let labelPlaced = new Uint8Array(0); // placed this frame
 const labelPoint = [0, 0];
+/** Screen space of the two HUD bars (CSS px): right and lower edge of the top one, right edge and height of the bottom one. */
+const labelKeepOut = { topRight: 0, topBottom: 0, tipRight: 0, tipHeight: 0 };
 
 /** Create one hidden button per body; the frame loop shows them as needed. */
 function initLabels() {
@@ -51,6 +53,30 @@ function initLabels() {
     labelElements.push(element);
     labelWidth[i] = estimateLabelWidth(BODY[i].name);
   }
+  watchHudBars();
+}
+
+/** Measure the HUD bars when they change size, never inside the frame loop. */
+function watchHudBars() {
+  if (typeof ResizeObserver !== 'function') return;
+  const top = $('hud');
+  const tip = $('tip');
+  const observer = new ResizeObserver(() => {
+    labelKeepOut.topRight = top.offsetLeft + top.offsetWidth;
+    labelKeepOut.topBottom = top.offsetTop + top.offsetHeight;
+    const last = tip.lastElementChild;
+    labelKeepOut.tipRight = tip.offsetLeft + min(tip.offsetWidth, last.offsetLeft + last.offsetWidth);
+    labelKeepOut.tipHeight = innerHeight - tip.offsetTop;
+  });
+  observer.observe(top);
+  observer.observe(tip);
+}
+
+/** True when a label would sit on the clock or the button bar (both hidden in the tour). */
+function overlapsHud(x, y, cssHeight) {
+  if (tour) return false;
+  return (x < labelKeepOut.topRight + 6 && y < labelKeepOut.topBottom + 8)
+    || (x < labelKeepOut.tipRight + 6 && y > cssHeight - labelKeepOut.tipHeight - 8);
 }
 
 /** Monospace 10 px with 0.2 em tracking: ~6.6 px a glyph plus padding. */
@@ -217,6 +243,7 @@ function updateLabels() {
 
     const left = x + max(labelBodyRadiusPx(index, angularScale), 0) + 12;
     const width = labelWidth[index];
+    if (overlapsHud(left, y, cssHeight)) continue;
     if (overlapsPlacedLabel(left, y, width, labelShown[index] ? 2 : 6)) continue;
 
     placedLabels.push(left, y, width);

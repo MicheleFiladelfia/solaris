@@ -200,7 +200,9 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   let eff = s.p.w * U.misc2.y * max(U.misc2.z, 1e-6);
   let reach = 1.3 * pow(max(eff, 1e-4) * 18.0, 0.31);
   let rpx = clamp(max(s.c.w * 1.18, reach), 1.0, 46.0);
-  let size = vec2f(rpx * 2.0 * U.scr.z, rpx * 2.0 * U.scr.w);
+  // a photo renders more pixels per degree: stretch the PSF so a star keeps
+  // the angular size (and brightness) it has on screen; rpx stays in screen px
+  let size = vec2f(rpx * 2.0 * U.scr.z, rpx * 2.0 * U.scr.w) * max(U.solar.w, 1.0);
   o.p = vec4f((ndc + corner * size) * zf, 0.0, zf);
   o.uv = corner;
   o.col = s.c.rgb * s.p.w;

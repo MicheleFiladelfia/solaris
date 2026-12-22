@@ -3,7 +3,7 @@
 // pass. The device is requested once at startup; all renderer modules share it.
 // ============================================================================
 
-if (!navigator.gpu) failWithoutWebGpu(T('errWebGpu'));
+if (!navigator.gpu) failWithoutWebGpu(T(isSecureContext ? 'errWebGpu' : 'errInsecure'));
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 if (!adapter) failWithoutWebGpu(T('errAdapter'));
 
@@ -161,17 +161,22 @@ function createRenderTexture(width, height, format, usage, options = {}) {
  * The scene layout is shared by bodies, glow, rings, and ring particles.
  */
 function createScenePipeline(code, vertexEntry, fragmentEntry, options = {}) {
-  const module = createShaderModule(code);
-  return device.createRenderPipeline({
+  return device.createRenderPipeline(scenePipelineDescriptor(createShaderModule(code), vertexEntry, fragmentEntry, options));
+}
+
+/** Descriptor of a scene-pass pipeline; `constants` sets the WGSL overrides. */
+function scenePipelineDescriptor(module, vertexEntry, fragmentEntry, options = {}) {
+  const constants = options.constants;
+  return {
     layout: options.layout || scenePipelineLayout,
-    vertex: { module, entryPoint: vertexEntry },
-    fragment: { module, entryPoint: fragmentEntry, targets: [{ format: HDR_FORMAT, blend: options.blend }] },
+    vertex: { module, entryPoint: vertexEntry, constants },
+    fragment: { module, entryPoint: fragmentEntry, constants, targets: [{ format: HDR_FORMAT, blend: options.blend }] },
     primitive: { topology: options.topology || 'triangle-list', cullMode: 'none' },
     depthStencil: options.depth === false
       ? undefined
       : { format: DEPTH_FORMAT, depthWriteEnabled: !options.noWrite, depthCompare: 'greater' },
     multisample: { count: AA },
-  });
+  };
 }
 
 /** Build a fullscreen (or line/triangle) pipeline using an automatic layout. */

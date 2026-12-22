@@ -12,17 +12,20 @@ const BAKE_SIZE = qualityLevel > 1 ? 256 : qualityLevel ? 512 : 1024;
 const BAKE_LEVELS = Math.log2(BAKE_SIZE) + 1;
 // Arc length of a texel at the centre of a face, in body radii.
 const BAKE_TEXEL_FOOTPRINT = 2 / BAKE_SIZE;
-// Texels evaluated per frame: the bake is spread over a few frames so that a
-// change of focus never stalls the view.
-const BAKE_TEXELS_PER_FRAME = 1 << 18;
+// Texels evaluated per frame: the bake is spread over about two seconds, a
+// millisecond or two at a time. Larger slices overran the frame on the costly
+// worlds and queued frames on the GPU after every change of focus. The tour
+// bakes ahead of its cuts, at half the pace.
+const BAKE_TEXELS_PER_FRAME = 1 << 16;
+const BAKE_TOUR_TEXELS_PER_FRAME = 1 << 15;
 const BAKE_PARAM_STRIDE = 256;
 // Static job layout: every (level, face) split into row bands of at most
-// BAKE_TEXELS_PER_FRAME texels, so no single dispatch exceeds the budget (a
+// BAKE_TOUR_TEXELS_PER_FRAME texels, so no single dispatch exceeds the budget (a
 // whole 1024² face in one frame was a visible hitch on every change of focus).
 const BAKE_JOBS = [];
 for (let level = 0; level < BAKE_LEVELS; level++) {
   const size = BAKE_SIZE >> level;
-  const bands = max(1, Math.ceil(size * size / BAKE_TEXELS_PER_FRAME));
+  const bands = max(1, Math.ceil(size * size / BAKE_TOUR_TEXELS_PER_FRAME));
   const rows = size / bands;
   for (let face = 0; face < 6; face++) {
     for (let band = 0; band < bands; band++) BAKE_JOBS.push({ level, face, size, row0: band * rows, rows });
@@ -74,8 +77,6 @@ function initSurfaceBakePipeline() {
         layout: layout0,
         entries: [
           { binding: 0, resource: { buffer: uniformBuffer } },
-          { binding: 5, resource: landTexture.createView() },
-          { binding: 6, resource: landSampler },
         ],
       });
       const albedoLevels = [];
@@ -142,13 +143,36 @@ function pickBakeTarget() {
   return bestIdx >= 0 && bestAng > 0.004 ? bestIdx : -1;
 }
 
+/** Seconds the tour needs to bake a world, with a margin for slower displays. */
+const BAKE_TOUR_LEAD = 1.3 * BAKE_JOBS.reduce((n, job) => n + job.size * job.rows, 0) / BAKE_TOUR_TEXELS_PER_FRAME / 60;
+
+/**
+ * In the tour the next world is known: keep the one on screen if its bake is
+ * ready, otherwise prepare the first one still far enough ahead to be ready
+ * when it appears. A bake started at the cut came too late and cost most just
+ * when the shot was changing.
+ */
+function pickTourBakeTarget() {
+  const lead = BAKE_TOUR_LEAD * tour.speed;
+  const { keys } = tourPlan;
+  for (let i = 0; i < keys.length; i++) {
+    const { index, run } = keys[i];
+    if (!BAKEABLE_KINDS.has(BODY[index].kind) || (i && keys[i - 1].run === run)) continue;
+    let last = i;
+    while (last + 1 < keys.length && keys[last + 1].run === run) last++;
+    if (tour.t > keys[last].t + keys[last].dt * 0.5) continue; // already behind
+    if (index === surfaceBake.body || keys[i].t > tour.t + lead) return index;
+  }
+  return -1;
+}
+
 /**
  * Called once per frame before the scene is encoded: (re)bake when the camera
  * settles on or approaches a static world, a slice of texels at a time.
  */
 function updateSurfaceBake() {
   if (!bakePipeline || surfaceBakeDisabled()) return;
-  const target = pickBakeTarget();
+  const target = tour && !headlessMode ? pickTourBakeTarget() : pickBakeTarget();
   if (target < 0) return;
   if (surfaceBake.body !== target) startSurfaceBake(target);
   if (surfaceBake.ready) return;
@@ -157,7 +181,7 @@ function updateSurfaceBake() {
   const pass = encoder.beginComputePass();
   pass.setPipeline(bakePipeline);
   pass.setBindGroup(0, bakeBindGroups.shared);
-  let budget = headlessMode ? Infinity : BAKE_TEXELS_PER_FRAME;
+  let budget = headlessMode ? Infinity : tour ? BAKE_TOUR_TEXELS_PER_FRAME : BAKE_TEXELS_PER_FRAME;
   while (surfaceBake.next < surfaceBake.jobs.length && budget > 0) {
     const j = surfaceBake.jobs[surfaceBake.next++];
     const job = BAKE_JOBS[j];

@@ -4,6 +4,11 @@ Questo documento chiude esplicitamente ogni voce del `PLAN.md`: stato, evidenza 
 motivazione per ciò che non è implementato. Non sostituisce il piano; è il
 registro di conformità.
 
+> **Aggiornato il 2026-12-21.** Le righe su stelle, comete, tour, SSAO e verifica
+> descrivono il codice attuale. Le misure di performance (§5.8) sono quelle del
+> ciclo precedente e non sono state ripetute. Dove questo registro contraddice
+> `PLAN.md`, vale `PLAN.md`.
+
 Legenda: **Fatto** = implementato e verificato; **Vincolo** = escluso da un
 requisito utente; **Motivato** = tecnicamente non applicabile o non utile;
 **Parziale** = implementato con un limite dichiarato.
@@ -37,8 +42,9 @@ requisito utente; **Motivato** = tecnicamente non applicabile o non utile;
 | Forme | Fatto | ellissoidi triassiali reali + displacement geometrico close-up |
 | Atmosfere/anelli/luce | Fatto | raymarch, LUT runtime, ring-shine/self-shadow |
 | Belt/Kuiper/Troiani | Fatto | Keplero GPU, culling, `1/r²` |
-| Stelle/Via Lattea | Parziale | procedurali; Gaia/data pack esclusi dal vincolo |
-| Eventi/eclissi | Fatto | path table 2026/2027, test NASA |
+| Stelle/Via Lattea | Parziale | stelle reali dal Yale Bright Star Catalogue (8 777, moto proprio), compilate nel file; Via Lattea procedurale; Gaia escluso dal vincolo |
+| Eventi/eclissi | Fatto | path table 2026/2027, test NASA; tour ancorato all'eclissi totale del 20 marzo 2034 |
+| Fenomeni datati | Fatto | tempeste di Saturno, macchie di Nettuno, SEB, SL9, polvere di Marte, ciclo solare, sciami meteorici |
 
 ## 5. Piano di miglioramento
 
@@ -53,18 +59,19 @@ nel rumore 3D, displacement geometrico per asteroidi/lune irregolari.
 applicabile perché i corpi sono ray-marched analitici.
 
 ### 5.3 Anelli, atmosfere, luce
-Fatto: LUT 1D optical depth, doubling/adding, Monte Carlo 3D non-axisimmetrico
-con prima collisione stratificata, ring-shine/self-shadow, atmosfere con
-ombre/eclissi, planetshine.
-**Fatto con limite statistico:** runtime a 128 campioni per cella; un test
-quantitativo confronta 64/128/256 campioni e verifica media, massimo e riduzione
-dell'errore. La varianza non è zero per definizione, ma è misurata e limitata.
+Fatto: profilo radiale in km dai bordi misurati, doubling/adding, più campioni per
+pixel, ombre delle lune sugli anelli, ring-shine, atmosfere con ombre/eclissi,
+planetshine.
+**Tolto (2026-12-21):** la LUT Monte Carlo 3D ring-on-ring e i suoi 4 test; produceva
+macchie inesistenti all'equinozio.
 
 ### 5.4 Belt/Troiani/Kuiper
 Fatto: distribuzioni deterministiche, culling compute, indirect draw, Hi-Z.
 
 ### 5.5 Cielo e stelle
-Fatto proceduralmente. **Vincolo:** cataloghi reali/Gaia e texture.
+Fatto: stelle dal Bright Star Catalogue con moto proprio, pianeti non risolti alla
+loro magnitudine apparente, luce zodiacale, eliosfera e nube di Oort. La Via
+Lattea è procedurale. **Vincolo:** Gaia e texture.
 
 ### 5.6 Navigazione e UX
 Fatto: travel, follow/free, zoom, collisioni, tour, picker, minimappa, deep link,
@@ -91,7 +98,7 @@ accessibilità, mobile.
 - Adaptive: p50 2,4 ms a 834×470; il p95 rAF è limitato dal compositor.
 
 ### 5.9 Spettacolo
-Fatto: Grand Tour, photo mode, audio reattivo, eventi, eclissi, starburst.
+Fatto: tour cinematico continuo in scala 1:1, photo mode, audio reattivo, eventi, eclissi, starburst.
 
 ### 5.10 Strategia asset
 **Vincolo rispettato:** nessun file texture, nessun fetch, nessun data pack.
@@ -101,10 +108,10 @@ Tutte le LUT sono generate a runtime.
 Milestone 0–5 e fasi 0–5 completate o coperte dai limiti sopra.
 
 ## 8. Verifica
-- 48 test puri (`npm test`).
-- 70 pose headless, 0 WGSL/Invalid/EXC.
+- 94 test (`npm test`), il 2026-12-22.
+- 100 pose headless (tutte quelle di `SHOT_POSES`), 0 errori WGSL.
 - Test accuratezza: VSOP87D, ELP2000, Galileiane/Saturniane, Urano/Nettuno,
-  lune irregolari 2026/2050, sonde JPL, eclissi, LUT anelli, MC/doubling.
+  lune irregolari 2026/2050, sonde JPL, eclissi, LUT anelli, doubling.
 - Performance: timestamp scene+frame, headless e Chrome non-headless.
 - **Non in CI:** screenshot WebGPU (runner senza GPU); verificati localmente.
 
@@ -115,9 +122,9 @@ Rischi mitigati; checklist e Definition of Done soddisfatte per il percorso
 ## 14. Stato corrente
 Nessun punto del PLAN è “saltato” senza una motivazione esplicita. I residui sono:
 1. texture array/data pack — **Vincolo**;
-2. varianza Monte Carlo — limite statistico quantificato e testato;
+2. luce diffusa di lato tra un anello e l'altro — non modellata;
 3. reverse-Z/streaming — **Motivato** dall’architettura analitica e dal vincolo;
 4. SSAO è opt-in (`?ssao=1`, p95 16,84 ms) per non pagarne il costo nel default.
 
-Ultima verifica: `npm test` 48/48, `npm run check` pulito, 70 pose verdi,
-default high 1600×900 p95 intero frame 13,76 ms headless; 10,75 ms non-headless con compute bloom.
+Ultima verifica (2026-12-21): `npm test` 89/89, `npm run check` pulito, 100 pose
+senza errori. Performance, dal ciclo precedente: default high 1600×900 p95 intero frame 13,76 ms headless; 10,75 ms non-headless con compute bloom.

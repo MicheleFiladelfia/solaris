@@ -1,8 +1,9 @@
 // ============================================================================
 // orbits.js — polyline geometry for orbit rendering.
 // Heliocentric orbits are sampled once (they only change with the 1:1 scale
-// toggle). Local moon orbits are rebuilt each frame around the focused planet,
-// because their precessing nodes move visibly over months.
+// toggle and every ten years). Local moon orbits belong to the focused planet
+// and are rebuilt monthly, because their nodes precess. In between, anchorPath()
+// keeps every line running through the centre of its body.
 // ============================================================================
 
 /**
@@ -42,6 +43,16 @@ function orbitPoint(context, trueAnomaly) {
   ];
 }
 
+/** Inverse of orbitPoint: the true anomaly of a point given in AU. */
+function orbitTrueAnomaly(context, x, y, z) {
+  const xn = x * context.cosNode + y * context.sinNode;
+  const yn = (y * context.cosNode - x * context.sinNode) * context.cosInclination + z * context.sinInclination;
+  return atan2(yn, xn) - context.argumentOfPerihelion;
+}
+
+// Per path: how its samples are spaced (null for VSOP paths, sampled in time).
+const orbitPathSpacing = [];
+
 const orbitRawScratch = new Float64Array(ORBIT_N * 3);
 
 /**
@@ -73,8 +84,12 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
     const usesVsop = !fast && !!VSOP87_DATA[planet.id];
     const periodDays = 365.25 * pow(planet.el[0], 1.5);
     const unbound = planet.el[1] >= 1;
-    // an interstellar path is open: sample the true anomaly out to ~60 AU
-    const nuMax = unbound ? Math.acos(clamp((planet.el[0] * (1 + planet.el[1]) / 60 - 1) / planet.el[1], -1, 1)) : 0;
+    // An interstellar path is open: sample the true anomaly out to 60 AU, or
+    // past the body until the next rebuild (3I/ATLAS covers 12 AU a year;
+    // main.js rebuilds every ten years, twenty at very high time rates).
+    const reach = unbound ? 60 + 0.035 * (Math.abs(epochDays - planet.el[3]) + (fast ? 7300 : 3650)) : 0;
+    const nuMax = unbound ? Math.acos(clamp((planet.el[0] * (1 + planet.el[1]) / reach - 1) / planet.el[1], -1, 1)) : 0;
+    orbitPathSpacing[orbitIndex] = usesVsop ? null : { context, nuMax };
     const samplePoint = new Float64Array(3);
     const raw = orbitRawScratch;
 
@@ -138,11 +153,99 @@ function pathFraction(path, base, samples, position) {
   return best / samples;
 }
 
+/** Path fraction of a heliocentric body on its Keplerian path (-1: search it). */
+function keplerPathFraction(orbitIndex, au) {
+  const spacing = orbitPathSpacing[orbitIndex];
+  if (!spacing || !au) return -1;
+  const nu = orbitTrueAnomaly(spacing.context, au[0], au[1], au[2]);
+  const turn = nu / TAU - Math.floor(nu / TAU);
+  if (!spacing.nuMax) return turn;
+  const signed = (turn > 0.5 ? turn - 1 : turn) * TAU;
+  return clamp((signed / spacing.nuMax + 1) / 2, 0, 1);
+}
+
 /**
- * Fill `out` with up to eight local moon orbits around `parentIndex`.
- * Returns the number of moon orbits written.
+ * Pin a path to its body. The line is an approximation (sampled at an earlier
+ * epoch, straight between two samples, rounded to float32), and in 1:1 scale it
+ * missed the planet by up to a hundred radii. Finds the point of the polyline
+ * nearest to `position` and writes [t, dx, dy, dz]: the exact path fraction
+ * and the offset from that point to the body. W_ORBIT adds the offset around t.
+ * `hint` is a known path fraction, or -1 to search the nearest vertex.
  */
-function buildMoonOrbitPaths(parentIndex, out) {
+function anchorPath(path, base, segments, position, hint, out) {
+  const vertex = Math.floor((hint >= 0 ? hint : pathFraction(path, base, segments, position)) * segments);
+  let bestDistance = Infinity;
+  for (let i = vertex - 1; i <= vertex + 1; i++) {
+    const k = ((i % segments) + segments) % segments;
+    const o = base + k * 4;
+    const ax = path[o], ay = path[o + 1], az = path[o + 2];
+    const bx = path[o + 4] - ax, by = path[o + 5] - ay, bz = path[o + 6] - az;
+    const wx = position[0] - ax, wy = position[1] - ay, wz = position[2] - az;
+    const f = clamp((wx * bx + wy * by + wz * bz) / max(bx * bx + by * by + bz * bz, 1e-30), 0, 1);
+    const dx = wx - bx * f, dy = wy - by * f, dz = wz - bz * f;
+    const d = dx * dx + dy * dy + dz * dz;
+    if (d >= bestDistance) continue;
+    bestDistance = d;
+    out[0] = (k + f) / segments;
+    out[1] = dx; out[2] = dy; out[3] = dz;
+  }
+  return out;
+}
+
+// Coarse samples for the moons whose position comes from a periodic theory.
+const THEORY_SEG = 32;
+const theoryScratch = new Float64Array((THEORY_SEG + 1) * 4);
+
+/**
+ * One closed revolution of a theory-driven moon, centred on `days`, resampled
+ * to MOON_N points with a periodic Catmull-Rom spline (the theories cost up to
+ * 45 us per call). `position(day, target, offset)` writes the offset in km.
+ */
+function sampleTheoryOrbit(position, days, period, out, start) {
+  const n = THEORY_SEG;
+  for (let i = 0; i <= n; i++) position(days + (i / n - 0.5) * period, theoryScratch, i * 4);
+  // like the planets: exact today, closed on the far side
+  closeSampledLoop(theoryScratch, n, 4);
+  for (let sample = 0; sample < MOON_N; sample++) {
+    const u = (sample % MOON_SEG) / MOON_SEG * n;
+    const i = Math.floor(u), f = u - i;
+    const o = start + sample * 4;
+    for (let k = 0; k < 3; k++) {
+      const p0 = theoryScratch[((i + n - 1) % n) * 4 + k], p1 = theoryScratch[i * 4 + k];
+      const p2 = theoryScratch[((i + 1) % n) * 4 + k], p3 = theoryScratch[((i + 2) % n) * 4 + k];
+      out[o + k] = KM_TO_EARTH_RADII * (p1 + 0.5 * f * (p2 - p0
+        + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0))));
+    }
+    out[o + 3] = 1;
+  }
+}
+
+/** The theory that moves this moon in updateMoonBodies, or null for an ellipse. */
+function moonTheory(id) {
+  if (id === 'moon') {
+    return (day, target, offset) => {
+      const lunar = lunarGeocentricPosition(day);
+      target[offset] = lunar.x; target[offset + 1] = lunar.y; target[offset + 2] = lunar.z;
+    };
+  }
+  const galilean = GALILEAN_IDS.indexOf(id);
+  const index = galilean >= 0 ? galilean : SATURN_MOON_IDS.indexOf(id);
+  if (index < 0) return null;
+  const offsets = galilean >= 0 ? galileanParentOffsets : saturnianParentOffsets;
+  return (day, target, offset) => {
+    const all = offsets(day);
+    for (let k = 0; k < 3; k++) target[offset + k] = all[index * 3 + k];
+  };
+}
+
+/**
+ * Fill `out` with up to eight local moon orbits around `parentIndex` at `days`.
+ * Points are relative to the planet: as absolute float32 positions they were
+ * rounded to ~400 km at Pluto in 1:1 scale, and the lines came out jagged.
+ * Each line follows the same model that moves its moon. Returns the number of
+ * moon orbits written.
+ */
+function buildMoonOrbitPaths(parentIndex, out, days = simDaysNow) {
   const parent = BODY[parentIndex];
   if (!parent || parentIndex <= 0) return 0;
 
@@ -152,41 +255,32 @@ function buildMoonOrbitPaths(parentIndex, out) {
     if (body.parent !== parentIndex || !body.orbit) continue;
 
     const orbit = body.orbit;
-    const node = orbit.node + (orbit.nodeRate || 0) * simDaysNow;
-    const argumentOfPerihelion = (orbit.w || 0) + (orbit.wRate || 0) * simDaysNow;
-    const plane = orbitRotationMatrix(orbit.ref || parent.pole, orbit.inc, node, identityMatrix3());
+    const start = moonCount * MOON_N * 4;
+    moonCount++;
+    const theory = moonTheory(body.id);
+    if (theory) {
+      // the Moon's catalogue period is the anomalistic month; the path closes
+      // after a sidereal one
+      sampleTheoryOrbit(theory, days, body.id === 'moon' ? 27.321661 : Math.abs(orbit.P), out, start);
+      continue;
+    }
 
+    const node = orbit.node + (orbit.nodeRate || 0) * days;
+    const argumentOfPerihelion = (orbit.w || 0) + (orbit.wRate || 0) * days;
+    const plane = orbitRotationMatrix(orbit.ref || parent.pole, orbit.inc, node, identityMatrix3());
     for (let sample = 0; sample < MOON_N; sample++) {
-      // The Moon's path follows the ELP2000 model over one sidereal month;
-      // the other moons keep their osculating ellipse.
-      if (body.id === 'moon') {
-        const lunar = lunarGeocentricPosition(simDaysNow + (sample / MOON_SEG - 0.5) * 27.321661);
-        const offset = (moonCount * MOON_N + sample) * 4;
-        out[offset] = parent.pos[0] + lunar.x * KM_TO_EARTH_RADII;
-        out[offset + 1] = parent.pos[1] + lunar.y * KM_TO_EARTH_RADII;
-        out[offset + 2] = parent.pos[2] + lunar.z * KM_TO_EARTH_RADII;
-        out[offset + 3] = 1;
-        continue;
-      }
       // As with the heliocentric paths, the last point repeats the first.
       const trueAnomaly = (sample === MOON_SEG ? 0 : sample / MOON_SEG) * TAU;
       const radius = orbit.a * (1 - orbit.e * orbit.e) / (1 + orbit.e * cos(trueAnomaly));
       const x = radius * cos(trueAnomaly + argumentOfPerihelion);
       const y = radius * sin(trueAnomaly + argumentOfPerihelion);
-      const offset = (moonCount * MOON_N + sample) * 4;
+      const offset = start + sample * 4;
 
-      out[offset] = parent.pos[0] + plane[0] * x + plane[1] * y;
-      out[offset + 1] = parent.pos[1] + plane[3] * x + plane[4] * y;
-      out[offset + 2] = parent.pos[2] + plane[6] * x + plane[7] * y;
+      out[offset] = plane[0] * x + plane[1] * y;
+      out[offset + 1] = plane[3] * x + plane[4] * y;
+      out[offset + 2] = plane[6] * x + plane[7] * y;
       out[offset + 3] = 1;
     }
-
-    if (body.id === 'moon') {
-      // like the planets: centred on today and closed on the far side
-      const start = moonCount * MOON_N * 4;
-      closeSampledLoop(out.subarray(start, start + MOON_N * 4), MOON_SEG, 4);
-    }
-    moonCount++;
   }
 
   return moonCount;

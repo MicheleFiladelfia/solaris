@@ -29,52 +29,86 @@ function toggleTrueScale() {
   updateHud();
 }
 
+/**
+ * Render a still into a 2D canvas of outWidth x outHeight. In photo mode the
+ * frame is rendered `supersample` times larger and box-filtered down (4 samples
+ * per pixel at 2x), at full detail and with pixel-sized effects (star glare,
+ * bloom) stretched to keep the angular size they have on screen. Everything
+ * happens in one task: the WebGPU canvas is read before it is presented, so no
+ * animation frame (or adaptive resize) can run in between, then the
+ * interactive targets are restored.
+ */
+function captureStill(outWidth, outHeight, supersample) {
+  const screenHeight = renderHeight;
+  const savedDetail = perfDetail;
+  const savedDetailTarget = perfDetailTarget;
+  const renderW = outWidth * supersample;
+  const renderH = outHeight * supersample;
+  const resize = renderW !== renderWidth || renderH !== renderHeight;
+  let out = null;
+  try {
+    perfDetail = perfDetailTarget = 1;
+    photoPixelScale = renderH / max(screenHeight, 1);
+    if (resize) resizeRenderer(true, renderW, renderH);
+    renderFrame();
+    out = document.createElement('canvas');
+    out.width = outWidth;
+    out.height = outHeight;
+    const context = out.getContext('2d', { alpha: false });
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(canvas, 0, 0, renderW, renderH, 0, 0, outWidth, outHeight);
+  } finally {
+    photoPixelScale = 1;
+    perfDetail = savedDetail;
+    perfDetailTarget = savedDetailTarget;
+    if (resize) resizeRenderer(true);
+    renderFrame();
+  }
+  return out;
+}
+
+/** Output size and supersampling of a photo-mode still. */
+function photoCaptureSize() {
+  const snap8k = queryParams.has('snap8k');
+  const width = snap8k ? 7680 : 3840;
+  const height = snap8k ? 4320 : 2160;
+  const limit = device?.limits?.maxTextureDimension2D || 8192;
+  const supersample = width * 2 <= limit && height * 2 <= limit ? 2 : 1;
+  return { width, height, supersample, snap8k };
+}
+
 /** Render the current frame and download it as a PNG. */
 function saveSnapshot() {
-  // Photo mode renders a true 4K (or opt-in 8K) still, then restores the
-  // interactive targets. ?snap8k selects the 7680x4320 path.
-  const highResolution = photoMode;
-  const snap8k = queryParams.has('snap8k');
-  const snapW = snap8k ? 7680 : 3840;
-  const snapH = snap8k ? 4320 : 2160;
-  const restore = () => {
-    resizeRenderer(true);
-    renderFrame();
-  };
-  renderFrame();
-  if (!highResolution) {
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `solaris-${BODY[focus].id}-${formatDate(clock.simDays)}.png`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-      showToast(T('toastSnap'));
-    });
+  // Photo mode renders a supersampled 4K (or opt-in 8K) still; outside it the
+  // download is the frame as it is on screen. ?snap8k selects 7680x4320.
+  let still;
+  let suffix = '';
+  let toast = 'toastSnap';
+  try {
+    if (photoMode) {
+      const size = photoCaptureSize();
+      still = captureStill(size.width, size.height, size.supersample);
+      suffix = size.snap8k ? '-8k' : '-4k';
+      toast = size.snap8k ? 'toastSnap8k' : 'toastSnap4k';
+    } else {
+      still = captureStill(renderWidth, renderHeight, 1);
+    }
+  } catch (error) {
+    console.warn('snapshot failed', error);
     return;
   }
-
-  resizeRenderer(true, snapW, snapH);
-  renderFrame();
-  gpuQueue.onSubmittedWorkDone().then(() => {
-    const fallback = setTimeout(restore, 5000);
-    canvas.toBlob((blob) => {
-      clearTimeout(fallback);
-      restore();
-      if (!blob) return;
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `solaris-${BODY[focus].id}-${formatDate(clock.simDays)}-${snap8k ? '8k' : '4k'}.png`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-      showToast(T(snap8k ? 'toastSnap8k' : 'toastSnap4k'));
-    });
-  }).catch(restore);
+  still.toBlob((blob) => {
+    if (!blob) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `solaris-${BODY[focus].id}-${formatDate(clock.simDays)}${suffix}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    showToast(T(toast));
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -209,6 +243,9 @@ function togglePhotoMode() {
     openPopover(null);
     document.exitPointerLock?.();
     showToast(T('toastPhoto'), 2800);
+  } else {
+    // a filter is part of the photo, not of the view: leaving photo mode drops it
+    photoFilter = 0;
   }
   if ($('photobar')) $('photobar').inert = menuOpen || !photoMode;
   applyBodyClass();

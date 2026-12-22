@@ -7,6 +7,8 @@
 // Frame loop
 // ---------------------------------------------------------------------------
 let lastFrameTime = 0;
+/** Set by window.__bench() so the page's own frames do not mix with the measured ones. */
+let frameLoopHeld = false;
 
 // Telemetry counters.
 let fps = 0;
@@ -28,8 +30,10 @@ let orbitEpochDays = 0;
  */
 let orbitPathsFast = false;
 function refreshOrbitEpochIfNeeded() {
-  const fast = abs(simulationSpeed) > 250;
-  const stale = abs(clock.simDays - orbitEpochDays) >= (fast ? 7300 : 3650);
+  // A cut of the tour may jump decades: the exact rebuild (~0.15 s) would freeze it.
+  const jump = !!tour && (orbitPathsFast || abs(clock.simDays - orbitEpochDays) >= 3650);
+  const fast = abs(simulationSpeed) > 250 || jump;
+  const stale = abs(clock.simDays - orbitEpochDays) >= (fast && !jump ? 7300 : 3650);
   if (!stale && !(orbitPathsFast && !fast)) return;
   orbitEpochDays = clock.simDays;
   orbitPathsFast = fast;
@@ -175,7 +179,8 @@ function updateDynamicDetail(dt) {
   detailSeconds += dt;
   detailFrames++;
   if (detailSeconds <= 1.5) return;
-  // During the tour quality only changes in the dark middle of a flight.
+  // During the tour quality only changes in the dark middle of a flight or at a
+  // cut.
   if (!tourAdaptWindow()) return;
   // Prefer the GPU's own frame time: requestAnimationFrame also measures the
   // compositor, background throttling and CPU hitches the ladder cannot fix.
@@ -192,12 +197,85 @@ function updateDynamicDetail(dt) {
   detailFrames = 0;
 }
 
+// Frame pacing over the last two seconds, against the display's own period.
+const pacingMissed = new Float32Array(120);
+let pacingIndex = 0;
+let pacingLate = 0;
+let displayPeriod = 0;
+
+/** Count the frames that missed a refresh (dt in seconds, unclamped). */
+function trackFramePacing(dt) {
+  if (dt <= 0.002 || dt > 0.25) return; // first frame, or a hidden tab
+  // The shortest typical interval is the refresh period; it may only creep up,
+  // so a struggling GPU does not pass for a slower display.
+  displayPeriod = displayPeriod ? min(displayPeriod * 1.0002, max(dt, displayPeriod * 0.98)) : min(dt, 1 / 60);
+  const missed = (seconds) => (seconds > displayPeriod * 1.5 ? 1 : 0);
+  pacingIndex = (pacingIndex + 1) % pacingMissed.length;
+  pacingLate += missed(dt) - pacingMissed[pacingIndex];
+  pacingMissed[pacingIndex] = missed(dt);
+}
+
+// Work piles up on the GPU for several frames before the first one is dropped.
+// Every eighth frame of the tour, time how long the queue takes to drain.
+let gpuBehind = 0; // samples in a row with more than 2.5 refreshes of backlog
+let gpuProbeBusy = false;
+let gpuProbeFrame = 0;
+function probeGpuBacklog() {
+  if (!tour) { gpuBehind = 0; return; }
+  if (gpuProbeBusy || gpuProbeFrame++ % 8) return;
+  gpuProbeBusy = true;
+  const submitted = performance.now();
+  gpuQueue.onSubmittedWorkDone().then(() => {
+    gpuBehind = performance.now() - submitted > displayPeriod * 2500 ? gpuBehind + 1 : 0;
+    gpuProbeBusy = false;
+  }).catch(() => { gpuProbeBusy = false; });
+}
+
+/**
+ * Resolution of the tour. A glide shows every dropped frame and the average
+ * rate hardly notices, so the tour does not wait for it. Costly shots declare
+ * their share of the pixels (`px` in TOUR_KEYS), taken up under a cut or in the
+ * middle of a flight. When work still piles up or frames are late the picture
+ * softens at once, and recovers step by step under later cuts and flights.
+ * Shader detail is left alone: at 60% it saves 5% of a frame, half the pixels
+ * save half of it.
+ */
+const tourPace = { relief: 1, wait: 0, calm: 0 };
+function updateTourResolution(dt) {
+  if (!tour) {
+    if (tourPixels !== 1) { tourPixels = tourPace.relief = 1; resizeRenderer(true); }
+    return;
+  }
+  if (!adaptiveMode || document.hidden) return;
+  tourPace.wait -= dt;
+  tourPace.calm += dt;
+  const struggling = gpuBehind > 1 || pacingLate > pacingMissed.length * 0.05;
+  const hidden = tourAdaptWindow();
+  if (struggling) {
+    tourPace.calm = 0;
+    if (tourPace.wait <= 0 && tourPace.relief > 0.5) {
+      tourPace.relief = max(0.5, tourPace.relief * 0.8);
+      tourPace.wait = 1;
+      pacingMissed.fill(0);
+      pacingLate = 0;
+    }
+  } else if (hidden && tourPace.calm > 6 && tourPace.relief < 1) {
+    tourPace.relief = min(1, tourPace.relief * 1.2);
+    tourPace.calm = 0;
+  }
+  const wanted = (hidden ? tourPixelShare() : tour.px) * tourPace.relief;
+  if (hidden) tour.px = tourPixelShare();
+  if (abs(wanted - tourPixels) < 0.02) return;
+  tourPixels = wanted;
+  resizeRenderer(true);
+}
+
 /** Hold 60 fps by nudging the render scale, with hysteresis to avoid churn. */
 function updateAdaptiveResolution(dt) {
   // Dynamic resolution is opt-in: destroying/recreating every HDR target was
   // visible as a black flash on slower GPUs. `?adaptive=1` restores it for
   // users who prefer a steadier frame rate over a stable native image.
-  if (!adaptiveMode || dt <= 0 || document.hidden) return;
+  if (!adaptiveMode || dt <= 0 || document.hidden || tour) return; // the tour paces itself
   adaptiveCooldown = max(0, adaptiveCooldown - dt);
   adaptiveSeconds += dt;
   adaptiveFrames++;
@@ -206,7 +284,6 @@ function updateAdaptiveResolution(dt) {
     if (adaptiveSamples.length > 120) adaptiveSamples.shift();
   }
   if (adaptiveSeconds <= 1.5) return;
-  if (!tourAdaptWindow()) return;
 
   const averageFrameSeconds = adaptiveSeconds / max(adaptiveFrames, 1);
   let p95 = 0;
@@ -241,10 +318,12 @@ function updateAdaptiveResolution(dt) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (frameLoopHeld) return;
 
   if (!lastFrameTime) lastFrameTime = now;
   let dt = (now - lastFrameTime) / 1000;
   lastFrameTime = now;
+  trackFramePacing(dt);
   if (dt > 0.1) dt = 0.1;
   if (dt < 0) dt = 0;
 
@@ -270,10 +349,12 @@ function frame(now) {
   updateCamera(dt);
   updateExposure(dt);
   renderFrame();
+  probeGpuBacklog();
   updateSceneAudio();
   updatePeripheralUI();
   updateTelemetry(dt);
   syncViewUrl(dt);
+  updateTourResolution(dt);
   updateAdaptiveResolution(dt);
   updateDynamicDetail(dt);
 }
@@ -292,6 +373,7 @@ await setLoadingProgress(T('loadingChart'), 0.22, 900);
 initGpuBuffers();
 initGpuTextures();
 initSurfaceBakeTextures();
+initFieldBakeTextures();
 initGpuBindings();
 
 await setLoadingProgress(T('loadingShaders'), 0.34, 400);
