@@ -796,7 +796,7 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
 test('the published page carries its licences, share image and platform-safe hints', () => {
   const html = readFileSync(path.resolve(here, '../../index.html'), 'utf8');
   assert.match(html, /^<!doctype html>\n<!--\nSolaris/);
-  for (const holder of ['Solaris contributors', 'Sonia Keys', 'Commenthol']) assert.ok(html.includes(holder), holder);
+  for (const holder of ['Michele Filadelfia', 'Sonia Keys', 'Commenthol']) assert.ok(html.includes(holder), holder);
   // pages.yml rewrites exactly these two into absolute addresses
   assert.equal(html.split('content="assets/preview.jpg"').length - 1, 2);
   assert.ok(html.includes('<meta property="og:type"'));
