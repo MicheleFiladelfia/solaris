@@ -69,9 +69,6 @@ npm test
 npm run build
 ```
 
-To publish on GitHub Pages, push to `main` and set **Settings → Pages → Source** to **GitHub Actions**.
-[AGENTS.md](AGENTS.md) and [PLAN.md](PLAN.md) are the working notes, in Italian.
-
 ## License
 
 [MIT](LICENSE). Orbital tables adapted from [astronomia](https://github.com/commenthol/astronomia) (MIT);
