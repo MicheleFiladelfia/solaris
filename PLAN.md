@@ -1,6 +1,6 @@
 # PLAN.md — Audit e piano di miglioramento di Solaris
 
-> **Baseline di rollback:** commit `afc7dc2` (HEAD di `main`) rispetto al baseline storico `0b9cd85`. Tutte le modifiche di questo ciclo sono verificate nel working tree.
+> **Baseline di rollback:** commit `7a40128` (HEAD di `main`) rispetto al baseline storico `f4f4aa8`. Tutte le modifiche di questo ciclo sono verificate nel working tree.
 >
 > **Obiettivo:** un simulatore del Sistema Solare il più vicino possibile alla realtà fisica, con look fotografico, navigazione fluida e performance misurate. Resta WebGPU, un solo file `index.html`, zero asset e zero dipendenze a runtime.
 >
@@ -49,9 +49,9 @@
 | Screenshot headless (`saturn`, `venus`, `neptunenight`, `earthnight`, `jupiterclose`, `jupitergrs`, `orrery`, `belt`, `enceladus`, `neptune`, `uranus`, `earth`, `mars`, `moon`, `mercury`, `pluto`) + live `#venus` al `2026-12-06T14:12:33Z` | generati e ispezionati visivamente, zero errori/warning WGSL, nessun artefatto NaN su Venere |
 | `?perf=1&noadaptive=1` a 1600×900 | `venus` 4.98 ms (GPU 4.59 ms), `orrery` 3.34 ms (GPU 2.23 ms), `belt` 7.67 ms (GPU 6.03 ms), `moon` 8.45 ms (GPU 7.01 ms), `neptunenight` 11.08 ms (GPU 10.55 ms), `venus` live 11.53 ms (GPU 10.81 ms), `jupiterclose` 15.60 ms (GPU 15.14 ms), `mars` 16.32 ms (GPU 15.99 ms), `saturn` 5.24 ms (GPU 4.78 ms), `earthnight` 17.43 ms (GPU 17.04 ms con `noadaptive=1`) |
 
-### 1.2bis Regressioni introdotte dall'iterazione precedente (`0b9cd85` → `afc7dc2`) e risolte
+### 1.2bis Regressioni introdotte dall'iterazione precedente (`f4f4aa8` → `7a40128`) e risolte
 
-Confrontando il codice e gli screenshot di `afc7dc2` con il baseline `0b9cd85` (`assets/*.png`), sono stati individuati e risolti i seguenti problemi e miglioramenti:
+Confrontando il codice e gli screenshot di `7a40128` con il baseline `f4f4aa8` (`assets/*.png`), sono stati individuati e risolti i seguenti problemi e miglioramenti:
 
 1. **Starburst/ghost non compensati dall'esposizione (`shader-post.js`, `W_COMP`)**: `spikes` e `ghost` mancavano della divisione per `max(U.misc2.z, 0.10)`. A Nettuno (`exposure ~ 700`) esplodevano 700× creando raggi beige e un falso disco solare su `neptunenight`. Risolto dividendo entrambi per `expComp`.
 2. **Clamp artificiale sul flusso di starlight e aurora (`shader-bodies.js`, `W_BODY`)**: `max(b.s.x, 0.08)` e `max(b.s.x, 0.06)` rompevano lo scaling `1/r²` ai pianeti esterni, accendendo il lato notturno di Urano/Nettuno e trasformando l'aurora polare di Nettuno e Saturno in macchie ciano neon. Rimosso il clamp (e compensata l'emissione lavica di Io a `2.0`).

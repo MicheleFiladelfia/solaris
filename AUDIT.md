@@ -18,7 +18,7 @@ requisito utente; **Motivato** = tecnicamente non applicabile o non utile;
 | Voce | Stato | Evidenza / nota |
 |---|---|---|
 | Priorità P0/P1/P2 e criterio “credibilità prima delle feature” | Fatto | P0 chiusi; registro in `PLAN.md` §3 |
-| Baseline e rollback `0b9cd85` | Fatto | commit mantenuto |
+| Baseline e rollback `f4f4aa8` | Fatto | commit mantenuto |
 | Metodo di audit con pose headless e debug pass | Fatto | `tools/shoot.mjs`, `?dbg=` |
 
 ## 3. Registro bug

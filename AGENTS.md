@@ -3,7 +3,7 @@
 > **Leggi prima `PLAN.md`.** Questo file spiega *come* muoversi nel codice e *come* verificare le modifiche. Il piano spiega *cosa* fare e in che ordine.
 >
 > Repository: la cartella che contiene questo file; i comandi qui sotto partono da lì.
-> Baseline di rollback: commit `0b9cd85`.
+> Baseline di rollback: commit `f4f4aa8`.
 > Stack: JavaScript puro + WebGPU/WGSL, build single-file con esbuild, test con `node:test`.
 > Target: Chrome/Edge 113+, Safari 26+, Firefox con WebGPU. Node >= 22.
 
@@ -542,7 +542,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, mobil
 - Non committare `shots/`, `verify/`, `node_modules/`, `.DS_Store`.
 - Se cambi screenshot di riferimento, spiega perché.
 - Se aggiungi un data pack, includi checksum e licenza.
-- Mantieni il commit di rollback `0b9cd85` intatto.
+- Mantieni il commit di rollback `f4f4aa8` intatto.
 
 ---
 
@@ -569,7 +569,7 @@ Testa menu, picker (Tab), eventi, info (I), minimap (N), photo (F), share, mobil
 - Test: `source/test/regression.test.mjs`; screenshot: `tools/shoot.mjs`.
 - Debug: `?dbg=...`; performance: `?perf=1` (GPU timestamp) e `?adaptive=1` (dynamic resolution opt-in).
 - Fonti dati consigliate: JPL Horizons/DE440, IAU WGCCRE 2015, NASA/GSFC, USGS Astrogeology, Cassini UVIS/RSS, Gaia DR3, Natural Earth, NASA Blue/Black Marble, MOLA/LOLA, ESO Milky Way.
-- Baseline: `0b9cd85`.
+- Baseline: `f4f4aa8`.
 
 > Se qualcosa non è chiaro, **non indovinare**: apri il file, cerca la funzione con `grep`, riproduci con una posa headless, isola con `?dbg=`, e aggiorna il piano.
 
