@@ -1,131 +1,79 @@
 # Solaris
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-9b948a?style=flat-square&labelColor=08090c)](LICENSE)
-![WebGPU](https://img.shields.io/badge/WebGPU-required-ffb765?style=flat-square&labelColor=08090c)
-![Runtime dependencies: none](https://img.shields.io/badge/Runtime_dependencies-none-6ee7ff?style=flat-square&labelColor=08090c)
-
 A real-time solar system in a single HTML file. The planets move by published orbital theory, and
-everything you see and hear is computed in your browser: no image textures, no 3D models, no audio
-files, no network requests.
+everything you see and hear is computed in your browser: no image textures, no 3D models, no audio files.
 
-![Saturn from above, its shadow falling across the rings](assets/saturn.jpg)
+<!-- The figure spaces keep each photo wide, so that the row scrolls sideways on GitHub. -->
+<table><tr>
+<td align="center"><img src="assets/saturn-backlit.jpg" width="800" alt="Saturn from its night side, with the Sun above the rings"><br><b>Saturn</b> from its night side<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/mimas.jpg" width="800" alt="Mimas in front of Saturn and its rings"><br><b>Mimas</b> in front of Saturn<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/saturn-rings.jpg" width="800" alt="Ice boulders in Saturn&#39;s rings, the planet on the horizon"><br><b>Inside the rings</b> of Saturn<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/titan.jpg" width="800" alt="Titan&#39;s atmosphere lit from behind, next to Saturn"><br><b>Titan</b>, its haze lit from behind, and Saturn<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/io.jpg" width="800" alt="Io and its volcanic plumes in front of Jupiter"><br><b>Io</b> and Jupiter, with two volcanic plumes<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/phobos.jpg" width="800" alt="Phobos in front of Mars"><br><b>Phobos</b> and Mars<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/earthrise.jpg" width="800" alt="The Earth above the cratered horizon of the Moon"><br><b>The Earth</b> from lunar orbit<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/earth.jpg" width="800" alt="Two tropical cyclones over the Pacific"><br><b>Two cyclones</b> over the Pacific<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/pluto.jpg" width="800" alt="Crescent Pluto with its blue haze, and Charon"><br><b>Pluto</b> and Charon<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+<td align="center"><img src="assets/halley.jpg" width="800" alt="Halley&#39;s Comet with its dust and ion tails"><br><b>Halley&#39;s Comet</b> in July 2061<br>&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;&numsp;</td>
+</tr></table>
 
-| | | |
-| :---: | :---: | :---: |
-| ![Earth: Africa and Arabia under broken cloud](assets/earth.jpg) | ![Jupiter with the Great Red Spot and a moon in transit](assets/jupiter.jpg) | ![Io in front of Jupiter](assets/io.jpg) |
-| Earth | Jupiter | Io and Jupiter |
-| ![The Sun with spots, prominences and corona](assets/sun.jpg) | ![Pluto and Charon](assets/pluto.jpg) | ![Saturn backlit by the Sun](assets/saturn-backlit.jpg) |
-| The Sun | Pluto and Charon | Saturn against the Sun |
-
-## What you can do
-
-- **Take the tour.** Three and a quarter minutes from the Sun to Pluto and back, with a synthesized
-  score, including the total solar eclipse of 20 March 2034 seen from the ground in Chad.
-- **Fly anywhere.** 66 worlds and spacecraft: the Sun, planets, dwarf planets, 38 moons, asteroids,
-  comets, three interstellar visitors, and five probes.
-- **Travel in time**, from 1800 to 2100, forwards or backwards. Voyager flybys, transits, eclipses,
-  great comets and Apollo 8's Earthrise are one click away under *Events*.
-- **See real distances.** By default the space between planets is compressed so you can get around;
-  press `V` for true 1:1 scale.
-- **Take pictures.** Photo mode saves 4K stills.
-
-![The inner solar system with its orbits and the asteroid belt](assets/orrery.jpg)
+Scroll sideways for more. All ten were taken in the simulator.
 
 ## Run it
 
-Open [index.html](index.html) in a browser with WebGPU: Chrome or Edge 113+, Safari 26+, or a Firefox
-build that has WebGPU enabled. If your browser refuses to run it from disk, serve the folder and open
-`http://localhost:8080/`:
+Open [index.html](index.html) in Chrome or Edge 113+, Safari 26+, or Firefox with WebGPU. If the browser
+refuses to run it from disk, serve the folder and open `http://localhost:8080/`:
 
 ```sh
 python3 -m http.server 8080
 ```
 
-WebGPU only works on secure pages, so a hosted copy must use HTTPS. A dedicated or recent integrated
-GPU is recommended; choose *Medium* or *Low* detail on the start screen if it stutters.
+A dedicated or recent integrated GPU is recommended. If it stutters, choose *Medium* or *Low* on the
+start screen.
 
-## Controls
+## What you can do
 
-| Input | Action |
+- **Take the tour**: three and a half minutes from the Sun to Pluto and back, with music.
+- **Fly anywhere**: 66 worlds and spacecraft, including 38 moons, asteroids, comets and five probes.
+- **Travel in time** from 1800 to 2100, with eclipses, transits and flybys one click away.
+- **See real distances**: `V` switches to true 1:1 scale.
+- **Take pictures**: photo mode saves 4K stills.
+
+| Key | Action |
 | :--- | :--- |
-| `W` `A` `S` `D` | Fly forward / back / strafe |
-| `E` / `Q` | Ascend / descend (roll in free view; `Space`/`Shift` always move up/down) |
-| `Ctrl` or `Alt` | Fast flight. Prefer `Alt` on Windows and Linux, where `Ctrl`+`W` closes the tab |
-| Mouse / Touch drag | Look around (click canvas on desktop for pointer lock, or drag) |
-| Right-drag | Orbit around the focused world |
-| Touch fly pad | On coarse pointers: forward/back/left/right and ascend/descend |
-| `Scroll` / Two-finger pinch | Dolly toward / away from the focused world |
-| `1` – `9`, `0` | Travel to Sun, Mercury … Neptune, Pluto (repeat key to cycle through moons) |
-| `Tab` | Open searchable picker for all 66 worlds & spacecraft |
-| `[` / `]` | Travel to previous / next world |
-| `R` | Recenter camera on focused world |
-| `G` | Free view: fly with no reference world, mouse turns about the camera's own axes |
-| `B` | Jump inside Saturn's rings |
-| `Y` | Start / stop the cinematic tour (`←`/`→` jump between chapters, `1`–`4` speed 0.5×/1×/2×/5×, `Esc` or input ends it) |
-| Click label / minimap | Travel to clicked world |
-| `\` | Toggle smooth cinematic orbit of focused world |
-| `+` / `-` / `,` / `.` / `P` / `T` | Speed up / slow & reverse (up to 10 yr/s) / pause / jump to real-time Now |
-| `Z` / `X` / `C` (`Alt+Scroll`) | Telescopic FOV zoom in / out / reset 50° |
-| `O` / `L` / `N` / `I` | Toggle orbits / names / orrery minimap / scientific info |
-| `F` / `K` / `U` / `J` / `V` | Photo Mode (hide HUD & show capture bar; `K` saves 4K/8K PNG inside Photo Mode) / cycle photo filter / cycle tone mapping / toggle 1:1 true scale |
-| `Share` button | Copy a link that reproduces the view: world, camera position and direction, date, time rate, scale, FOV and toggles (the address bar also follows the view) |
-| `Ctrl` / `Cmd` + `K` | Open the searchable command palette (world picker) |
-| `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / 1st `Esc` unlocks cursor for HUD menus, 2nd `Esc` opens or resumes Title Screen |
+| `1` – `9`, `0` | Go to the Sun, Mercury … Neptune, Pluto (again for their moons) |
+| `Tab` | Search all worlds |
+| Right-drag, scroll | Orbit and zoom |
+| `W` `A` `S` `D`, `Q` `E` | Fly |
+| `,` `.` `P` `T` | Slower, faster, pause, back to now |
+| `Y` / `F` | Tour / photo mode |
 
-### Link parameters
-
-| Parameter | Effect |
-| :--- | :--- |
-| `#saturn`, `#titan`, `#voyager1` … | Open on that world |
-| `date=2027-08-02T10:07:00Z` | Start at that instant (1800–2100) |
-| `q=high`, `medium`, `low` | Detail preset |
-| `scale=true` | Real 1:1 distances |
-| `tone=aces`, `agx`, `pbr` | Tone mapping |
-| `msaa=4`, `taa=1`, `ssao=1`, `dof=1` | Optional quality passes |
-| `native60`, `noadaptive` | Fixed native resolution / no automatic quality changes |
-| `snap8k` | 8K stills in photo mode |
-| `perf=1` | GPU timings in the telemetry (`H`) |
-
-The address bar follows the view, and `Share` copies it. Developer switches are listed in [AGENTS.md](AGENTS.md).
+The [full list](docs/CONTROLS.md) has the other keys and the link parameters.
 
 ## How accurate is it?
 
-The eight planets follow truncated VSOP87D series and the Moon a truncated ELP2000 theory, good enough
-for the predicted eclipses of 2026 and 2027 to land within a degree of NASA's figures. Major moons are
-checked against JPL Horizons at J2000. Coastlines, stars and the edges of Saturn's rings come from
-published data.
+Planets follow VSOP87D and the Moon ELP2000, both truncated: the eclipses of 2026 and 2027 land within a
+degree of NASA's figures. Coastlines, stars and the edges of Saturn's rings come from published data.
+Surfaces, clouds and city lights are modelled, not photographed, and small moons drift away from 2026.
+Do not use it to plan an observation. Models, sources and limits are in
+[docs/TECHNICAL.md](docs/TECHNICAL.md).
 
-The rest is procedural or simplified. Surfaces, clouds and city lights are modelled, not photographed.
-Spacecraft are markers on simplified tracks. Small irregular moons drift from their true positions away
-from 2026. Do not use Solaris to plan an observation.
+## Build
 
-[docs/TECHNICAL.md](docs/TECHNICAL.md) has the models, sources, rendering techniques and known limits.
-
-## Build from source
-
-You need Node.js 22 or later. `index.html` is generated: edit the files in `source/`, never the page.
+With Node.js 22 or later. `index.html` is generated: edit the files in `source/`.
 
 ```sh
 cd source
 npm ci
 npm test
-npm run build     # writes ../index.html
-npm run check     # fails if index.html does not match the sources
+npm run build
 ```
 
-`npm run build:readable` produces an unminified page. `tools/shoot.mjs --help` explains the headless
-screenshot tool. [AGENTS.md](AGENTS.md), [PLAN.md](PLAN.md) and [AUDIT.md](AUDIT.md) are the working
-notes of the project, in Italian.
+To publish on GitHub Pages, push to `main` and set **Settings → Pages → Source** to **GitHub Actions**.
+[AGENTS.md](AGENTS.md) and [PLAN.md](PLAN.md) are the working notes, in Italian.
 
-### Publish on GitHub Pages
+## License
 
-Push to `main` and, in the repository's **Settings → Pages**, set **Source** to **GitHub Actions**. The
-[workflow](.github/workflows/pages.yml) tests the project, checks the build, and publishes the page with
-absolute addresses for link previews.
-
-## License and credits
-
-MIT, see [LICENSE](LICENSE). The VSOP87D tables and the theories for the moons of Jupiter and Saturn are
-adapted from [astronomia](https://github.com/commenthol/astronomia) (MIT, Sonia Keys and commenthol).
-Coastlines are from Natural Earth and stars from the Yale Bright Star Catalogue, both public domain.
-Details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Orbital tables adapted from [astronomia](https://github.com/commenthol/astronomia) (MIT);
+coastlines from Natural Earth and stars from the Yale Bright Star Catalogue, both public domain. Details in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
