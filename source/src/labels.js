@@ -47,6 +47,7 @@ function initLabels() {
     element.disabled = true;
     element.onclick = (event) => {
       event.stopPropagation();
+      if (event.detail) element.blur(); // or Space would press it again instead of ascending
       if (!menuOpen) startTravel(i);
     };
     labelContainer.appendChild(element);

@@ -12,7 +12,7 @@
 | Touch fly pad | On coarse pointers: forward/back/left/right and ascend/descend |
 | `Scroll` / Two-finger pinch | Dolly toward / away from the focused world |
 | `1` – `9`, `0` | Travel to Sun, Mercury … Neptune, Pluto (repeat key to cycle through moons) |
-| `Tab` | Open searchable picker for all 66 worlds & spacecraft |
+| `Tab` | Open searchable picker for all 66 worlds & spacecraft. `Shift`+`Tab` moves the focus to the names and buttons, and from there `Tab` goes on |
 | `[` / `]` | Travel to previous / next world |
 | `R` | Recenter camera on focused world |
 | `G` | Free view: fly with no reference world, mouse turns about the camera's own axes |

@@ -205,9 +205,11 @@ function handleKeyState(event) {
 function bindButton(id, handler) {
   $(id).addEventListener('click', (event) => {
     ensureAudioStarted();
+    // before the handler: a panel gives the focus back to where it was, and
+    // Space would then press this button again instead of ascending
+    if (event.detail) event.currentTarget.blur();
     handler(event);
     playUiTone();
-    if (event.detail) event.currentTarget.blur();
     updateHud();
   });
 }
@@ -286,17 +288,29 @@ function bindListKeyboardNavigation(boxId, searchId) {
   });
 }
 
+/**
+ * A date picked with the mouse gives the keyboard back to the flight at once.
+ * A typed one changes at every digit, and its year goes through 0002, 0020 and
+ * 0202: skip those, and keep the field until Enter, Escape or a click elsewhere.
+ */
 function bindDateInput() {
-  $('dp').addEventListener('change', (event) => {
-    const timestamp = Date.parse(event.target.value + 'T12:00:00Z');
-    if (!Number.isNaN(timestamp)) {
+  const input = $('dp');
+  let typing = false;
+  input.addEventListener('pointerdown', () => { typing = false; });
+  input.addEventListener('keydown', (event) => {
+    typing = true;
+    if (event.code === 'Enter' || event.code === 'NumpadEnter') input.blur();
+  });
+  input.addEventListener('change', () => {
+    const timestamp = Date.parse(input.value + 'T12:00:00Z');
+    if (input.validity.valid && !Number.isNaN(timestamp)) {
       clock.simDays = timestampToSimulationDay(timestamp);
       updateWorld(clock.simDays, camera);
       lastSimulatedDay = clock.simDays;
       worldNeedsUpdate = false;
       updateHud();
     }
-    event.target.blur();
+    if (!typing) input.blur();
   });
 }
 
@@ -327,6 +341,10 @@ function bindGlobalKeyboard() {
 
     if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
       event.preventDefault();
+      if (menuOpen) {
+        experienceBegun = true;
+        setMenuOpen(false);
+      }
       openPopover('pick');
       return;
     }
@@ -354,6 +372,9 @@ function bindGlobalKeyboard() {
     // Do not steal Space/Enter from a focused button.
     const interactive = event.target?.closest?.('button,a,input,textarea,select,[contenteditable="true"]');
     if (interactive && (event.code === 'Space' || event.code === 'Enter' || event.code === 'NumpadEnter')) return;
+    // Tab opens the picker from the view. On a control, or with Shift, it moves
+    // the focus as on any page, so that every button can be reached.
+    if (event.code === 'Tab' && (event.shiftKey || interactive || event.target?.closest?.('#hud,#map'))) return;
 
     // Browser and OS shortcuts (Cmd+R, Cmd+F, Cmd+W ...) are not ours.
     if (event.metaKey) {
@@ -381,7 +402,7 @@ function bindGlobalKeyboard() {
     // this the camera keeps flying on its own.
     if (event.key === 'Meta') releaseMovementKeys();
     if (event.key === 'Control') movement.warp = 0;
-    if (isTextInput(event.target)) return;
+    // also from a text field: a key held while the picker opened is released there
     applyMovementKey(event.code, 0);
   });
 }

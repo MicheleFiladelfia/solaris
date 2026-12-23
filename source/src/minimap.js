@@ -187,6 +187,7 @@ function initMinimapInteraction() {
   }
   mapCanvas.addEventListener('click', (event) => {
     if (menuOpen) return;
+    mapCanvas.blur(); // or Space would open the picker instead of ascending
     if (activePopover) openPopover(null);
     ensureAudioStarted();
 

@@ -263,19 +263,19 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   #hud,#tip,#pick,#evp,#card,#map{background:rgba(0,0,0,.92);border-color:#fff;color:#fff}
   .hb,.tb,.pi{border-color:#fff;color:#fff}
   .hb.on,.tb.on,.pi.on{background:#fff;color:#000}
-  :is(.hb,.tb,.pi,#d,.q button):focus-visible{outline:3px solid #ffcf8a;outline-offset:3px}
+  :is(.hb,.tb,.pi,#d,#dtour,.q button):focus-visible{outline:3px solid #ffcf8a;outline-offset:3px}
 }
 @media (prefers-reduced-motion:reduce){
-  #d span{transition:none}
-  #d:hover span{width:16px}
-  :is(#d,.q button,.hb,.tb):active{transform:none}
+  :is(#d,#dtour) span{transition:none}
+  :is(#d,#dtour):hover span{width:16px}
+  :is(#d,#dtour,.q button,.hb,.tb):active{transform:none}
   #l,#u,#hud,#tip,#v,#lab,#map,.pop,#touch,#toast{transition:none}
 }
 </style>
 </head>
 <body class="l m">
 <a class="skip" href="#hud">Skip to controls</a>
-<canvas id="c" role="img" aria-label="Interactive 3D solar system. Use Tab for the world picker and the HUD controls for navigation."></canvas>
+<canvas id="c" role="img" aria-label="Interactive 3D solar system. Use Tab for the world picker and Shift+Tab for the buttons."></canvas>
 <div id="v"></div>
 <div id="lab"></div>
 

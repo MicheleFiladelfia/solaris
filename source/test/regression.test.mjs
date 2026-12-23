@@ -2117,3 +2117,22 @@ test('a shared link keeps the roll of the camera', () => {
   assert.equal(reopen('-45.84', false).roll, 0, 'a followed world has a level horizon');
   assert.match(functionSource('actions.js', 'buildViewUrl'), /params\.set\('roll'/);
 });
+
+test('a typed date is applied only when it is complete', () => {
+  const handlers = {};
+  const input = { value: '', validity: { valid: true }, blurred: 0, blur() { this.blurred++; }, addEventListener: (type, handler) => { handlers[type] = handler; } };
+  const clock = { simDays: 0 };
+  vm.runInNewContext(`${functionSource('keyboard.js', 'bindDateInput')}\nbindDateInput()`, {
+    $: () => input, clock, camera: {}, Date, Number, timestampToSimulationDay: m.timestampToSimulationDay, updateWorld() {}, updateHud() {},
+  });
+  const change = (value, valid) => { input.value = value; input.validity.valid = valid; handlers.change(); return m.formatDate(clock.simDays); };
+  handlers.keydown({ code: 'Digit2' });
+  assert.equal(change('0002-07-04', false), '2000-01-01', 'half a year is not a date');
+  assert.equal(input.blurred, 0, 'the field keeps the focus while typing');
+  assert.equal(change('2030-07-04', true), '2030-07-04');
+  handlers.keydown({ code: 'Enter' });
+  assert.equal(input.blurred, 1);
+  handlers.pointerdown();
+  assert.equal(change('2031-07-04', true), '2031-07-04');
+  assert.equal(input.blurred, 2, 'a picked date gives the keyboard back');
+});
