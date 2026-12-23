@@ -17,7 +17,7 @@
 | `R` | Recenter camera on focused world |
 | `G` | Free view: fly with no reference world, mouse turns about the camera's own axes |
 | `B` | Jump inside Saturn's rings |
-| `Y` | Start / stop the cinematic tour (`←`/`→` jump between chapters, `1`–`4` speed 0.5×/1×/2×/5×, `Esc` or input ends it) |
+| `Y` | Start / stop the cinematic tour (`←`/`→` jump between chapters, `1`–`4` speed 0.5×/1×/2×/5×, `Esc`, a flight key or a command that moves the camera ends it) |
 | Click label / minimap | Travel to clicked world |
 | `\` | Toggle smooth cinematic orbit of focused world |
 | `+` / `-` / `,` / `.` / `P` / `T` | Speed up / slow & reverse (up to 10 yr/s) / pause / jump to real-time Now |

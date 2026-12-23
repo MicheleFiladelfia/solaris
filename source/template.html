@@ -213,7 +213,7 @@ body.tour #tourspeed:hover,body.tour #tourspeed:focus-within{opacity:1}
 #tourspeed button[aria-pressed=true]{color:#ffd9a8;border-color:#ffb76599;background:#ffb7651c}
 #tourspeed button:focus-visible{outline:2px solid #ffb765;outline-offset:2px}
 body.tour.tq #cap,body.tour.tq #tourx,body.tour.tq #lab{opacity:0!important;visibility:hidden}
-@media (pointer:coarse){#tourspeed button{min-height:44px}}
+@media (pointer:coarse){#tourspeed button{min-height:44px}#tourx{display:none}}
 /* ---------- touch fly pad (coarse pointers only) ---------- */
 #touch{display:none;position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(84px,calc(env(safe-area-inset-bottom) + 70px));z-index:3;
   grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,44px);gap:6px;touch-action:none;opacity:0;pointer-events:none;transition:opacity .3s}

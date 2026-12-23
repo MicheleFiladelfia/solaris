@@ -211,9 +211,9 @@ function sunspotRow(body) {
 /** Update (or hide) the scientific info card for the focused body. */
 function updateInfoCard() {
   const card = $('card');
-  const visible = infoVisible && !activePopover && !photoMode;
+  const visible = infoVisible && !activePopover && !hudHidden();
   card.className = visible ? 'pop on' : 'pop';
-  card.inert = menuOpen || !visible;
+  card.inert = !visible;
   if (!visible) return;
 
   const infoIdx = freeView
@@ -337,8 +337,7 @@ function updateHud() {
     : formatDistance(cameraDistance) + (region ? ` · ${region}` : ''));
 
   if (mapCanvas.className !== (minimapVisible ? 'on' : '')) mapCanvas.className = minimapVisible ? 'on' : '';
-  mapCanvas.inert = menuOpen || !minimapVisible || photoMode;
-  if ($('photobar')) $('photobar').inert = menuOpen || !photoMode;
+  mapCanvas.inert = hudHidden() || !minimapVisible;
 
   setToggleState('to', orbits);
   setToggleState('tl', labels);
@@ -351,5 +350,5 @@ function updateHud() {
   setToggleState('ts', !muted);
 
   updateInfoCard();
-  if (!menuOpen && minimapVisible && !photoMode) drawMinimap();
+  if (minimapVisible && !hudHidden()) drawMinimap();
 }

@@ -8,6 +8,11 @@ let popoverReturnFocus = null;
 
 /** Toggle a popover ('pick' or 'evp'); opening one closes the other. */
 function openPopover(id) {
+  // the tour and photo mode hide every panel: opening one leaves them
+  if (id && id !== activePopover) {
+    stopTour();
+    if (photoMode) togglePhotoMode();
+  }
   const wasOpen = activePopover;
   activePopover = activePopover === id ? null : id;
   if (!wasOpen && activePopover) popoverReturnFocus = document.activeElement;

@@ -2034,6 +2034,34 @@ const functionSource = (file, name) => {
   return text.slice(start, text.indexOf('\n}', start) + 2);
 };
 
+test('a HUD that is faded out cannot be pressed', () => {
+  const run = (state) => {
+    const elements = {};
+    const $ = (id) => (elements[id] ||= { inert: false });
+    const context = vm.createContext({ $, mapCanvas: $('map'), bodyElement: {}, menuOpen: false, photoMode: false, tour: null, freeView: false, minimapVisible: true, ...state });
+    const hidden = /const hudHidden = [^\n]+/.exec(readFileSync(path.join(src, 'app-state.js'), 'utf8'))[0];
+    vm.runInContext(`${hidden}\n${functionSource('menu.js', 'applyBodyClass')}\napplyBodyClass();`, context);
+    return { elements, className: context.bodyElement.className };
+  };
+  const inert = ({ elements }) => ['lab', 'hud', 'tip', 'touch', 'map'].map((id) => elements[id].inert);
+  assert.deepEqual(inert(run({})), [false, false, false, false, false]);
+  assert.deepEqual(inert(run({ minimapVisible: false })), [false, false, false, false, true]);
+  const photo = run({ photoMode: true });
+  assert.deepEqual(inert(photo), [true, true, true, true, true]);
+  assert.equal(photo.elements.photobar.inert, false);
+  const tour = run({ tour: { speed: 5 } });
+  assert.deepEqual(inert(tour), [true, true, true, true, true]);
+  assert.match(tour.className, /\btq\b/, 'captions stay hidden at 5x');
+  assert.doesNotMatch(run({ tour: { speed: 1 } }).className, /\btq\b/);
+});
+
+test('commands that move the camera or open a panel leave the tour first', () => {
+  for (const [file, name] of [['camera.js', 'startTravel'], ['camera.js', 'diveIntoRings'], ['camera.js', 'toggleFreeView'], ['keyboard.js', 'toggleCinematicOrbit']]) {
+    assert.match(functionSource(file, name), /^function [^\n]*\n  stopTour\(\);/, name);
+  }
+  assert.match(functionSource('panels.js', 'openPopover'), /stopTour\(\);\s*if \(photoMode\) togglePhotoMode\(\);/);
+});
+
 test('the chosen quality wins over the one in the link', () => {
   const start = (href, level) => {
     const saved = {};

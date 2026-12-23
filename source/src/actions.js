@@ -255,6 +255,5 @@ function togglePhotoMode() {
     // a filter is part of the photo, not of the view: leaving photo mode drops it
     photoFilter = 0;
   }
-  if ($('photobar')) $('photobar').inert = menuOpen || !photoMode;
   applyBodyClass();
 }

@@ -120,6 +120,7 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 - Keep the text plain: the name of a thing, a measurement, a verifiable fact. No exclamation marks, punchlines or invitations.
 - Never read layout (`clientWidth`, `getBoundingClientRect`) in the frame loop. Sizes come from `viewCssWidth`/`viewCssHeight` and `ResizeObserver`s. Write to the DOM only when something changed (`setText`, `setHtml`).
 - Keep `aria-*` attributes, visible focus, 44 px touch targets and `prefers-reduced-motion`.
+- The menu, photo mode and the tour fade the HUD out (`hudHidden()`); `applyBodyClass()` also makes it inert, because its buttons take pointer events even when transparent.
 - Phone rules apply below 680 px of width or 480 px of height. A new HUD row also moves `.pop`, `#card` and `#map`.
 - Outside macOS the texts say `Alt` for fast flight (`BOOST_KEY`), because `Ctrl+W` closes the tab.
 
@@ -132,6 +133,7 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 ## Tour
 
 - `TOUR_KEYS` is written in musical beats; `buildTourPlan()` computes the clock and hides the waits inside the flights. Something new appears at least every 15 s and the total stays between 170 and 225 s.
+- A command that moves the camera or opens a panel calls `stopTour()` before anything else: it restores the user's date and scale.
 - `cut: true` is a cross-dissolve. Nothing is averaged across it, and the date may jump.
 - The pose filter samples fixed instants (`k · TOUR_GRID`). Samples that follow `t` make the speed ripple.
 - In flight the pose is averaged about both worlds, weighted by distance (`tourFlightShare`). `plan.departures` freezes the world left behind but keeps a moon's orbital velocity.

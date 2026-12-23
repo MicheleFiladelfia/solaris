@@ -124,6 +124,7 @@ function eventViewPose(index, view) {
 
 /** Start the eased fly-to animation toward body `index`. */
 function startTravel(index, instant, view) {
+  stopTour();
   focus = index;
   if (freeView) {
     freeView = false;
@@ -336,6 +337,7 @@ function ringAltitude(body, x, y, z) {
 
 /** Jump to a spot just above the sunlit face of Saturn's B ring. */
 function diveIntoRings() {
+  stopTour(); // first: it brings back the user's date, and the Sun with it
   const index = BODY.findIndex((body) => body.id === 'saturn');
   const body = BODY[index];
   const pole = bodyPole(body);
@@ -355,7 +357,6 @@ function diveIntoRings() {
     + body.R * (radial[i] * r + along[i] * a + pole[i] * side * h));
   focus = index;
   travel = null;
-  stopTour();
   cinematicOrbitTime = 0;
   followFocus = true;
   freeView = false;
@@ -596,7 +597,9 @@ function rotateCameraFree(yaw, pitch, roll) {
 }
 
 /** G: toggle six-degree-of-freedom free view (no world as reference). */
-function toggleFreeView(on = !freeView) {
+function toggleFreeView() {
+  stopTour();
+  const on = !freeView;
   freeView = on;
   followFocus = !on;
   cinematicOrbitTime = 0;

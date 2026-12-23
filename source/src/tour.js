@@ -1150,7 +1150,7 @@ function startTour() {
   cinematicOrbitTime = 0;
   orbitDrag = null;
   releaseMovementKeys();
-  const saved = { days: clock.simDays, speedIndex, orbits, labels, fov: fovDegrees, freeView, followFocus, minimapVisible, trueScale, focus };
+  const saved = { days: clock.simDays, speedIndex, orbits, labels, fov: fovDegrees, freeView, followFocus, minimapVisible, infoVisible, trueScale, focus };
   // The tour flies at true distances: the scale the user had is restored after.
   setTrueScale(true);
   $('fade').style.transition = '';
@@ -1240,6 +1240,7 @@ function stopTour(completed = false) {
   orbits = saved.orbits;
   labels = saved.labels;
   minimapVisible = saved.minimapVisible;
+  infoVisible = saved.infoVisible;
   freeView = !!saved.freeView;
   followFocus = !freeView;
   setFov(saved.fov);

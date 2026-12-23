@@ -48,6 +48,8 @@ let photoFilter = 0; // 0 none, 1 mono, 2 warm, 3 cool
 let photoPixelScale = 1;
 let toneMapper = toneMapperIndex(queryParams.get('tone')); // 0 ACES, 1 AgX, 2 PBR Neutral
 let activePopover = null;   // 'pick' | 'evp' | null
+/** The menu, photo mode and the tour fade the HUD out: its buttons must not answer either. */
+const hudHidden = () => menuOpen || photoMode || !!tour;
 
 // ---------------------------------------------------------------------------
 // Application lifecycle

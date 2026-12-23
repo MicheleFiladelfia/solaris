@@ -16,13 +16,7 @@ function setMenuOpen(open) {
 
   applyBodyClass();
   $('u').inert = !open;
-  $('lab').inert = open;
-  $('hud').inert = open;
-  $('tip').inert = open;
-  $('touch').inert = open;
-  $('map').inert = open || !minimapVisible || photoMode;
   $('card').inert = open || !infoVisible;
-  if ($('photobar')) $('photobar').inert = open || !photoMode;
   $('tu').setAttribute('aria-expanded', String(open));
 
   if (open) {
@@ -39,12 +33,20 @@ function setMenuOpen(open) {
   else document.activeElement?.blur?.();
 }
 
-/** Page-level mode classes: menu or game, photo mode, cinematic tour. */
+/**
+ * Page-level mode classes: menu or game, photo mode, cinematic tour. A HUD that
+ * is faded out is also inert: its buttons take pointer events of their own, so
+ * transparent ones would still be pressed by a click on the view.
+ */
 function applyBodyClass() {
   bodyElement.className = (menuOpen ? 'm' : 'g')
     + (photoMode && !menuOpen ? ' photo' : '')
-    + (tour && !menuOpen ? ' tour' + (tour.preparing ? ' tp' : '') : '')
+    + (tour && !menuOpen ? ' tour' + (tour.preparing ? ' tp' : '') + (tour.labels ? ' tl' : '') + (tour.speed >= 5 ? ' tq' : '') : '')
     + (freeView ? ' fv' : '');
+  const hidden = hudHidden();
+  for (const id of ['lab', 'hud', 'tip', 'touch']) $(id).inert = hidden;
+  mapCanvas.inert = hidden || !minimapVisible;
+  $('photobar').inert = menuOpen || !photoMode;
 }
 
 /** Start the cinematic tour straight from the start menu. */

@@ -24,6 +24,7 @@ function toggleInfoCard() {
 }
 
 function toggleCinematicOrbit() {
+  stopTour();
   if (!cinematicOrbitTime && freeView) {
     const sysIdx = activeSystemFocus();
     if (sysIdx >= 0) focus = sysIdx;
@@ -188,9 +189,11 @@ function handleKeyState(event) {
     skipTourShot(event.code === 'ArrowRight' ? 1 : -1);
     return;
   }
-  // 1-4 pick the tour speed (0.5x, 1x, 2x, 5x) instead of a world
-  if (tour && /^Digit[1-4]$/.test(event.code)) {
-    setTourSpeed(TOUR_SPEEDS[event.code.charCodeAt(5) - 49]);
+  // 1-4 pick the tour speed (0.5x, 1x, 2x, 5x) instead of a world; the other
+  // digits do nothing, or a slip of the finger would end the tour
+  if (tour && /^Digit\d$/.test(event.code)) {
+    const speed = TOUR_SPEEDS[event.code.charCodeAt(5) - 49];
+    if (speed) setTourSpeed(speed);
     return;
   }
   if (applyMovementKey(event.code, 1)) return;
