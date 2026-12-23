@@ -31,7 +31,7 @@ node ../tools/bench.mjs --a old.html --b new.html --poses marsclose,earthclose -
 2. After every change: `npm test && npm run build && npm run check`. Commit `index.html` when it changes, because the site serves it.
 3. No runtime dependencies, fetches, textures or data packs. Everything is computed; lookup tables are generated at startup.
 4. Everything is in English. Interface strings live in the `en` dictionary of `source/src/i18n.js`.
-5. The repository is public: no local paths, email addresses, credentials or personal notes.
+5. The repository is public: no local paths, email addresses, credentials or personal notes. Nothing may depend on the machine it was written on: no GPU or computer names, no measured times in docs or comments, no constants tuned to one GPU or display. What depends on speed is measured at runtime, on the viewer's machine.
 6. Stay deterministic: `createRandom(seed)`, never `Math.random()`, for belts, stars and rings. The simulation runs on `clock.simDays`, never on `performance.now()`.
 7. Cite a source for every physical constant, and cover changes to physical data with an accuracy test.
 8. Nothing is allocated in the frame loop: no buffers, textures, `map`, `filter` or `console.log`.
@@ -138,13 +138,13 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 - After a change run `window.__tourPlan(1/60)`: between two frames the rotation must not change by more than about 2 °/s, and it stays below about 70 °/s. It measures rotation only, so also check the position and size of the worlds in view.
 - For a flight to a moon of the same planet, `arrive.moon: [id, azimuth]` picks a date on which the camera turns little.
 - Coordinates in `TOUR_FEATURES` must match `surf()`, and caption numbers must match what is on screen that day.
-- The Sun and Mercury are shown whole. A shot that costs more than about 11 ms at 1600×900 declares `px`, its share of the pixels.
+- The Sun and Mercury are shown whole. A shot heavier than the others declares `cost`, its GPU time per pixel over that of an ordinary shot: a ratio between two `tour:<t>` poses in `tools/bench.mjs`, never a time. `updateTourResolution()` learns on the viewer's machine how much each cost must be reduced, if at all.
 - Resolution changes only under a cut or at mid-flight, and before `renderFrame()`, because resizing clears the canvas.
 - Firefox compiles pipelines on the GPU thread and freezes the image. `warmSceneVariants()` compiles the tour's shaders in advance, from the title screen. Test there too, with a cold cache and a real window.
 
 ## Performance
 
-- Budget: 16.7 ms of GPU time at 1600×900 on *High*, measured with `?perf=1` or `tools/bench.mjs`.
+- The goal is 60 fps on the viewer's machine; the adaptive controllers in `main.js` hold it from frame pacing and `gpuDrainMs`. Judge a change by the ratio between two builds on the same machine (`tools/bench.mjs`), not by absolute times.
 - The GPU clock varies, so compare the minimum over several runs, alternate the two builds, and close other programs that use the GPU.
 - Bodies write `frag_depth`, so a hidden world costs as much as a visible one; `occluderDistance()` discards it early.
 - Shadows are evaluated only where they matter. Do not move them into `select()`, which evaluates both sides.
