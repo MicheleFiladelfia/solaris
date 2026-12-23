@@ -62,8 +62,8 @@ const TOUR_BEAT = 60 / MUSIC_BPM; // cuts and arrivals land on the score's beat
  * 'sunFrame', 'site'), toward, look, sunSide, litRings, level, levelUp
  * ('radial'), system, ground, chase (look ahead along the track, for low
  * passes: `tilt` 0 = straight down, 1 = at the horizon), section (harmony of
- * the score, from this shot on), px (share of the pixels to render, for shots
- * that cost more than about 11 ms), shot (start a new run on the same world).
+ * the score, from this shot on), cost (GPU time per pixel over that of an
+ * ordinary shot, 1 if omitted), shot (start a new run on the same world).
  * Per-key values: az, el, d, fov, w (look blend), hz (horizon blend), ax/ay
  * (aim: ax > 0 puts the world right of centre), tilt, bank (radians), shake
  * (radians), level, ev (exposure, stops), sun (true-size Sun 0..1), music
@@ -101,7 +101,7 @@ const TOUR_KEYS = [
     cap: { k: 'Earth · 20 March 2034', t: 'Total solar eclipse', p: 'The dark spot over the Sahara is the shadow of the Moon, moving east at about 2,200 km/h.' } },
   { body: 'earth', beats: 5, az: 0.06, el: 0.31, d: 2.2, fov: 42, music: 0.3 },
   // down into the shadow: a new shot over the eclipse site, turning with the ground
-  { body: 'earth', shot: true, frame: 'site', ground: true, levelUp: 'radial', look: 'sun',
+  { body: 'earth', shot: true, cost: 1.2, frame: 'site', ground: true, levelUp: 'radial', look: 'sun',
     beats: 3, az: 0.0, el: 0.0, d: 1.12, fov: 46, hz: 0.35, level: 0.6, sun: 1, music: 0.1 },
   { body: 'earth', id: 'ground', beats: 3, az: 0, el: 0, d: 1.0004, fov: 64, w: 1, hz: 0.82, level: 1, sun: 1, ev: 1.0,
     rate: TOUR_ECLIPSE_RATE, music: 0.0, cue: ['bloom', 3 * TOUR_BEAT - 0.6] },
@@ -113,7 +113,7 @@ const TOUR_KEYS = [
   { body: 'earth', beats: 0, az: 0, el: 0, d: 1.0004, fov: 4.8, w: 1, hz: 0, level: 1, sun: 1, ev: 0.4,
     rate: TOUR_ECLIPSE_RATE, music: 0.9, bloom: true },
   // --- Night: low over the cities, chasing the sunset ------------------------
-  { body: 'earth', cut: true, chase: true, beats: 5, az: 2.25, el: 0.80, d: 1.075, tilt: 0.80, bank: -0.05, fov: 58, ev: 0.5, music: 0.5,
+  { body: 'earth', cut: true, chase: true, cost: 1.3, beats: 5, az: 2.25, el: 0.80, d: 1.075, tilt: 0.80, bank: -0.05, fov: 58, ev: 0.5, music: 0.5,
     arrive: { facing: 'europe', at: 2.0 },
     cap: { k: '480 km above Europe', t: 'City lights', p: 'A spacecraft at this height goes round the Earth in 94 minutes.' } },
   { body: 'earth', beats: 4, az: 1.75, el: 0.66, d: 1.07, tilt: 0.92, bank: 0.06, fov: 58, ev: 0.3, music: 0.62 },
@@ -125,13 +125,13 @@ const TOUR_KEYS = [
   { body: 'moon', beats: 0, az: 1.88, el: 0.05, d: 1.08, fov: 9.5, w: 1, ay: -0.030, ax: 0.016, rate: 1 / 1440, music: 0.4 },
   // === III. Mars =============================================================
   // --- One long dive, out of space and down the great canyon -----------------
-  { body: 'mars', cut: true, chase: true, px: 0.75, beats: 5, az: 1.85, el: 0.10, d: 5.4, tilt: 0.0, ax: 0.18, fov: 42, music: 0.5,
+  { body: 'mars', cut: true, chase: true, cost: 1.4, beats: 5, az: 1.85, el: 0.10, d: 5.4, tilt: 0.0, ax: 0.18, fov: 42, music: 0.5,
     arrive: { facing: 'valles', at: 1.02, moon: ['phobos', -70] },
     cap: { k: 'Mars · 1.5 AU from the Sun', t: 'Valles Marineris', p: 'A system of canyons about 4,000 km long and up to 7 km deep.' } },
   { body: 'mars', beats: 5, az: 1.40, el: -0.14, d: 1.42, tilt: 0.36, ax: 0, bank: 0.10, fov: 56, music: 0.75, shake: 0.0012 },
   { body: 'mars', beats: 3, az: 1.08, el: -0.17, d: 1.20, tilt: 0.50, bank: -0.08, fov: 58, music: 0.8, shake: 0.0014 },
   { body: 'mars', beats: 5, az: 0.86, el: -0.15, d: 1.15, tilt: 0.72, fov: 56, music: 0.7 },
-  { body: 'phobos', px: 0.62, toward: 'mars', sunSide: true, beats: 5, az: PI - 0.42, el: 0.10, d: 5.2, ax: -0.20, fov: 46, ev: -0.9, music: 0.4, rate: 1 / 1440,
+  { body: 'phobos', cost: 1.6, toward: 'mars', sunSide: true, beats: 5, az: PI - 0.42, el: 0.10, d: 5.2, ax: -0.20, fov: 46, ev: -0.9, music: 0.4, rate: 1 / 1440,
     cap: { k: 'Moon of Mars · 22 km across', t: 'Phobos', p: 'It orbits 6,000 km above Mars and gets almost 2 metres closer every century.' } },
   { body: 'phobos', beats: 5, az: PI - 0.20, el: 0.04, d: 3.6, ax: -0.10, fov: 48, ev: -0.9, music: 0.5, rate: 1 / 1440 },
   // === IV. The giants ========================================================
@@ -171,7 +171,7 @@ const TOUR_KEYS = [
     cap: { k: 'Saturn · night side', t: 'Backlit rings', p: 'The planet hides the Sun, and light filters through the thinner parts of the rings.' } },
   { body: 'saturn', beats: 0, az: PI + 0.02, el: 0.16, d: 4.4, fov: 48, level: 0.4, music: 0.45 },
   // --- Enceladus: up through the geysers --------------------------------------
-  { body: 'enceladus', cut: true, px: 0.75, beats: 4, az: 2.45, el: -0.55, d: 3.6, ax: 0.14, fov: 46, ev: 0.4, music: 0.5, shake: 0.0008,
+  { body: 'enceladus', cut: true, cost: 1.3, beats: 4, az: 2.45, el: -0.55, d: 3.6, ax: 0.14, fov: 46, ev: 0.4, music: 0.5, shake: 0.0008,
     cap: { k: 'Moon of Saturn · 504 km across', t: 'Enceladus', p: 'Water from an ocean under the ice escapes through cracks near the south pole.' } },
   { body: 'enceladus', beats: 4, az: 2.70, el: -1.05, d: 1.75, ax: 0.10, fov: 60, ev: 0.2, music: 0.75, shake: 0.0022 },
   { body: 'enceladus', beats: 5, az: 2.45, el: -0.62, d: 2.3, fov: 52, ev: 0.2, music: 0.6, shake: 0.0006 },
@@ -203,7 +203,7 @@ const TOUR_KEYS = [
   { body: 'sun', frame: 'ecliptic', cut: true, system: true, beats: 5, az: 2.20, el: 0.62, d: 1.05, fov: 52, rate: 36, music: 1, section: 2,
     cap: { k: 'Orbits and distances to scale', t: 'The Solar System', p: 'Time is sped up: one second on screen is about one month.' } },
   { body: 'sun', beats: 6, az: 2.60, el: 0.86, d: 1.35, fov: 50, rate: 20, music: 0.95 },
-  { body: 'earth', px: 0.8, beats: 5, az: 1.75, el: 0.30, d: 3.4, fov: 44, ax: 0.14, music: 0.5,
+  { body: 'earth', beats: 5, az: 1.75, el: 0.30, d: 3.4, fov: 44, ax: 0.14, music: 0.5,
     arrive: { facing: 'africa', at: 0.95 },
     capFor: 6.4, cap: { k: '150 million km from the Sun', t: 'Earth', p: 'The sunlight falling on it now left the Sun about 8 minutes ago.' } },
   { body: 'earth', beats: 5, az: 1.05, el: 0.24, d: 2.5, fov: 46, ax: 0.08, music: 0.7, bloom: true },
@@ -1155,7 +1155,7 @@ function startTour() {
   setTrueScale(true);
   $('fade').style.transition = '';
   buildTourPlan();
-  tour = { t: 0, preparing: !headlessMode, saved, caption: -1, labels: false, speed: tourSpeed, cue: 0, shot: -1, sinceCut: 0, skipped: false, dissolve: null, flow: [0, 0, 0], seen: null, px: 1, ink: 0, previous: null, warp: 0, odometer: 0 };
+  tour = { t: 0, preparing: !headlessMode, saved, caption: -1, labels: false, speed: tourSpeed, cue: 0, shot: -1, sinceCut: 0, skipped: false, dissolve: null, flow: [0, 0, 0], seen: null, cost: 1, ink: 0, previous: null, warp: 0, odometer: 0 };
   freeView = false;
   followFocus = true;
   orbits = true;
@@ -1346,10 +1346,10 @@ function tourAdaptWindow() {
   return segment.flight && segment.s > 0.3 && segment.s < 0.7;
 }
 
-/** Share of the pixels the shot on screen, or the one a flight leads to, asks for. */
-function tourPixelShare() {
+/** Relative cost of the shot on screen, or of the one a flight leads to. */
+function tourShotCost() {
   const segment = tourSegment(tour.t);
-  return (segment.flight ? tourPlan.runs[segment.to.run] : segment.run).opts.px || 1;
+  return (segment.flight ? tourPlan.runs[segment.to.run] : segment.run).opts.cost || 1;
 }
 
 /** Is the eclipse shot (or a flight into or out of it) on the ground? */

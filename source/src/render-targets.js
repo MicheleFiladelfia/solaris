@@ -14,7 +14,7 @@ let viewCssWidth = 0;
 let viewCssHeight = 0;
 /** Share of the pixel budget the tour renders (updateTourResolution). */
 let tourPixels = 1;
-let pixelBudget = headlessMode ? 1600 * 900 : qualityLevel > 1 ? 90e4 : 1600 * 900;
+let pixelBudget = PIXEL_BUDGET;
 
 let msaaTexture;
 let depthTexture;

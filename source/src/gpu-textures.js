@@ -126,7 +126,7 @@ const starEpochScratch = [0, 0, 0];
 
 /**
  * Proper motion: move the catalogue stars to the current epoch when the
- * clock has drifted by more than half a year (a 9,000-star rewrite, <1 ms).
+ * clock has drifted by more than half a year (a 9,000-star rewrite).
  */
 function refreshStarEpoch() {
   if (!starBuffer || abs(clock.simDays - starEpochDays) < 182) return;

@@ -74,7 +74,7 @@ const sceneVariants = new Map();
 const sceneVariantsPending = new Set();
 /**
  * True where building a pipeline holds up the GPU queue. Firefox does it on the
- * thread that runs the queue: each world froze the picture for ~0.5 s the first
+ * thread that runs the queue: each world froze the picture the first
  * time (the system caches the result), Chrome builds them beside it. Null until
  * a real compile has been timed: a cached one is too quick to tell.
  */
@@ -113,7 +113,7 @@ function buildSceneVariant(index, body) {
  * Pipeline for `body` in shader `index`, or `fallback` while its variant is
  * missing, compiling or not worth compiling. A tour compiles only ahead
  * (prepareTour): the worlds it does not list are specks in the background, and
- * building one in mid-shot froze Firefox for 0.4 s.
+ * building one in mid-shot freezes Firefox.
  */
 function sceneVariant(index, body, angularRadius, fallback) {
   const ready = sceneVariants.get(sceneVariantKey(index, body));

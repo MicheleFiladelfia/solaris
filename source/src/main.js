@@ -17,10 +17,11 @@ let fpsSeconds = 0;
 let adaptiveSeconds = 0;
 let adaptiveFrames = 0;
 let adaptiveCooldown = 0;
-let adaptiveSamples = [];
+let adaptiveHold = 0; // seconds before pixels may be given back
 let detailSeconds = 0;
 let detailFrames = 0;
 let detailCooldown = 0;
+let detailHold = 0; // seconds before detail may be given back
 let orbitEpochDays = 0;
 
 /**
@@ -30,7 +31,7 @@ let orbitEpochDays = 0;
  */
 let orbitPathsFast = false;
 function refreshOrbitEpochIfNeeded() {
-  // A cut of the tour may jump decades: the exact rebuild (~0.15 s) would freeze it.
+  // A cut of the tour may jump decades: the exact rebuild would freeze it.
   const jump = !!tour && (orbitPathsFast || abs(clock.simDays - orbitEpochDays) >= 3650);
   const fast = abs(simulationSpeed) > 250 || jump;
   const stale = abs(clock.simDays - orbitEpochDays) >= (fast && !jump ? 7300 : 3650);
@@ -171,11 +172,22 @@ function updateTelemetry(dt) {
     + (perfMode ? `\nGPU ${gpuFrameMs.toFixed(2)} ms` : '');
 }
 
+/** Frame time to hold: 60 fps, or every refresh of a slower display. */
+const frameTarget = () => max(displayPeriod, 1 / 60);
+
+/**
+ * Does this GPU keep up with its display? The queue must drain within a frame:
+ * that time includes the browser's own latency, so it is no measure of the load.
+ */
+const keepsUp = (averageFrameSeconds) => averageFrameSeconds < frameTarget() * 1.1
+  && gpuDrainMs > 0 && gpuDrainMs < frameTarget() * 1000;
+
 /** Hold 60 fps by trimming shader octaves/particles before touching resolution. */
 function updateDynamicDetail(dt) {
   if (headlessMode || !detailAdaptive || dt <= 0 || document.hidden) return;
   perfDetail += clamp(perfDetailTarget - perfDetail, -0.12 * dt, 0.12 * dt);
   detailCooldown = max(0, detailCooldown - dt);
+  detailHold = max(0, detailHold - dt);
   detailSeconds += dt;
   detailFrames++;
   if (detailSeconds <= 1.5) return;
@@ -186,12 +198,13 @@ function updateDynamicDetail(dt) {
   // compositor, background throttling and CPU hitches the ladder cannot fix.
   const averageFrameSeconds = gpuFrameMs > 0 ? gpuFrameMs / 1000 : detailSeconds / max(detailFrames, 1);
   const detailFloor = native60Mode ? 0.3 : 0.6;
-  if (averageFrameSeconds > 0.022 && perfDetailTarget > detailFloor && detailCooldown <= 0) {
+  if (averageFrameSeconds > frameTarget() * 1.3 && perfDetailTarget > detailFloor && detailCooldown <= 0) {
     perfDetailTarget = max(detailFloor, perfDetailTarget - 0.1);
     detailCooldown = 2.0;
-  } else if (averageFrameSeconds < 0.012 && perfDetailTarget < 1 && detailCooldown <= 0) {
+    detailHold = 8.0;
+  } else if (keepsUp(averageFrameSeconds) && perfDetailTarget < 1 && detailHold <= 0) {
     perfDetailTarget = min(1, perfDetailTarget + 0.05);
-    detailCooldown = 8.0;
+    detailHold = 8.0;
   }
   detailSeconds = 0;
   detailFrames = 0;
@@ -231,34 +244,38 @@ function trackFramePacing(dt) {
 }
 
 // Work piles up on the GPU for several frames before the first one is dropped.
-// Every eighth frame of the tour, time how long the queue takes to drain.
-let gpuBehind = 0; // samples in a row with more than 2.5 refreshes of backlog
+// Every eighth frame, time how long the queue takes to drain.
+let gpuDrainMs = 0; // smoothed
+let gpuBehind = 0; // samples in a row of the tour with more than 2.5 refreshes of backlog
 let gpuProbeBusy = false;
 let gpuProbeFrame = 0;
 function probeGpuBacklog() {
-  if (!tour) { gpuBehind = 0; return; }
-  if (gpuProbeBusy || gpuProbeFrame++ % 8) return;
+  if (headlessMode || gpuProbeBusy || gpuProbeFrame++ % 8) return;
   gpuProbeBusy = true;
   const submitted = performance.now();
   gpuQueue.onSubmittedWorkDone().then(() => {
-    gpuBehind = performance.now() - submitted > displayPeriod * 2500 ? gpuBehind + 1 : 0;
+    const took = performance.now() - submitted;
+    gpuDrainMs += (took - gpuDrainMs) * 0.1;
+    gpuBehind = tour && took > displayPeriod * 2500 ? gpuBehind + 1 : 0;
     gpuProbeBusy = false;
   }).catch(() => { gpuProbeBusy = false; });
 }
 
 /**
  * Resolution of the tour. A glide shows every dropped frame and the average
- * rate hardly notices, so the tour does not wait for it. Costly shots declare
- * their share of the pixels (`px` in TOUR_KEYS), taken up under a cut or in the
- * middle of a flight. When work still piles up or frames are late the picture
- * softens at once, and recovers step by step under later cuts and flights.
- * Shader detail is left alone: at 60% it saves 5% of a frame, half the pixels
- * save half of it.
+ * rate hardly notices, so the tour does not wait for it. It starts at full size
+ * and learns what this machine can carry: when work piles up or frames are late
+ * the picture softens at once, and the load that proved too much (pixels times
+ * the shot's relative `cost` in TOUR_KEYS) limits the heavier shots to come
+ * before they appear. The limit is raised step by step under later cuts and
+ * flights, waiting longer after each step that failed. Shader detail is left
+ * alone: it saves little, the pixels save in proportion.
  */
-const tourPace = { relief: 1, wait: 0, calm: 0 };
+const TOUR_MIN_PIXELS = 0.4;
+const tourPace = { capacity: Infinity, wait: 0, calm: 0, patience: 3 };
 function updateTourResolution(dt) {
   if (!tour) {
-    if (tourPixels !== 1) { tourPixels = tourPace.relief = 1; resizeRenderer(true); }
+    if (tourPixels !== 1) { tourPixels = 1; resizeRenderer(true); }
     return;
   }
   if (!tourAdaptive || document.hidden) return;
@@ -268,66 +285,56 @@ function updateTourResolution(dt) {
   const hidden = tourAdaptWindow();
   if (struggling) {
     tourPace.calm = 0;
-    if (tourPace.wait <= 0 && tourPace.relief > 0.5) {
-      tourPace.relief = max(0.5, tourPace.relief * 0.8);
+    if (tourPace.wait <= 0 && tourPixels > TOUR_MIN_PIXELS) {
+      tourPace.capacity = tourPixels * tour.cost * 0.8;
+      tourPace.patience = min(tourPace.patience * 2, 60);
       tourPace.wait = 1;
       resetFramePacing();
     }
-  } else if (hidden && tourPace.calm > 6 && tourPace.relief < 1) {
-    tourPace.relief = min(1, tourPace.relief * 1.2);
+  } else if (hidden && tourPixels < 1 && tourPace.calm > tourPace.patience) {
+    tourPace.capacity *= 1.2;
     tourPace.calm = 0;
   }
-  const wanted = (hidden ? tourPixelShare() : tour.px) * tourPace.relief;
-  if (hidden) tour.px = tourPixelShare();
-  if (abs(wanted - tourPixels) < 0.02) return;
+  if (hidden) tour.cost = tourShotCost();
+  const wanted = clamp(tourPace.capacity / tour.cost, TOUR_MIN_PIXELS, 1);
+  if (wanted === tourPixels || (wanted < 1 && abs(wanted - tourPixels) < 0.02)) return;
   tourPixels = wanted;
   resizeRenderer(true);
 }
 
-/** Hold 60 fps by nudging the render scale, with hysteresis to avoid churn. */
+/**
+ * Hold the frame rate by nudging the render scale, with hysteresis to avoid
+ * churn. Times are judged against the display's refresh and the GPU's own
+ * backlog, so the same rule serves any machine. `?noadaptive` turns it off.
+ */
 function updateAdaptiveResolution(dt) {
-  // Dynamic resolution is opt-in: destroying/recreating every HDR target was
-  // visible as a black flash on slower GPUs. `?adaptive=1` restores it for
-  // users who prefer a steadier frame rate over a stable native image.
   if (!adaptiveMode || dt <= 0 || document.hidden || tour) return; // the tour paces itself
   adaptiveCooldown = max(0, adaptiveCooldown - dt);
+  adaptiveHold = max(0, adaptiveHold - dt);
   adaptiveSeconds += dt;
   adaptiveFrames++;
-  if (gpuFrameMs > 0) {
-    adaptiveSamples.push(gpuFrameMs);
-    if (adaptiveSamples.length > 120) adaptiveSamples.shift();
-  }
   if (adaptiveSeconds <= 1.5) return;
 
   const averageFrameSeconds = adaptiveSeconds / max(adaptiveFrames, 1);
-  let p95 = 0;
-  if (adaptiveSamples.length > 12) {
-    const sorted = [...adaptiveSamples].sort((a, b) => a - b);
-    p95 = sorted[Math.floor(sorted.length * 0.95)] / 1000;
-  }
-  const maximumPixels = min(2560 * 1440, displayWidth * displayHeight);
-
-  // The controller watches p95, not just the mean: a 60 Hz target needs the
-  // slow tail under 16.6 ms, not only a fast median.
   // A change of resolution is a visible step in sharpness: make it while the
   // view is moving (a fly-to, free flight, a tour flight), where it cannot be
   // seen, unless the frame rate is really suffering.
   const moving = !!travel || !!tour || !!cinematicOrbitTime || (camera.thrustHold || 0) > 0
     || abs(look.smoothedX) + abs(look.smoothedY) + abs(look.accumulatorX) + abs(look.accumulatorY) > 1e-4;
-  const severe = p95 > 0.026;
-  if ((p95 > 0.017 || averageFrameSeconds > 0.020) && (moving || severe) && pixelBudget > PIXMIN && adaptiveCooldown <= 0) {
+  const severe = averageFrameSeconds > frameTarget() * 1.6;
+  if (averageFrameSeconds > frameTarget() * 1.2 && (moving || severe) && pixelBudget > PIXMIN && adaptiveCooldown <= 0) {
     pixelBudget = max(PIXMIN, pixelBudget * (severe ? 0.85 : 0.92));
     adaptiveCooldown = 2.0;
+    adaptiveHold = 12.0;
     resizeRenderer(true);
-  } else if (moving && p95 > 0 && p95 < 0.012 && averageFrameSeconds < 0.012 && pixelBudget < maximumPixels && adaptiveCooldown <= 0) {
-    pixelBudget = min(maximumPixels, pixelBudget * 1.04);
-    adaptiveCooldown = 12.0;
+  } else if (moving && keepsUp(averageFrameSeconds) && pixelBudget < PIXEL_BUDGET && adaptiveHold <= 0) {
+    pixelBudget = min(PIXEL_BUDGET, pixelBudget * 1.04);
+    adaptiveHold = 12.0;
     resizeRenderer(true);
   }
 
   adaptiveSeconds = 0;
   adaptiveFrames = 0;
-  adaptiveSamples = [];
 }
 
 function frame(now) {

@@ -3,11 +3,10 @@
 // the camera (Earth, Moon, Mars, Jupiter, Saturn).
 //
 // Domain warps, region masks and the low octaves of every noise layer change
-// over tens of pixels, but up close they were most of the cost of a frame:
-// each octave is ~0.1 ms at full screen. They are functions of the direction
-// alone (in the ground, cloud or jet frame), so they are evaluated once into
-// half-float cubemaps; the body shaders read them back and evaluate only the
-// octaves too fine for a texel. fieldTexel() in shader-bodies.js defines the
+// over tens of pixels, but up close they were most of the cost of a frame.
+// They are functions of the direction alone (in the ground, cloud or jet
+// frame), so they are evaluated once into half-float cubemaps; the body shaders
+// read them back and evaluate only the octaves too fine for a texel. fieldTexel() in shader-bodies.js defines the
 // layers, with the same functions the shaders fall back to while a field is
 // missing, so the picture does not change when it arrives.
 // ============================================================================

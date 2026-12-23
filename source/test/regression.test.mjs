@@ -1968,23 +1968,60 @@ test('the tour stays fluid: bakes ahead of cuts, skips hidden worlds, reacts to 
   // a freeze followed by a burst of catch-up callbacks does not redefine the refresh
   const burst = [...Array(200).fill(1 / 60), 2.3, ...Array(12).fill(0.004), ...Array(400).fill(1 / 60)];
   assert.equal(late(burst), 0);
-  // resolution: a shot's share under a cut, relief at once when work piles up,
-  // recovery only where it is hidden, full size after the tour
-  const control = main.slice(main.indexOf('const tourPace'), main.indexOf('/** Hold 60 fps by nudging'));
+  // resolution: full size until this machine falls behind, relief at once when
+  // work piles up, heavier shots reduced before they appear, recovery only where
+  // it is hidden, full size after the tour
+  const control = main.slice(main.indexOf('const TOUR_MIN_PIXELS'), main.indexOf('/**\n * Hold the frame rate by nudging'));
   const c = vm.createContext({ Math });
-  vm.runInContext(`const { min, max, abs } = Math; let tour = { px: 1 }, tourPixels = 1, resizes = 0, gpuBehind = 0, pacingLate = 0;
+  vm.runInContext(`const { min, max, abs } = Math; const clamp = (x, a, b) => min(max(x, a), b); let tour = { cost: 1 }, tourPixels = 1, resizes = 0, gpuBehind = 0, pacingLate = 0;
     const resetFramePacing = () => { pacingLate = 0; };
     const tourAdaptive = true, document = { hidden: false }, pacingMissed = new Float32Array(120);
-    let hidden = true, share = 0.75;
-    const tourAdaptWindow = () => hidden, tourPixelShare = () => share, resizeRenderer = () => { resizes++; };
+    let hidden = true, cost = 1;
+    const tourAdaptWindow = () => hidden, tourShotCost = () => cost, resizeRenderer = () => { resizes++; };
     ${control}
     const play = (seconds) => { for (let i = 0; i < seconds * 60; i++) updateTourResolution(1 / 60); return [tourPixels, resizes]; };`, c);
   const step = (code) => [...vm.runInContext(code, c)];
-  assert.deepEqual(step('play(0.1)'), [0.75, 1]);
-  assert.deepEqual(step('hidden = false; share = 1; play(3)'), [0.75, 1]);
-  assert.ok(Math.abs(step('gpuBehind = 2; play(0.1)')[0] - 0.6) < 1e-6);
-  assert.ok(step('play(10)')[0] >= 0.37);
-  assert.ok(step('gpuBehind = 0; play(10)')[0] < 0.4);
-  assert.equal(step('hidden = true; play(60)')[0], 1);
-  assert.equal(step('share = 0.5; play(0.1); tour = null; play(0.1)')[0], 1);
+  const near = (code, pixels) => assert.ok(Math.abs(step(code)[0] - pixels) < 1e-6, code);
+  assert.deepEqual(step('cost = 1.6; play(20)'), [1, 0]); // a machine that keeps up never loses a pixel
+  near('hidden = false; gpuBehind = 2; play(0.1)', 0.8);
+  near('gpuBehind = 0; play(20)', 0.8);
+  near('hidden = true; cost = 2; tourPace.calm = 0; play(0.1)', 0.64); // the load that failed, on a heavier shot
+  near('cost = 1; tourPace.calm = 0; play(0.1)', 1);
+  assert.ok(step('gpuBehind = 2; cost = 1.6; play(30)')[0] >= 0.4);
+  near('gpuBehind = 0; play(600)', 1);
+  near('gpuBehind = 2; play(0.1); tour = null; play(0.1)', 1);
+});
+
+test('adaptive quality follows the display and GPU in use, not fixed times', () => {
+  const read = (name) => readFileSync(path.join(src, name), 'utf8');
+  const main = read('main.js');
+  const between = (from, to) => main.slice(main.indexOf(from), main.indexOf(to));
+  // `load` is the GPU time of a full-size frame, which shows at the next refresh of
+  // the display; the queue reports it with the browser's latency on top
+  const run = (hz, script) => {
+    const c = vm.createContext({ Math, performance: { now: () => 0 } });
+    vm.runInContext(`const { min, max, abs, ceil } = Math; const clamp = (x, a, b) => min(max(x, a), b);
+      const headlessMode = false, native60Mode = false, detailAdaptive = true, adaptiveMode = true, document = { hidden: false };
+      const tourAdaptWindow = () => true, resizeRenderer = () => { resizes++; }, PIXEL_BUDGET = 1, PIXMIN = 0.25;
+      let tour = null, travel = {}, cinematicOrbitTime = 0, camera = {}, look = { smoothedX: 0, smoothedY: 0, accumulatorX: 0, accumulatorY: 0 };
+      let perfDetail = 1, perfDetailTarget = 1, pixelBudget = 1, gpuFrameMs = 0, resizes = 0;
+      let adaptiveSeconds = 0, adaptiveFrames = 0, adaptiveCooldown = 0, adaptiveHold = 0, detailSeconds = 0, detailFrames = 0, detailCooldown = 0, detailHold = 0;
+      ${between('/** Frame time to hold', '/**\n * Resolution of the tour.')}
+      ${between('/**\n * Hold the frame rate by nudging', 'function frame(now)')}
+      const play = (seconds, load) => { for (let t = 0; t < seconds;) {
+        const ms = load * pixelBudget, dt = max(1, ceil(ms * ${hz} / 1000)) / ${hz};
+        gpuDrainMs = ms + 6; trackFramePacing(dt); updateAdaptiveResolution(dt); updateDynamicDetail(dt); t += dt;
+      } return [pixelBudget, perfDetailTarget, load * pixelBudget, resizes]; };`, c);
+    return script((seconds, load) => [...vm.runInContext(`play(${seconds}, ${load})`, c)]);
+  };
+  for (const hz of [50, 60, 120, 144, 240]) {
+    run(hz, (play) => {
+      assert.deepEqual(play(60, 4).slice(0, 2), [1, 1], `${hz} Hz: a fast GPU keeps everything`);
+      const [pixels, , ms] = play(60, 32);
+      assert.ok(pixels < 0.9 && ms <= 1000 / Math.min(hz, 60) * 1.2 + 0.01, `${hz} Hz: a slow one is relieved (${pixels}, ${ms} ms)`);
+      const settled = play(20, 32)[3];
+      assert.ok(play(120, 32)[3] - settled <= 4, `${hz} Hz: without hunting for a size`);
+      assert.deepEqual(play(600, 4).slice(0, 2), [1, 1], `${hz} Hz: and gets it back when the load is gone`);
+    });
+  }
 });

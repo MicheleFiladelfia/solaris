@@ -13,7 +13,7 @@ const BAKE_LEVELS = Math.log2(BAKE_SIZE) + 1;
 // Arc length of a texel at the centre of a face, in body radii.
 const BAKE_TEXEL_FOOTPRINT = 2 / BAKE_SIZE;
 // Texels evaluated per frame: the bake is spread over about two seconds, a
-// millisecond or two at a time. Larger slices overran the frame on the costly
+// small part of each frame. Larger slices overran the frame on the costly
 // worlds and queued frames on the GPU after every change of focus. The tour
 // bakes ahead of its cuts, at half the pace.
 const BAKE_TEXELS_PER_FRAME = 1 << 16;
