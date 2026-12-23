@@ -166,7 +166,7 @@ body.g #lab{opacity:1}
 #toast{position:fixed;left:50%;bottom:max(62px,calc(env(safe-area-inset-bottom) + 48px));transform:translate(-50%,8px);z-index:5;pointer-events:none;
   padding:7px 14px;border:1px solid #ffffff24;background:rgba(8,10,15,.84);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   border-radius:2px;font:500 10px/1.2 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;color:#f3efe7;
-  opacity:0;transition:opacity .22s,transform .22s;white-space:nowrap;box-shadow:0 12px 36px #000a}
+  opacity:0;transition:opacity .22s,transform .22s;width:max-content;max-width:calc(100vw - 28px);text-align:center;box-shadow:0 12px 36px #000a}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 body.photo #hud,body.photo #tip,body.photo #map,body.photo #lab,body.photo .pop,body.photo #i,body.photo #touch{opacity:0!important;pointer-events:none!important}
 body.fv #hud .hb.w{color:#dad3c8;font-weight:500}
@@ -174,6 +174,7 @@ body.fv #hud .hb.w{color:#dad3c8;font-weight:500}
   padding:6px 10px;border:1px solid #ffffff24;background:rgba(8,10,15,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:3px;
   font:400 10px/1 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:#c9c1b5;opacity:0;pointer-events:none;transition:opacity .25s}
 body.photo #photobar{opacity:.88;pointer-events:auto}
+body.photo #toast{bottom:max(74px,calc(env(safe-area-inset-bottom) + 74px))}
 /* ---------- cinematic tour ---------- */
 body.tour #hud,body.tour #tip,body.tour #map,body.tour #lab,body.tour .pop,body.tour #i,body.tour #touch,body.tour #toast{opacity:0!important;pointer-events:none!important}
 .lbx{position:fixed;left:0;right:0;height:0;background:#000;z-index:3;pointer-events:none;transition:height 1.4s cubic-bezier(.6,0,.2,1)}
@@ -255,6 +256,8 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   .pi{min-height:44px;padding:8px 10px}
   #lab .lb{padding:8px 10px}
   #pks,#dp{font-size:16px}
+  body.photo #toast{bottom:calc(max(22px,env(safe-area-inset-bottom)) + 70px)}
+  body.fv:not(.photo) #toast{bottom:max(190px,calc(env(safe-area-inset-bottom) + 176px))}
 }
 @media (prefers-contrast:more){
   #hud,#tip,#pick,#evp,#card,#map{background:rgba(0,0,0,.92);border-color:#fff;color:#fff}
@@ -336,7 +339,7 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   <button id="tu" class="tb" type="button" title="Menu (Esc)" aria-keyshortcuts="Escape" aria-expanded="true">Menu</button>
 </div>
 <div id="photobar" role="region" aria-label="Photo mode controls">
-  <span id="photohint">Press K to snap · U filter</span>
+  <button id="tfi" class="tb" type="button" title="Next filter: none, mono, warm, cool (U)" aria-keyshortcuts="U">Filter (U)</button>
   <button id="tk" class="tb" type="button" title="Save high-res PNG snapshot (K)" aria-keyshortcuts="K">Snap (K)</button>
   <button id="texit" class="tb" type="button" title="Exit photo mode (F / Esc)">Exit</button>
 </div>

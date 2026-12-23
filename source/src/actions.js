@@ -68,11 +68,18 @@ function captureStill(outWidth, outHeight, supersample) {
   return out;
 }
 
-/** Output size and supersampling of a photo-mode still. */
+/**
+ * Output size and supersampling of a photo-mode still: 3840x2160 (or 7680x4320)
+ * in a 16:9 window. Any other window keeps its own shape, so the picture is
+ * framed as on screen, within the same long side and number of pixels.
+ */
 function photoCaptureSize() {
   const snap8k = queryParams.has('snap8k');
-  const width = snap8k ? 7680 : 3840;
-  const height = snap8k ? 4320 : 2160;
+  const long = snap8k ? 7680 : 3840;
+  const aspect = displayWidth / max(displayHeight, 1);
+  const scale = min(long / max(aspect, 1), sqrt(long * long * 9 / 16 / aspect));
+  const width = round(scale * aspect / 2) * 2;
+  const height = round(scale / 2) * 2;
   const limit = device?.limits?.maxTextureDimension2D || 8192;
   const supersample = width * 2 <= limit && height * 2 <= limit ? 2 : 1;
   return { width, height, supersample, snap8k };
@@ -244,13 +251,20 @@ function copyShareLink() {
   }
 }
 
-/** Photo mode hides the HUD and reveals the capture prompt & controls. */
+/** Next filter of a photo: none, mono, warm, cool. */
+function cyclePhotoFilter() {
+  if (!photoMode) return;
+  photoFilter = (photoFilter + 1) % 4;
+  showToast(`${T('filter')} · ${T(['filterNone', 'filterMono', 'filterWarm', 'filterCool'][photoFilter])}`);
+}
+
+/** Photo mode hides the HUD and reveals the capture controls. */
 function togglePhotoMode() {
   photoMode = !photoMode;
   if (photoMode) {
     openPopover(null);
     document.exitPointerLock?.();
-    showToast(T('toastPhoto'), 2800);
+    showToast(T(touchDevice ? 'toastPhotoTouch' : 'toastPhoto'), 2800);
   } else {
     // a filter is part of the photo, not of the view: leaving photo mode drops it
     photoFilter = 0;

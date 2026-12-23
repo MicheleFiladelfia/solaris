@@ -1059,7 +1059,7 @@ test('low-visibility astronomical bookmarks are omitted while dated weather tabl
 });
 
 test('UX keys cover Solar System far label, unified photo bar, and no EV bias', () => {
-  for (const key of ['solarSystem', 'photoHint', 'toastCursorFree', 'exit']) {
+  for (const key of ['solarSystem', 'toastPhotoTouch', 'toastCursorFree', 'exit']) {
     assert.ok(m.I18N.en[key], `missing i18n key ${key}`);
   }
   assert.equal(m.I18N.en.exposure, undefined);
@@ -2084,6 +2084,21 @@ test('the chosen quality wins over the one in the link', () => {
   assert.deepEqual(start('https://example.test/?q=high#io', 0).calls, ['reload']);
   // the device lost once is an accident, twice in a row is not
   assert.deepEqual(linked.lost, [false, true]);
+});
+
+test('a photo has the shape of the window and at most the pixels of 4K', () => {
+  const size = (displayWidth, displayHeight, snap8k = false) => vm.runInNewContext(`${functionSource('actions.js', 'photoCaptureSize')}\nphotoCaptureSize()`, {
+    displayWidth, displayHeight, device: null, queryParams: { has: () => snap8k }, min: Math.min, max: Math.max, round: Math.round, sqrt: Math.sqrt,
+  });
+  const at = (w, h, big) => { const { width, height, supersample } = size(w, h, big); return [width, height, supersample]; };
+  assert.deepEqual(at(1600, 900), [3840, 2160, 2]);
+  assert.deepEqual(at(1600, 900, true), [7680, 4320, 1]);
+  for (const [w, h] of [[1440, 900], [2560, 1080], [390, 844], [1000, 1000]]) {
+    const [width, height, supersample] = at(w, h);
+    assert.ok(Math.abs(width / height / (w / h) - 1) < 2e-3, `${w}x${h} -> ${width}x${height}`);
+    assert.ok(width * height <= 3840 * 2160 * 1.002 && Math.max(width, height) <= 3840);
+    assert.ok(width % 2 === 0 && height % 2 === 0 && supersample === 2);
+  }
 });
 
 test('a shared link keeps the roll of the camera', () => {

@@ -23,7 +23,7 @@
 | `+` / `-` / `,` / `.` / `P` / `T` | Speed up / slow & reverse (up to 10 yr/s) / pause / jump to real-time Now |
 | `Z` / `X` / `C` (`Alt+Scroll`) | Telescopic FOV zoom in / out / reset 50° |
 | `O` / `L` / `N` / `I` | Toggle orbits / names / orrery minimap / scientific info |
-| `F` / `K` / `U` / `J` / `V` | Photo Mode (hide HUD & show capture bar; `K` saves 4K/8K PNG inside Photo Mode) / cycle photo filter / cycle tone mapping / toggle 1:1 true scale |
+| `F` / `K` / `U` / `J` / `V` | Photo Mode (hide HUD & show capture bar; `K` saves a 4K/8K PNG with the proportions of the window) / cycle photo filter / cycle tone mapping / toggle 1:1 true scale |
 | `Share` button | Copy a link that reproduces the view: world, camera position and direction, date, time rate, scale, FOV and toggles (the address bar also follows the view) |
 | `Ctrl` / `Cmd` + `K` | Open the searchable command palette (world picker) |
 | `H` / `M` / `Esc` | Toggle telemetry HUD / mute audio / 1st `Esc` unlocks cursor for HUD menus, 2nd `Esc` opens or resumes Title Screen |

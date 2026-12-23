@@ -271,9 +271,10 @@ function applyLanguage() {
   setText($('tg'), T('freeView'));
   setText($('tv'), T('scale1'));
   setText($('tf'), T('photo'));
-  setText($('tk'), T('snap'));
-  if ($('texit')) $('texit').textContent = T('exit');
-  if ($('photohint')) $('photohint').textContent = T('photoHint');
+  // a phone has no keys to name
+  setText($('tfi'), touchDevice ? T('filter') : `${T('filter')} (U)`);
+  setText($('tk'), touchDevice ? T('snap') : `${T('snap')} (K)`);
+  setText($('texit'), T('exit'));
   setText($('tshare'), T('share'));
   setText($('ts'), T('sound'));
   setText($('tu'), T('menu'));

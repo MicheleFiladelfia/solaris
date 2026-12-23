@@ -145,10 +145,7 @@ function handleCommandKey(event) {
     case 'KeyC': setFov(50); break;
     case 'KeyT': jumpToNow(); break;
     case 'KeyU':
-      if (photoMode) {
-        photoFilter = (photoFilter + 1) % 4;
-        showToast(`${T('filter')} · ${T(['filterNone', 'filterMono', 'filterWarm', 'filterCool'][photoFilter])}`);
-      }
+      cyclePhotoFilter();
       break;
     case 'KeyJ':
       toneMapper = (toneMapper + 1) % 3;
@@ -244,6 +241,7 @@ function bindHudButtons() {
   bindButton('tg', () => toggleFreeView());
   bindButton('tv', toggleTrueScale);
   bindButton('tf', togglePhotoMode);
+  bindButton('tfi', cyclePhotoFilter);
   bindButton('tk', () => { if (photoMode) saveSnapshot(); });
   bindButton('texit', () => { if (photoMode) togglePhotoMode(); });
   bindButton('tshare', copyShareLink);
