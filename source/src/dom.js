@@ -75,10 +75,7 @@ function showFatalError(message, options = {}) {
   if (options.allowLowDetail && qualityLevel < 2) {
     lowBtn.hidden = false;
     lowBtn.textContent = T('tryLow');
-    lowBtn.onclick = () => {
-      saveSetting('solaris', '2');
-      location.reload();
-    };
+    lowBtn.onclick = () => restartWithQuality(2);
   } else {
     lowBtn.hidden = true;
   }

@@ -44,6 +44,26 @@ function resolveQualityLevel() {
 }
 
 const qualityLevel = resolveQualityLevel();
+
+/** Reload with another preset. A `q` in the link outranks the saved choice, so it changes too. */
+function restartWithQuality(level) {
+  saveSetting('solaris', String(level));
+  const url = new URL(location.href);
+  if (url.searchParams.has('q')) url.searchParams.set('q', ['high', 'medium', 'low'][level]);
+  if (url.href === location.href) location.reload();
+  else location.replace(url.href);
+}
+
+/** Was the graphics device already lost in this tab in the last ten minutes? Records this loss. */
+function deviceLostAgain() {
+  try {
+    const last = Number(sessionStorage.getItem('solarisLost'));
+    sessionStorage.setItem('solarisLost', String(Date.now()));
+    return Date.now() - last < 6e5;
+  } catch {
+    return true;
+  }
+}
 /** Headless screenshot mode: fixed clock, no menu, no adaptive resolution. */
 const headlessMode = queryParams.has('shot');
 /** Opt-in temporal supersampling; off by default because it needs a reset on camera motion. */

@@ -81,10 +81,7 @@ function bindMenu() {
     if (selected) {
       button.className = 'on';
     } else {
-      button.onclick = () => {
-        saveSetting('solaris', String(index));
-        location.reload();
-      };
+      button.onclick = () => restartWithQuality(index);
     }
   });
 

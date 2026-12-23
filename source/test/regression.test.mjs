@@ -2025,3 +2025,35 @@ test('adaptive quality follows the display and GPU in use, not fixed times', () 
     });
   }
 });
+
+/** One top-level function of a source file, as text. */
+const functionSource = (file, name) => {
+  const text = readFileSync(path.join(src, file), 'utf8');
+  const start = text.search(new RegExp(`^(async )?function ${name}\\(`, 'm'));
+  assert.ok(start >= 0, `${name} in ${file}`);
+  return text.slice(start, text.indexOf('\n}', start) + 2);
+};
+
+test('the chosen quality wins over the one in the link', () => {
+  const start = (href, level) => {
+    const saved = {};
+    const calls = [];
+    const location = { href, search: new URL(href).search, reload: () => calls.push('reload'), replace: (to) => calls.push(to) };
+    const context = vm.createContext({
+      URL, URLSearchParams, Number, location, navigator: {}, matchMedia: () => ({ matches: false }),
+      localStorage: { getItem: (k) => saved[k] ?? null, setItem: (k, v) => { saved[k] = v; } },
+      sessionStorage: { getItem: (k) => saved[k] ?? null, setItem: (k, v) => { saved[k] = v; } },
+    });
+    vm.runInContext(readFileSync(path.join(src, 'quality.js'), 'utf8'), context);
+    vm.runInContext(`restartWithQuality(${level})`, context);
+    return { calls, saved, lost: [0, 1].map(() => vm.runInContext('deviceLostAgain()', context)) };
+  };
+  const linked = start('https://example.test/?q=high&date=2030-01-01#io', 2);
+  assert.deepEqual(linked.calls, ['https://example.test/?q=low&date=2030-01-01#io']);
+  assert.equal(linked.saved.solaris, '2');
+  // without `q`, or with the same preset, only a reload starts the page again
+  assert.deepEqual(start('https://example.test/#io', 1).calls, ['reload']);
+  assert.deepEqual(start('https://example.test/?q=high#io', 0).calls, ['reload']);
+  // the device lost once is an accident, twice in a row is not
+  assert.deepEqual(linked.lost, [false, true]);
+});

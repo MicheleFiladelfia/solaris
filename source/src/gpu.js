@@ -50,11 +50,13 @@ if (requestTimestamp) {
 device.addEventListener('uncapturederror', (event) => console.error('GPU: ' + event.error.message));
 device.lost.then((lostInfo) => {
   if (lostInfo.reason === 'destroyed' || headlessMode) return;
-  // Try one quality step down before giving up: the most common cause is an
-  // out-of-memory allocation on a mobile GPU.
-  if (qualityLevel < 2) {
-    saveSetting('solaris', qualityLevel + 1);
-    location.reload();
+  // A sleeping computer or a driver reset takes the device away once: start
+  // again as before. Lost twice in a row, it is most likely out of memory (a
+  // mobile GPU): go one quality step down before giving up.
+  const again = deviceLostAgain();
+  if (!again || qualityLevel < 2) {
+    restartWithQuality(again ? qualityLevel + 1 : qualityLevel);
+    return;
   }
   deviceDead = true;
   showFatalError(T('errLost'), { allowLowDetail: qualityLevel < 2 });
