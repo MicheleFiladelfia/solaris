@@ -77,6 +77,8 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 - `Uni` and `Body` are documented where they are declared, in `shader-lib.js`. A new uniform also needs `uniformFloats` (`gpu-buffers.js`) and `updateFrameUniforms()`; a change to the body record needs `writeBodyRecord()`.
 - `kind` selects a surface in `surf()`. Read it with `kindOf(b)`: pipelines are specialised per kind (`sceneVariant()`). Bodies that share a kind are told apart by `seed`, so a new seed in `data.js` means a change in the shader.
 - `fp` is the pixel footprint in body radii. Detail must fade with it (`fbmL`, `fbmC`, `ridged`); narrow thresholds on a single octave draw the noise grid.
+- Light of the air (limb, sunset, dusk) uses `ndlSmooth`, the Sun's height without the relief: with `ndl` the slopes cut it into black patches at the terminator.
+- No absolute floors on lengths: one unit is 6371 km, so `1e-4` is wider than a small asteroid. Scale them with the body.
 - Compute derivatives before any `discard` or non-uniform branch. No `textureSample` in vertex shaders or inside `surf()`, which also runs in compute.
 - Guard `pow` of a negative number, `normalize(0)` and `exp` of a large positive one: a single NaN spreads through the bloom as a black block.
 - Do not interpolate `${}` inside a `/*wgsl*/` literal: the minifier stops at the nested backtick. The last line of an array with a `//` comment must close on a new line.
@@ -98,7 +100,7 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 - **Jupiter**: the Great Red Spot's longitude in `surf()` and `TOUR_FEATURES.grs` are the same formula. Bands use `latW`, which bends around the spot.
 - **Uranus and Neptune**: close-range cloud detail (`deck`, `eddyA`) is reduced; at Jupiter's strength the surface seems to change on approach.
 - **Pluto**: the centre of the heart also appears in `shots.js` and `TOUR_FEATURES.heart`. Keep the relief low.
-- **Pluto and Titan haze** (`limbHaze`): a continuous function of height, no shells.
+- **Pluto and Titan haze** (`limbHaze`): a continuous function of height, no shells. Pluto's layers are a ripple of a few percent.
 - **Saturn's rings**: the profile is in km in `rings.js`; moving an edge also affects the radii in `W_RING` and `ring` in `data.js`. `W_RING` shades several rays per pixel and averages the light, never the optical depth. The near sheet (`nearA`, `nearC`) and `ringSheetPresence()` are the same formula.
 - **Ring particles** live in the body's rotating frame. Spokes use `ang` as it is; Keplerian features subtract their own rate.
 - **Irregular bodies**: `bodyShape()` stays inside the ellipsoid. If its largest amplitude changes, update `solidRadius`.

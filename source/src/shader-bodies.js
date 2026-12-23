@@ -275,7 +275,8 @@ fn namedBasin(p: vec3f, latD: f32, lonD: f32, radD: f32, depth: f32, peak: f32) 
   if (d > R * 1.6) { return vec4f(0.0); }
   let dir = v / max(d, 1e-5);
   let w = R * 0.16;
-  let bowl = select(0.0, 2.0 * d / (R * R) * depth * R * 0.6, d < R);
+  // the wall eases into the crest: cut at R, its slope left a bare line around the basin
+  let bowl = 2.0 * d / (R * R) * depth * R * 0.6 * smoothstep(R, R * 0.80, d);
   let rim = -2.0 * (d - R) / (w * w) * exp(-sqr((d - R) / w)) * depth * R * 0.06;
   let pw = R * 0.12;
   let cpk = -2.0 * d / (pw * pw) * exp(-sqr(d / pw)) * peak * R * 0.05;
@@ -2412,7 +2413,8 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     // Callisto: very dark, saturated with craters whose icy rims sparkle, and
     // the concentric rings of the Valhalla and Asgard impact basins.
     let n = fbmL(p * 4.0 + seed, oct, fp * 4.0);
-    let c = craters3(warpP(p, 6.0, 0.035), seed, fp, 1.0, 0.62, 0.31);
+    let cp = warpP(p, 6.0, 0.035);
+    let c = craters3(cp, seed, fp, 1.0, 0.62, 0.31);
     s.bump = c.g * 0.80;
     var alb = mix(vec3f(0.075, 0.063, 0.051), vec3f(0.140, 0.120, 0.100), smoothstep(0.28, 0.72, n));
     alb *= 0.85 + 0.30 * c.h;
@@ -2424,7 +2426,10 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
     alb = mix(alb, vec3f(0.30, 0.27, 0.23), ringTerm);
     let ad = geoDist(wp, 32.0, -140.0, 20.0);
     alb = mix(alb, vec3f(0.27, 0.245, 0.21), smoothstep(0.40, 0.14, ad) * 0.85);
-    let frost = smoothstep(0.66, 0.78, fbmC(p * 34.0 + 5.0, 3, fp * 34.0) + 0.5);
+    // bright frost on the crater rims, broken by a noise that fades to its mean:
+    // a narrow threshold on it alone drew the noise grid as square patches
+    let frostN = fbmL(cp * 26.0 + 5.0, 4, fp * 26.0);
+    let frost = 0.75 * smoothstep(-0.01, 0.13, c.h) * smoothstep(0.40, 0.68, frostN) + 0.30 * smoothstep(0.56, 0.86, frostN);
     alb += vec3f(0.30, 0.30, 0.29) * max(c.a, 0.0) * 0.8 + vec3f(0.17, 0.17, 0.165) * frost;
     s.alb = alb;
     return s;
@@ -2733,8 +2738,9 @@ fn bodyShape(d: vec3f, basins: ShapeBasins, seed: f32, amp: f32) -> f32 {
   for (var i = 0; i < 4; i++) {
     let x = length(d - basins.at[i].xyz) / basins.at[i].w;
     let bowl = max(1.0 - x * x, 0.0);
-    basin = max(basin, bowl * bowl * basins.depth[i]);
-    rim = max(rim, exp(-sqr((x - 1.0) / 0.16)) * basins.depth[i]);
+    // a union without a crease: max() drew a straight edge where two basins meet
+    basin += bowl * bowl * basins.depth[i] * (1.0 - basin);
+    rim += exp(-sqr((x - 1.0) / 0.16)) * basins.depth[i] * (1.0 - rim);
   }
   return min(1.0 - amp * (0.12 + 0.62 * lobes + 0.70 * basin - 0.10 * rim), 0.9995);
 }
@@ -2923,6 +2929,8 @@ fn bodyShape(d: vec3f, basins: ShapeBasins, seed: f32, amp: f32) -> f32 {
     // three-gradient normal field was the dominant fill-rate cost and is left
     // to the class-specific crater/cloud bump fields below.
   }
+  // the Sun's height over the ground without its relief, for the light of the air
+  let ndlSmooth = dot(n, L);
   if (length(s.bump) > 1e-6) {
     let bt = s.bump - nObj * dot(s.bump, nObj);
     let bl = length(bt);
@@ -2947,9 +2955,10 @@ fn bodyShape(d: vec3f, basins: ShapeBasins, seed: f32, amp: f32) -> f32 {
   // multiplied by zero (shade0, and the ring-shadow fill above ndl -0.02):
   // skip the caster loop and the ring-shadow lookup there. select() would
   // evaluate both, so this is a real branch (no derivatives inside).
-  let lightable = ndl > -max(termWidth, 0.02);
+  let lightable = max(ndl, ndlSmooth) > -max(termWidth, 0.02);
   let cosPhase = clamp(dot(L, -rd), -1.0, 1.0);
   var ringT = 1.0;
+  var airShadow = vec3f(1.0);
   var col = vec3f(0.0);
   if (lightable) {
     var castShadow = vec3f(1.0);
@@ -2979,6 +2988,7 @@ fn bodyShape(d: vec3f, basins: ShapeBasins, seed: f32, amp: f32) -> f32 {
     if (!RINGLESS && b.g.w > 0.0) { ringT = ringShadow(b, pobj, sunObj, ringFp); }
     let ringResidual = mix(vec3f(0.075, 0.062, 0.045), vec3f(1.0), ringT);
     let shade = shade0 * ringResidual;
+    airShadow = castShadow * ringResidual;
     // Scattering law by body class. Airless regolith is strongly backscattering:
     // Lommel-Seeliger keeps the full Moon flat and turns a crescent into a thin
     // bright arc, with a Hapke opposition surge at zero phase. Mars uses
@@ -3030,9 +3040,6 @@ fn bodyShape(d: vec3f, basins: ShapeBasins, seed: f32, amp: f32) -> f32 {
     if (kind == 3u) {
       let twiE = smoothstep(-0.04, 0.08, ndl) * (1.0 - smoothstep(0.08, 0.34, ndl)) * shade;
       col *= mix(vec3f(1.0), vec3f(1.16, 0.80, 0.54), twiE * 0.42);
-    } else if (kind == 5u) {
-      let twiM = smoothstep(-0.14, 0.02, ndl) * (1.0 - smoothstep(0.02, 0.20, ndl)) * shade;
-      col += vec3f(0.86, 0.44, 0.24) * b.s.x * twiM * 0.055;
     } else if (kind == 2u) {
       let twi = smoothstep(-0.34, 0.03, ndl) * (1.0 - smoothstep(0.03, 0.62, ndl)) * shade;
       col += vec3f(0.95, 0.82, 0.58) * b.s.x * twi * 0.15;
@@ -3082,13 +3089,23 @@ fn bodyShape(d: vec3f, basins: ShapeBasins, seed: f32, amp: f32) -> f32 {
       cloudLit *= b.s.x * max(ndl * 0.96 + 0.04 * cloudTerm, 0.0) * shade * fwd;
       col = mix(col * (1.0 - s.cloud * 0.30), cloudLit, min(s.cloud, 0.96));
     }
-    if (b.g.x > 0.0) {
-      let rim = pow(max(1.0 - mu, 1e-6), 3.8) * smoothstep(-0.18, 0.32, ndl);
-      let rimGain = select(0.14, 0.18, kind == 3u);
-      col += b.k.xyz * rim * b.s.x * rimGain * shade;
-      let term = exp(-sqr(ndl / 0.035)) * smoothstep(-0.10, 0.04, ndl);
-      let termCol = select(vec3f(1.0, 0.34, 0.10), vec3f(0.42, 0.60, 1.0), kind == 8u || kind == 9u);
-      col += termCol * term * 0.010 * b.s.x * shade;
+  }
+  // Light scattered by the air fades across the terminator of the smooth globe:
+  // it does not follow the slopes of the ground, which cut it into black
+  // patches with hard edges on Mars. Io, Enceladus, Triton and the comets have
+  // too little air for a twilight: their bright limb ends with the daylight.
+  if (b.g.x > 0.0 && ndlSmooth > -0.18) {
+    let thickAir = kind == 2u || kind == 5u || kind == 10u || kind == 15u;
+    let rim = pow(max(1.0 - mu, 1e-6), 3.8) * smoothstep(select(0.0, -0.18, thickAir), 0.32, ndlSmooth);
+    col += b.k.xyz * rim * b.s.x * 0.14 * airShadow;
+    if (thickAir) {
+      let term = exp(-sqr(ndlSmooth / 0.035)) * smoothstep(-0.10, 0.04, ndlSmooth);
+      col += vec3f(1.0, 0.34, 0.10) * term * 0.010 * b.s.x * airShadow;
+    }
+    if (kind == 5u) {
+      // the dusty sky lights the ground for a while after sunset
+      let dusk = smoothstep(-0.14, 0.02, ndlSmooth) * (1.0 - smoothstep(0.02, 0.20, ndlSmooth));
+      col += s.alb * vec3f(1.0, 0.70, 0.46) * b.s.x * dusk * 0.085 * airShadow;
     }
   }
   let night = smoothstep(0.18, -0.30, ndl);
@@ -3302,7 +3319,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     // Deep inside the coma the exposure is set for the dark nucleus, and the
     // glow all around would wash the frame out: Giotto saw a dark sky with
     // the lit nucleus and its jets. Fade the diffuse light near the nucleus.
-    let inside = mix(0.06, 1.0, smoothstep(comaR * 0.05, comaR * 0.9, length(oc)));
+    let inside = mix(0.006, 1.0, smoothstep(comaR * 0.05, comaR * 0.9, length(oc)));
     let col = (vec3f(0.34, 0.66, 1.0) * ion + vec3f(1.0, 0.90, 0.72) * dust
       + mix(vec3f(0.52, 1.0, 0.66), vec3f(1.0, 0.96, 0.88), 0.45) * coma) * b.s.x * actB * inside;
     if (max(col.r, max(col.g, col.b)) < 1e-5) { discard; }
@@ -3500,11 +3517,12 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let column = (1.0 + select(smoothstep(0.0, 2.0 * sqrt(Hq), tb), 0.0, onDisc)) / sqrt(mv * mv + 0.6366 * Hq);
     if (kind == 10u) {
       // New Horizons: ~20 layers ~10 km apart up to 200 km, scale height 50 km,
-      // tiny particles, blue, hardly visible except against the Sun.
+      // tiny particles, blue, hardly visible except against the Sun. The layers
+      // are a ripple of a few percent: any stronger they read as drawn rings.
       let px = sQ * 2.0 * U.fwd.w / U.scr.y;
       let wave = vnoise(up * 5.0) * 3.0;
-      let layers = 1.0 + 0.30 * sin(h * TAU / 0.0092 + wave) * (1.0 - smoothstep(0.15, 0.40, px / 0.0092))
-        + 0.24 * sin(h * TAU / 0.0170 + 1.7 + wave * 0.6) * (1.0 - smoothstep(0.15, 0.40, px / 0.0170));
+      let layers = 1.0 + 0.05 * sin(h * TAU / 0.0092 + wave) * (1.0 - smoothstep(0.15, 0.40, px / 0.0092))
+        + 0.04 * sin(h * TAU / 0.0170 + 1.7 + wave * 0.6) * (1.0 - smoothstep(0.15, 0.40, px / 0.0170));
       let ph = 0.75 * phaseHG(cosT, 0.62) + 0.035;
       acc += vec3f(0.42, 0.66, 1.0) * 0.045 * exp(-h / Hq) * column * layers * ph
         * smoothstep(-0.38, 0.12, muS) * smoothstep(0.158, 0.120, h);

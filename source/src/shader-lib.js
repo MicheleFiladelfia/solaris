@@ -336,28 +336,42 @@ fn craters(p: vec3f, cell: f32, seed: f32, fp: f32) -> Crater {
         let frac = 0.05 + 0.42 * pow(h.x, 2.6);
         let rad = frac * invCell;
         if (rad <= fp * 0.218) { continue; }
-        if (d2raw > sqr(rad * 1.186)) { continue; }
+        // One crater in four is fresh: its rays run out from the rim, as far as
+        // this search of the neighbouring cells reaches. A centre well off the
+        // surface only grazes it, and leaves no crater for rays to start from.
+        var fresh = 0.0;
+        if (h.z > 0.72) { fresh = smoothstep(0.72, 0.96, h.z) * (1.0 - smoothstep(0.40, 0.75, abs(length(ctr) - 1.0) / rad)); }
+        let reach = select(1.186, clamp(0.55 / frac, 1.186, 3.0), fresh > 0.0);
+        if (d2raw > sqr(rad * reach)) { continue; }
         let d = sqrt(d2raw);
         let d2 = max(d2raw, 1e-6);
         let irreg = 1.0 + smoothstep(0.025, 0.08, rad) * (0.07 * (dv.x * dv.y / d2) * (h.z - 0.5) + 0.05 * (dv.y * dv.z / d2) * (h.y - 0.5));
         let t = (d / rad) * irreg;
-        if (t > 1.15) { continue; }
         let w = clamp(rad / max(fp, 1e-7) * 0.55 - 0.12, 0.0, 1.0);
+        if (fresh > 0.0 && t > 0.92) {
+          let axis = normalize(ctr);
+          let e1 = normalize(cross(axis, select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(axis.z) > 0.9)));
+          let az = atan2(dot(dv, cross(axis, e1)), dot(dv, e1));
+          let spokes = 0.5 + 0.5 * sin(az * 9.0 + 2.2 * sin(az * 2.0 + h.x * 20.0) + h.z * 20.0);
+          let fall = clamp((reach * 0.94 - t) / (reach * 0.94 - 1.0), 0.0, 1.0);
+          aSum += fresh * smoothstep(0.35, 0.85, spokes) * smoothstep(0.92, 1.06, t) * fall * fall * 0.28 * w;
+        }
+        if (t > 1.15) { continue; }
+        // rim and tone reach zero at the cut, or the crater is a disc with an edge
+        let skirt = 1.0 - smoothstep(1.0, 1.15, t);
         // Morphology scales with size the way real craters do: small craters
         // are deep simple bowls with a sharp rim; large ones are shallow
         // complex basins with a wide rim ramp, a flat floor and central peaks.
         let big = smoothstep(0.16, 0.46, frac);
         let bowl = -(0.30 + 0.12 * h.z) * (1.0 - 0.42 * big) * max(1.0 - t * t, 0.0);
         let rimW = 0.13 + 0.20 * big;
-        let rimE = exp(-sqr((t - 0.94) / rimW));
+        let rimE = exp(-sqr((t - 0.94) / rimW)) * skirt;
         let rim = 0.16 * (1.0 - 0.45 * big) * rimE;
         let hasPeak = smoothstep(0.62, 0.90, h.x) * smoothstep(0.032, 0.068, rad) * big;
         let peakE = exp(-sqr(t / 0.18));
         let peak = 0.15 * hasPeak * peakE;
         hSum += (bowl + rim + peak) * w;
-        let rayPat = 0.5 + 0.5 * sin((dv.x * 13.0 + dv.y * 17.0 + dv.z * 11.0) / max(d, 1e-5) * 2.2 + h.z * 20.0);
-        let ejecta = smoothstep(0.72, 0.96, h.z) * smoothstep(0.35, 0.85, rayPat) * exp(-max(t - 0.82, 0.0) * 2.4) * 0.28;
-        aSum += ((h.y - 0.42) * 0.5 * exp(-sqr((t - 0.72) / 0.55)) + ejecta) * w;
+        aSum += (h.y - 0.42) * 0.5 * exp(-sqr((t - 0.72) / 0.55)) * skirt * w;
         // slope in dimensionless radial units (depth scales with radius so small craters stay realistic)
         let bowlSlope = select(0.0, 0.52 * (1.0 - 0.42 * big) * t, t < 1.0);
         let rimSlope = -0.12 * (1.0 - 0.45 * big) * rimE * 2.0 * (t - 0.94) / (rimW * rimW);
@@ -555,7 +569,9 @@ fn projectQuad(bPos: vec3f, r: f32, scale: f32, pad: f32, corner: vec2f) -> vec4
   if (zf <= rs * 1.15 || dist <= rs * 1.35) { return vec4f(corner, 0.0, 1.0); }
   let cx = dot(d, U.rgt.xyz) / zf / U.rgt.w;
   let cy = dot(d, U.upv.xyz) / zf / U.fwd.w;
-  let k = rs / max(zf - rs, 1e-4);
+  // zf - rs is at least 0.15 rs here. No absolute floor: 1e-4 is 640 m, and it
+  // cut the ends off a body seen from closer than that.
+  let k = rs / (zf - rs);
   let ex = k * sqrt(1.0 / (U.rgt.w * U.rgt.w) + cx * cx) + pad;
   let ey = k * sqrt(1.0 / (U.fwd.w * U.fwd.w) + cy * cy) + pad;
   return vec4f(vec2f(cx, cy) + corner * vec2f(ex, ey), 0.0, 1.0);

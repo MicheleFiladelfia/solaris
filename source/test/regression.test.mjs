@@ -2136,3 +2136,53 @@ test('a typed date is applied only when it is complete', () => {
   assert.equal(change('2031-07-04', true), '2031-07-04');
   assert.equal(input.blurred, 2, 'a picked date gives the keyboard back');
 });
+
+/** The WGSL between two markers of a shader source. */
+const wgslBetween = (file, from, to) => {
+  const text = readFileSync(path.join(src, file), 'utf8');
+  const start = text.indexOf(from);
+  assert.ok(start >= 0, `${from} in ${file}`);
+  return text.slice(start, text.indexOf(to, start + from.length));
+};
+
+test('the quad of a body a few metres away still covers it', () => {
+  // an absolute floor in Earth radii cut the ends off 'Oumuamua
+  const quad = wgslBetween('shader-lib.js', 'fn projectQuad(', '\n}');
+  assert.match(quad, /let k = rs \/ \(zf - rs\);/);
+  assert.match(quad, /if \(zf <= rs \* 1\.15 /, 'the division is safe only beyond 1.15 rs');
+});
+
+test('crater rays start at the rim and craters end without an edge', () => {
+  const craters = wgslBetween('shader-lib.js', 'fn craters(', '\n}');
+  assert.match(craters, /if \(fresh > 0\.0 && t > 0\.92\)/, 'no rays on the floor');
+  // whole turns only, or the pattern has a seam where atan2 wraps
+  const spokes = /sin\(az \* ([\d.]+) \+ [\d.]+ \* sin\(az \* ([\d.]+) /.exec(craters);
+  assert.ok(spokes.slice(1).map(Number).every(Number.isInteger));
+  // what a crater adds must be zero where the loop stops looking at it
+  const cut = Number(/if \(t > ([\d.]+)\) \{ continue; \}/.exec(craters)[1]);
+  assert.equal(Number(/skirt = 1\.0 - smoothstep\(1\.0, ([\d.]+), t\)/.exec(craters)[1]), cut);
+  // and the rays must stay inside the distance the neighbouring cells cover
+  const search = Number(/maxReach2 = sqr\(([\d.]+) \* invCell\)/.exec(craters)[1]);
+  assert.ok(Number(/clamp\(([\d.]+) \/ frac/.exec(craters)[1]) <= search);
+});
+
+test('the light of the air ignores the relief at the terminator', () => {
+  const body = wgslBetween('shader-bodies.js', 'const W_BODY = ', 'const W_GLOW =');
+  const air = body.slice(body.indexOf('// Light scattered by the air'), body.indexOf('let night = '));
+  assert.match(air, /smoothstep\(-0\.14, 0\.02, ndlSmooth\)/);
+  assert.doesNotMatch(air, /\bndl\b|\bshade\b/, 'the slopes of the ground cut it into black patches');
+  // measured before the bump tilts the normal
+  assert.ok(body.indexOf('let ndlSmooth = dot(n, L);') < body.indexOf('nObj = normalize(nObj - bClamped'));
+});
+
+test('basins, haze layers, frost and coma have no drawn edges', () => {
+  const shape = wgslBetween('shader-bodies.js', 'fn bodyShape(', '\n}');
+  assert.doesNotMatch(shape, /= max\((basin|rim),/, 'max() leaves a crease where two basins meet');
+  assert.match(wgslBetween('shader-bodies.js', 'fn namedBasin(', '\n}'), /let bowl = .*smoothstep\(R, R \* 0\.80, d\)/);
+  const glow = wgslBetween('shader-bodies.js', 'const W_GLOW =', 'const W_RING =');
+  const layers = /let layers = 1\.0 \+ ([\d.]+) \* sin[^;]*?\+ ([\d.]+) \* sin/s.exec(glow).slice(1).map(Number);
+  assert.ok(layers[0] + layers[1] <= 0.1, 'Pluto has a haze, not rings');
+  // Callisto: fbmC renormalises its last octave, and a threshold on it draws the grid
+  assert.doesNotMatch(wgslBetween('shader-bodies.js', 'if (kind == 14u) {', 'return s;'), /fbmC\(/);
+  assert.ok(Number(/let inside = mix\(([\d.]+),/.exec(glow)[1]) <= 0.01, 'the sky seen from a nucleus is dark');
+});
