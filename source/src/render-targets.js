@@ -41,10 +41,6 @@ let taaPass = null;
 let taaBindGroup = null;
 let velocityPass = null;
 let prefilterPass;
-let downsamplePasses = [];
-let downsampleGroups = [];
-let upsamplePasses = [];
-let upsampleGroups = [];
 let prefilterBindGroup;
 let postBindGroup;
 

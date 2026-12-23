@@ -328,7 +328,6 @@ function updateSpacecraft(days) {
 }
 
 const towardParent = new Float64Array(3);
-const ECLIPTIC_NORTH = [0, 0, 1];
 
 function updateBodyOrientations(simDays) {
   for (let i = 0; i < BODY.length; i++) {

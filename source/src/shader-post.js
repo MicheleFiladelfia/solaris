@@ -611,19 +611,3 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(tDst, vec2i(id.xy), vec4f((a + b + c + d) * 0.25, 1.0));
 }
 `;
-const W_BLOOM_ACCUM_C = /*wgsl*/`
-struct BP { v: vec4f };
-@group(0) @binding(0) var tSrc: texture_2d<f32>;
-@group(0) @binding(1) var tAccum: texture_storage_2d<rgba16float, read_write>;
-@group(0) @binding(2) var<uniform> P: BP;
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let dims = textureDimensions(tAccum);
-  if (id.x >= dims.x || id.y >= dims.y) { return; }
-  let uv = (vec2f(id.xy) + 0.5) / vec2f(dims);
-  let srcDims = vec2f(textureDimensions(tSrc));
-  let c = textureLoad(tSrc, vec2i(clamp(uv, vec2f(0.0), vec2f(0.9999)) * srcDims), 0).rgb;
-  let prev = select(textureLoad(tAccum, vec2i(id.xy)).rgb, vec3f(0.0), P.v.y > 0.5);
-  textureStore(tAccum, vec2i(id.xy), vec4f(prev + c * P.v.x, 1.0));
-}
-`;

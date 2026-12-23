@@ -549,7 +549,6 @@ struct BN {
 @group(0) @binding(1) var<uniform> BNU: BN;
 const BN_LEVELS: u32 = 6u;
 const BN_XY: u32 = 12u;
-const BN_Z: u32 = 10u;
 const BN_PER_LVL: u32 = 1440u;
 fn pcg3(v0: vec3u) -> vec3f {
   var v = v0 * 1664525u + vec3u(1013904223u);

@@ -9,7 +9,6 @@ const EPOCH = Date.UTC(2000, 0, 1, 12); // J2000.0, in milliseconds
 const MS_PER_DAY = 864e5;
 const SECONDS_PER_DAY = 86400;
 const JULIAN_CENTURY_DAYS = 36525;
-const DAYS_PER_YEAR = 365.25;
 const LIGHT_SECONDS_PER_AU = 499.004784;
 
 /** First supported simulation day (1800-01-01 12:00 UTC). */

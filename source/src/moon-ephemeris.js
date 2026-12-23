@@ -8,7 +8,6 @@
 // ============================================================================
 
 const GALILEAN_IDS = ['io', 'europa', 'ganymede', 'callisto'];
-const GALILEAN_RADII = [5.9057, 9.3966, 14.9883, 26.3627];
 
 /** Apparent sky-plane Galilean coordinates in Jupiter radii. */
 function galileanSkyPositions(jde) {

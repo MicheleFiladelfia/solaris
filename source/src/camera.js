@@ -60,7 +60,6 @@ function applyHashFocus() {
   if (index >= 0) focus = index;
 }
 
-/** Teleport to a body’s presentation pose and resync the follow bookkeeping. */
 /**
  * Before a teleport, show the world as seen from next to the destination.
  * Positions are light-time corrected for the current camera, which may be
@@ -74,6 +73,7 @@ function settleWorldForTeleport() {
   if (lightTimeOn) updateWorld(clock.simDays);
 }
 
+/** Teleport to a body’s presentation pose and resync the follow bookkeeping. */
 function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 1, side = 0) {
   settleWorldForTeleport();
   camera.upside = 1;
@@ -91,7 +91,6 @@ function snapPose(index, azimuth = 0.75, elevation = 0.32, distanceMultiplier = 
   exposure = exposureTarget = computeExposureTarget();
 }
 
-/** Start the eased fly-to animation toward body `index`. */
 /**
  * Camera position for an event view with `limb` (altitude in radii of the
  * focus body): low over its sunlit surface, with the looked-at body `rise`
@@ -123,6 +122,7 @@ function eventViewPose(index, view) {
   return viewPoseOut;
 }
 
+/** Start the eased fly-to animation toward body `index`. */
 function startTravel(index, instant, view) {
   focus = index;
   if (freeView) {
@@ -334,11 +334,6 @@ function ringAltitude(body, x, y, z) {
   return heightOverRing(body, bodyPole(body), x, y, z);
 }
 
-/** Smooth 3D Euclidean distance to a body's ring annulus. */
-function ringDistance(body, x, y, z) {
-  return distanceToRing(body, bodyPole(body), x, y, z);
-}
-
 /** Jump to a spot just above the sunlit face of Saturn's B ring. */
 function diveIntoRings() {
   const index = BODY.findIndex((body) => body.id === 'saturn');
@@ -372,12 +367,12 @@ function diveIntoRings() {
   updateCameraBasis();
 }
 
-/** Keep the camera outside every body sphere, optionally killing inward velocity. */
 /** Smallest semi-axis: the closest any point of the surface comes to the centre. */
 function innerRadius(body) {
   return body.axes ? min(body.axes[0], body.axes[1], body.axes[2]) : physicalRadius(body);
 }
 
+/** Keep the camera outside every body sphere, optionally killing inward velocity. */
 function pushCameraOutOfBodies(clearanceScale, cancelVelocity, skipIndex = -1) {
   for (let index = 0; index < BODY.length; index++) {
     // the tour's eclipse stands on the ground, under the atmosphere
