@@ -104,7 +104,7 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 - **Saturn's rings**: the profile is in km in `rings.js`; moving an edge also affects the radii in `W_RING` and `ring` in `data.js`. `W_RING` shades several rays per pixel and averages the light, never the optical depth. The near sheet (`nearA`, `nearC`) and `ringSheetPresence()` are the same formula.
 - **Ring particles** live in the body's rotating frame. Spokes use `ang` as it is; Keplerian features subtract their own rate.
 - **Irregular bodies**: `bodyShape()` stays inside the ellipsoid. If its largest amplitude changes, update `solidRadius`.
-- **Comets**: `perihelia` in `data.js` ties the orbit to real dates. Orbits with e ≥ 1 are open and must not be closed.
+- **Comets**: `perihelia` in `data.js` ties the orbit to real dates. Orbits with e ≥ 1 are open and must not be closed. The tails are sums along their length (`ION_STEPS`, `DUST_PUFFS`): the point of a tail nearest to a ray jumps from one end to the other and cuts dark holes.
 - **Orbit lines** are bent onto the body by `anchorPath()`; never draw one without its `pin`. A moon moved by a theory needs the same theory in `moonTheory()`.
 - **Heliosphere**: `outerContext()` (shader) and `heliosphereRegion()` (HUD) describe the same shapes.
 

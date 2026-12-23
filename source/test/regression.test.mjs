@@ -2186,3 +2186,44 @@ test('basins, haze layers, frost and coma have no drawn edges', () => {
   assert.doesNotMatch(wgslBetween('shader-bodies.js', 'if (kind == 14u) {', 'return s;'), /fbmC\(/);
   assert.ok(Number(/let inside = mix\(([\d.]+),/.exec(glow)[1]) <= 0.01, 'the sky seen from a nucleus is dark');
 });
+
+test('comet tails are summed along their length, not read at the nearest point', () => {
+  // the point nearest to a ray jumps to the faint end of the tail, which cut a
+  // dark capsule out of the bright part in front of it
+  const glow = wgslBetween('shader-bodies.js', 'const W_GLOW =', 'const W_RING =');
+  const tail = glow.slice(glow.indexOf('// Both tails are summed'), glow.indexOf('let inside = mix('));
+  assert.match(tail, /dust \+= f;/);
+  assert.match(tail, /ion \+= f;/);
+  assert.doesNotMatch(tail, /best|if \(d\w* </, 'no choice between segments');
+  // The dust puffs, seen from the side with the constants of the shader: along
+  // the axis their sum must follow the fade of the tail, with no beads.
+  const number = (re) => Number(re.exec(glow)[1]);
+  const puffs = number(/const DUST_PUFFS = (\d+);/);
+  const along = number(/let s = u \* tailLen \* ([\d.]+);/);
+  const aside = number(/let l = u \* u \* tailLen \* ([\d.]+);/);
+  const widen = number(/let dustC = dustW0 \/ \(tailLen \* ([\d.]+)\);/);
+  assert.ok(Math.abs(number(/let spacing = ([\d.]+) \*/) - along / widen) < 1e-9);
+  assert.ok(Math.abs(number(/1\.0 \+ ([\d.]+) \* u \* u - dirRd/) - (2 * aside / along) ** 2) < 1e-9);
+  const smooth = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+  const fade = (u) => smooth(0, 0.06, u) * Math.max(1 - u, 0) ** 1.75;
+  const base = 0.012 * number(/let dustW0 = comaR \* ([\d.]+);/); // a tail much longer than the nucleus
+  const c = base / widen;
+  const growth = (1 + 1 / c) ** (1 / puffs);
+  const spacing = (along / widen) * (Math.sqrt(growth) - 1 / Math.sqrt(growth));
+  const sum = (at) => {
+    let total = 0;
+    for (let k = 0, grown = Math.sqrt(growth); k < puffs; k++, grown *= growth) {
+      const u = c * (grown - 1);
+      const d = Math.hypot(along * (u - at), aside * (u * u - at * at)) / (base * grown);
+      total += Math.exp(-d * d) * fade(u) * Math.hypot(1, 2 * aside / along * u);
+    }
+    return total * spacing / Math.sqrt(Math.PI);
+  };
+  for (let u = 0.12; u <= 0.7; u += 0.01) {
+    const ratio = sum(u) / fade(u);
+    assert.ok(ratio > 0.9 && ratio < 1.12, `the tail at ${u.toFixed(2)} of its length: ${ratio.toFixed(3)}`);
+    // beads would show as a ripple against the neighbourhood
+    const ripple = sum(u) / ((sum(u - 0.02) + sum(u + 0.02)) / 2);
+    assert.ok(Math.abs(ripple - 1) < 0.02, `bead at ${u.toFixed(2)}: ${ripple.toFixed(3)}`);
+  }
+});

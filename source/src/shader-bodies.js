@@ -3158,6 +3158,8 @@ fn ioPlumeDir(latD: f32, lonD: f32) -> vec3f {
   let a = radians(latD); let o = radians(lonD);
   return vec3f(cos(a) * cos(o), cos(a) * sin(o), sin(a));
 }
+const ION_STEPS = 6;
+const DUST_PUFFS = 16;
 struct VS { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: u32 };
 struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VS {
@@ -3271,35 +3273,6 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let lagRaw = vel - antiSun * dot(vel, antiSun);
     let lag = -lagRaw / max(length(lagRaw), 1e-4);
     let oc = U.cam.xyz - b.c.xyz;
-    // ion tail: closest point between the view ray and the straight tail
-    let bDot = dot(rd, antiSun);
-    let denom = max(1.0 - bDot * bDot, 1e-4);
-    let sIon = clamp((dot(oc, antiSun) - dot(oc, rd) * bDot) / denom, 0.0, tailLen);
-    let tIon = dot(b.c.xyz + antiSun * sIon - U.cam.xyz, rd);
-    let pIon = U.cam.xyz + rd * max(tIon, 0.0) - b.c.xyz;
-    let uIon = dot(pIon, antiSun) / tailLen;
-    let radIon = length(pIon - antiSun * max(dot(pIon, antiSun), 0.0));
-    // dust tail: a curve bent back along the orbit, as four segments
-    var bestD = 1e30;
-    var bestU = 0.0;
-    var bestT = 0.0;
-    var prev = vec3f(0.0);
-    for (var k = 1; k <= 4; k++) {
-      let u = f32(k) / 4.0;
-      let next = antiSun * (u * tailLen * 0.80) + lag * (u * u * tailLen * 0.30);
-      let seg = next - prev;
-      let segL = max(length(seg), 1e-6);
-      let sd = seg / segL;
-      let w0 = prev - oc;
-      let bb = dot(rd, sd);
-      let den = max(1.0 - bb * bb, 1e-5);
-      let sc = clamp((dot(w0, rd) * bb - dot(w0, sd)) / den, 0.0, segL);
-      let q = prev + sd * sc;
-      let tq = dot(q - oc, rd);
-      let dq = length(oc + rd * max(tq, 0.0) - q);
-      if (dq < bestD) { bestD = dq; bestU = (f32(k - 1) + sc / segL) / 4.0; bestT = tq; }
-      prev = next;
-    }
     let comaR = tailLen * 0.012 + R * 3.0;
     let tComa = max(dot(-oc, rd), 0.0);
     let dComa = length(oc + rd * tComa);
@@ -3308,14 +3281,80 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
     let coma = 0.022 * comaR / (dComa + comaR * 0.06) * exp(-dComa / (comaR * 2.5))
       // from inside, only the column ahead of the camera is in view
       * (0.25 + 0.75 * smoothstep(0.0, comaR * 0.6, length(oc)));
-    // ion streamers and disconnection kinks drift down the tail
-    let ionWidth = comaR * 0.5 + tailLen * 0.012 * max(uIon, 0.0);
-    let streamers = 0.55 + 0.75 * fbm(vec3f(radIon / ionWidth * 2.5, uIon * 9.0 - U.cam.w * 0.05, 1.7), 3);
-    let ionFade = smoothstep(-0.02, 0.05, uIon) * pow(clamp01(1.0 - uIon), 1.4);
-    let ion = exp(-sqr(radIon / ionWidth)) * ionFade * streamers * 0.20;
-    let dustWidth = comaR * 0.8 + tailLen * 0.10 * bestU;
-    let dustFade = smoothstep(0.0, 0.06, bestU) * pow(clamp01(1.0 - bestU), 1.7);
-    let dust = exp(-sqr(bestD / dustWidth)) * dustFade * 0.16;
+    // Both tails are summed along their length, never read at the point nearest
+    // to the ray: that point jumps from one end of the tail to the other, and
+    // the ends are faint, so it cut dark holes in the bright part in between.
+    // Ion tail: straight, sampled along the ray where it crosses the tail.
+    let axial = dot(oc, antiSun);
+    let along = dot(rd, antiSun);
+    let alongS = select(along, 1e-4, abs(along) < 1e-4);
+    let sinSq = max(1.0 - along * along, 1e-6);
+    let ocPerp = oc - antiSun * axial;
+    let rdPerp = rd - antiSun * along;
+    let tAxis = -dot(ocPerp, rdPerp) / sinSq;
+    let ionW0 = comaR * 0.5;
+    let ionReach = 2.2 * (ionW0 + tailLen * 0.012 * clamp01((axial + along * tAxis) / tailLen)) / sqrt(sinSq);
+    let tHead = (-0.02 * tailLen - axial) / alongS;
+    let tEnd = (tailLen - axial) / alongS;
+    let ion0 = max(max(tAxis - ionReach, min(tHead, tEnd)), 0.0);
+    let ion1 = min(tAxis + ionReach, max(tHead, tEnd));
+    var ion = 0.0;
+    var tIon = 0.0;
+    if (ion1 > ion0) {
+      let dt = (ion1 - ion0) / f32(ION_STEPS);
+      for (var k = 0; k < ION_STEPS; k++) {
+        let t = ion0 + dt * (f32(k) + 0.5);
+        let u = (axial + along * t) / tailLen;
+        let w = ionW0 + tailLen * 0.012 * max(u, 0.0);
+        let off = ocPerp + rdPerp * t;
+        let rest = clamp01(1.0 - u);
+        let f = exp(-dot(off, off) / (w * w)) * smoothstep(-0.02, 0.05, u) * rest * sqrt(rest) / w;
+        ion += f;
+        tIon += f * t;
+      }
+      tIon /= max(ion, 1e-20);
+      // streamers and disconnection kinks drift down the tail
+      let uIon = (axial + along * tIon) / tailLen;
+      let ionWidth = ionW0 + tailLen * 0.012 * max(uIon, 0.0);
+      let radIon = length(ocPerp + rdPerp * tIon);
+      let streamers = 0.55 + 0.75 * fbm(vec3f(radIon / ionWidth * 2.5, uIon * 9.0 - U.cam.w * 0.05, 1.7), 3);
+      // the sine keeps the brightness of the side view at every angle
+      ion *= dt * 0.5642 * sqrt(sinSq + 0.0015) * streamers * 0.20;
+    }
+    // Dust tail: a curve bent back along the orbit, as a chain of round puffs.
+    // They grow with the tail and so does their spacing: about 1.3 radii from
+    // the side, where the sum shows no beads (see the test).
+    let dustW0 = comaR * 0.8;
+    let dustC = dustW0 / (tailLen * 0.10);
+    let growth = pow(1.0 + 1.0 / dustC, 1.0 / f32(DUST_PUFFS));
+    var grown = sqrt(growth);
+    let spacing = 8.0 * (grown - 1.0 / grown);
+    let across = dot(rd, lag);
+    let ahead = dot(rd, oc);
+    let ocOff = oc - rd * ahead;
+    let tailOff = antiSun - rd * along;
+    let lagOff = lag - rd * across;
+    var dust = 0.0;
+    var tDust = 0.0;
+    for (var k = 0; k < DUST_PUFFS; k++) {
+      let u = dustC * (grown - 1.0);
+      let w = dustW0 * grown;
+      let s = u * tailLen * 0.80;
+      let l = u * u * tailLen * 0.30;
+      let t = along * s + across * l - ahead;
+      let off = tailOff * s + lagOff * l - ocOff;
+      // squared sine between the ray and the tail here
+      let dirRd = along + across * 0.75 * u;
+      let bend = 1.0 + 0.5625 * u * u - dirRd * dirRd;
+      let rest = sqrt(clamp01(1.0 - u));
+      let f = exp(-dot(off, off) / (w * w)) * smoothstep(0.0, 0.06, u) * rest * rest * rest * sqrt(rest)
+        * sqrt(max(bend, 0.0) + 0.012) * smoothstep(-1.0, 1.0, t / w);
+      dust += f;
+      tDust += f * t;
+      grown *= growth;
+    }
+    tDust /= max(dust, 1e-20);
+    dust *= spacing * 0.5642 * 0.16;
     // Deep inside the coma the exposure is set for the dark nucleus, and the
     // glow all around would wash the frame out: Giotto saw a dark sky with
     // the lit nucleus and its jets. Fade the diffuse light near the nucleus.
@@ -3324,7 +3363,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       + mix(vec3f(0.52, 1.0, 0.66), vec3f(1.0, 0.96, 0.88), 0.45) * coma) * b.s.x * actB * inside;
     if (max(col.r, max(col.g, col.b)) < 1e-5) { discard; }
     o.col = vec4f(col, 1.0);
-    let tNear = select(tIon, bestT, dust > ion);
+    let tNear = select(tIon, tDust, dust > ion);
     o.d = depthOf(max(select(tNear, tComa, coma > max(ion, dust)), 1e-4), rd);
     return o;
   }
