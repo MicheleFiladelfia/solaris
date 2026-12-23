@@ -2057,3 +2057,20 @@ test('the chosen quality wins over the one in the link', () => {
   // the device lost once is an accident, twice in a row is not
   assert.deepEqual(linked.lost, [false, true]);
 });
+
+test('a shared link keeps the roll of the camera', () => {
+  const reopen = (roll, freeView) => {
+    const camera = { x: 9, y: 0, z: 0, yaw: 0.3, pitch: 0.2, upside: 1, roll: 0 };
+    const queryParams = new URLSearchParams({ cam: '1.5,0,0', look: '0.3,0.2', ...(roll === null ? {} : { roll }) });
+    vm.runInNewContext(`${functionSource('actions.js', 'applyViewUrlCamera')}\napplyViewUrlCamera()`, {
+      camera, queryParams, freeView, headlessMode: false, focus: 0, BODY: [{ pos: [0, 0, 0], R: 6 }], lastFocusPosition: [], PI: Math.PI, DEG: Math.PI / 180, cos: Math.cos,
+      clamp: (v, a, b) => Math.min(b, Math.max(a, v)), pushCameraOutOfBodies() {}, computeExposureTarget: () => 1,
+    });
+    return camera;
+  };
+  assert.equal(reopen('180.00', false).upside, -1, 'the ring dive stays upside down');
+  assert.equal(reopen(null, false).upside, 1);
+  assert.ok(Math.abs(reopen('-45.84', true).roll + 0.8) < 1e-3, 'free view keeps its roll');
+  assert.equal(reopen('-45.84', false).roll, 0, 'a followed world has a level horizon');
+  assert.match(functionSource('actions.js', 'buildViewUrl'), /params\.set\('roll'/);
+});

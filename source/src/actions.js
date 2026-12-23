@@ -113,12 +113,12 @@ function saveSnapshot() {
 
 // ---------------------------------------------------------------------------
 // Shareable view URLs. The address bar always describes the current view:
-// focused world (#hash), camera offset from it in body radii, view angles,
+// focused world (#hash), camera offset from it in body radii, view angles, roll,
 // FOV, time rate, scale and the view toggles. `date` is written only when
 // the clock is not simply following real time, so reloading a live view
 // still opens at "now".
 // ---------------------------------------------------------------------------
-const VIEW_URL_KEYS = ['shot', 'dbg', 'date', 'cam', 'look', 'fov', 'speed', 'orbits', 'names', 'map', 'info', 'tone', 'follow', 'scale'];
+const VIEW_URL_KEYS = ['shot', 'dbg', 'date', 'cam', 'look', 'roll', 'fov', 'speed', 'orbits', 'names', 'map', 'info', 'tone', 'follow', 'scale'];
 const TONE_NAMES = ['aces', 'agx', 'pbr'];
 const speedSlug = (index) => SPEED_LABELS[index].replace(/\s+/g, '');
 let lastViewUrl = '';
@@ -145,6 +145,8 @@ function buildViewUrl() {
     .map((value) => Number((value / radius).toPrecision(7)));
   params.set('cam', offset.join(','));
   params.set('look', `${camera.yaw.toFixed(4)},${camera.pitch.toFixed(4)}`);
+  const roll = (camera.roll || 0) + (camera.upside < 0 ? PI : 0);
+  if (abs(roll) > 5e-4) params.set('roll', (roll / DEG).toFixed(2));
   if (abs(fovDegrees - 50) > 0.05) params.set('fov', fovDegrees.toFixed(1));
   if (!orbits) params.set('orbits', '0');
   if (!labels) params.set('names', '0');
@@ -199,7 +201,13 @@ function applyViewUrlCamera() {
   camera.z = body.pos[2] + offset[2] * body.R;
   if (angles.length === 2 && angles.every(Number.isFinite)) {
     camera.yaw = angles[0];
-    camera.pitch = clamp(angles[1], -1.53, 1.53);
+    const steepest = freeView ? PI / 2 : 1.53;
+    camera.pitch = clamp(angles[1], -steepest, steepest);
+    // free view keeps any roll; elsewhere the view is either upright or, after
+    // a dive onto the southern face of the rings, upside down
+    const roll = parseFloat(queryParams.get('roll')) * DEG;
+    if (freeView && Number.isFinite(roll)) camera.roll = roll;
+    else if (cos(roll) < 0) camera.upside = -1;
   } else {
     lookAt(camera.x, camera.y, camera.z, body.pos[0], body.pos[1], body.pos[2]);
   }
