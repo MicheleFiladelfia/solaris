@@ -5,17 +5,19 @@
 //   node tools/bench.mjs --a before.html --b index.html --stills out/   (PNG pairs to compare)
 //
 // Two builds are measured in alternation in the same browser, because the GPU
-// clock drifts: only the minimum of interleaved runs is comparable.
+// clock drifts: only the minimum of interleaved runs is comparable, and only
+// between builds measured on the same machine.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { findChrome } from './chrome.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k) => process.argv.includes('--' + k);
 const BUILDS = [['A', arg('a', '')], ['B', arg('b', '')]].filter(([, f]) => f);
-if (!BUILDS.length) { console.error('Usage: node tools/bench.mjs [--a old.html] --b new.html [--poses a,b] [--passes] [--stills dir] [--rounds 4] [--frames 24] [--w 1600 --h 900] [--query q=high]'); process.exit(2); }
+if (!BUILDS.length) { console.error('Usage: node tools/bench.mjs [--a old.html] --b new.html [--poses a,b] [--passes] [--stills dir] [--rounds 4] [--frames 24] [--w 1600 --h 900] [--query q=high] [--limit seconds]'); process.exit(2); }
 /** Split on the commas outside parentheses: a pose may be a JS call. */
 function splitPoses(list) {
   const poses = [''];
@@ -36,7 +38,7 @@ const LIMIT = +arg('limit', 90);
 const PASSES = arg('only', 'nosky,nostars,nobody,noglow,noring,noringpart,noorbit,nobelt,nomarker,nohiz,nobloom').split(',');
 const PORT = 9900 + (process.pid % 90);
 const USER_DIR = path.join(os.tmpdir(), `solaris-bench-${process.pid}`);
-const CHROME = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
+const CHROME = findChrome();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DIR}`,

@@ -4,9 +4,10 @@
 //
 // Set CHROME_PATH if Chrome/Chromium is not in a standard location.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { findChrome } from './chrome.mjs';
 
 const HELP = `Usage: node tools/shoot.mjs --url <url> [options]
 
@@ -35,22 +36,8 @@ const PORT = 9500 + (process.pid % 400);
 const WAIT = +arg('wait', 900);
 const QUALITY = arg('q', '');
 const EXTRA = arg('eval', '');
-const USER_DIR = path.join(os.tmpdir(), `pi-shoot-${process.pid}-${PORT}`);
-const CANDIDATES = process.platform === 'darwin' ? [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-] : process.platform === 'win32' ? [
-  path.join(process.env.PROGRAMFILES || '', 'Google/Chrome/Application/chrome.exe'),
-  path.join(process.env['PROGRAMFILES(X86)'] || '', 'Google/Chrome/Application/chrome.exe'),
-  path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
-] : [
-  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-];
-const CHROME = process.env.CHROME_PATH || CANDIDATES.find((p) => p && existsSync(p));
-if (!CHROME) {
-  console.error('Chrome/Chromium not found. Set CHROME_PATH to the browser executable.\n\n' + HELP);
-  process.exit(2);
-}
+const USER_DIR = path.join(os.tmpdir(), `solaris-shoot-${process.pid}-${PORT}`);
+const CHROME = findChrome();
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
