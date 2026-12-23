@@ -131,6 +131,12 @@ function ensureAudioStarted() {
   }
 }
 
+/** A hidden tab draws no frames: the sound stops with them, and the tour's score stays in step. */
+document.addEventListener('visibilitychange', () => {
+  const change = document.hidden ? audioContext?.suspend() : audioContext?.resume();
+  change?.catch(() => {});
+});
+
 /** Duck (or restore) the ambience bus over `seconds`. */
 function setAmbienceLevel(level, seconds = 1) {
   if (!audioContext || !ambienceGain) return;
