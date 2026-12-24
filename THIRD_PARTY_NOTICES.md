@@ -31,5 +31,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ## Public-domain data
 
 - Natural Earth 1:110m land: coastlines (source/src/landmap.js).
+- Cassini true-colour mosaic of Jupiter, PIA04866 (NASA/JPL/Space Science
+  Institute): mean colour at each latitude (JUPITER_TINT in source/src/data.js).
 - Yale Bright Star Catalogue, 5th revised edition (Hoffleit and Warren, 1991):
   star positions, magnitudes and proper motions (source/src/star-catalog.js).

@@ -47,7 +47,7 @@ const TOUR_FEATURES = {
   africa: () => [0.30, 0.30],
   europe: () => [0.22, 0.80], // 13 E, 46 N
   valles: () => [-1.22, -0.17], // 70 W, 10 S: the middle of the canyon
-  grs: (day) => [1.14372 - 0.0053833 * day, -0.385], // must match lonF in surf()
+  grs: (day) => [1.14372 - 0.0053833 * day, -0.385], // must match lonF in jupiterBands()
   heart: () => [2.97, 0.28], // Sputnik Planitia, 170 E, 16 N
 };
 

@@ -16,7 +16,7 @@ const FIELD_TEXELS_PER_FRAME = 1 << 17; // a bigger slice queued frames on the G
 const FIELD_PARAM_STRIDE = 256;
 const FIELD_MAX_LAYERS = 5;
 /** kind -> [shader module (0 rocky, 1 Earth, 2 giant), cubemap layers]. */
-const FIELD_KINDS = new Map([[3, [1, 5]], [4, [0, 3]], [5, [0, 4]], [6, [2, 3]], [7, [2, 2]]]);
+const FIELD_KINDS = new Map([[3, [1, 5]], [4, [0, 3]], [5, [0, 4]], [6, [2, 2]], [7, [2, 2]]]);
 // Angular radius from which a world is worth a field, and how much larger
 // another one must look before it takes over.
 const FIELD_MIN_ANGLE = 0.12;

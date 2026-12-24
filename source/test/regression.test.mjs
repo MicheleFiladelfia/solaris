@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
+  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -1282,8 +1282,8 @@ test('tour moves as one take: steady filter, dissolves, even flights, plain capt
   // Leaving a moon, the camera keeps its speed instead of stopping by the planet.
   assert.match(tour, /departure\.place\[k\] \+ departure\.drift\[k\] \* days/);
   // Uranus is a featureless haze: the close-range cloud detail must not appear on it.
-  const deck = read('shader-bodies.js').match(/let deck = select\(select\(1\.0, ([\d.]+), kind == 9u\), ([\d.]+), kind == 8u\)/);
-  assert.ok(deck && +deck[1] <= 0.35 && +deck[2] <= 0.08);
+  const deck = read('shader-bodies.js').match(/let deck = select\(([\d.]+), ([\d.]+), kind == 9u\)/);
+  assert.ok(deck && +deck[1] <= 0.08 && +deck[2] <= 0.35);
   // A moon the camera flies out to is the next world, and shares its planet.
   keys.forEach((key, i) => {
     if (!key.arrive?.moon) return;
@@ -1780,11 +1780,122 @@ test('filtered noise fades in and Jupiter keeps its Red Spot clean', () => {
   const fbmC = lib.slice(lib.indexOf('fn fbmC('), lib.indexOf('struct Crater'));
   assert.match(fbmC, /smoothstep\(1\.0, 0\.55, fp \* 3\.4\)/);
   // the spot's outline follows the true latitude, and no small oval crosses it
-  assert.match(bodies, /gdy = lat \+ 0\.385 \+ \(latW - lat\) \* 0\.10/);
-  assert.match(bodies, /let clear = smoothstep\(1\.3, 2\.1, ge\)/);
+  assert.match(bodies, /let gx = vec2f\(gdx \/ \(grsW \/ 132580\.0\), \(lat \+ 0\.385\) \/ \(grsH \/ 136000\.0\)\);/);
+  assert.match(bodies, /if \(small < 1\.8 && ge > 1\.4\)/);
+  // the tour aims at the longitude where the shader draws it
+  const frame = bodies.match(/let lonF = lon \+ fract\(\(([\d.]+) \* t - ([\d.]+)\) \/ TAU\) \* TAU;/).slice(1).map(Number);
+  const place = bodies.match(/let gdx = dlon\(lonF, (-[\d.]+)\);/)[1];
+  const aim = readFileSync(path.join(src, 'tour.js'), 'utf8').match(/grs: \(day\) => \[([\d.]+) - ([\d.]+) \* day, (-[\d.]+)\]/).slice(1).map(Number);
+  assert.equal(aim[1], frame[0]);
+  assert.ok(Math.abs(Number(place) + frame[1] - aim[0]) < 1e-6);
+  assert.equal(aim[2], -0.385);
   // the pose must look at the spot, not between it and the Sun
   const bias = Number(shots.match(/'jupitergrs'\) return \[\.\.\.TOUR_FEATURES\.grs\(t\), ([\d.]+)\]/)[1]);
   assert.ok(bias < 0.15);
+});
+
+test('the eddies of Jupiter turn its clouds without folding them over', () => {
+  const bodies = readFileSync(path.join(src, 'shader-bodies.js'), 'utf8');
+  const fract = (x) => x - Math.floor(x);
+  const mix = (a, b, t) => a + (b - a) * t;
+  const unit = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const smoothstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+  // vnoiseGrad(), eddyStep() and jupiterDrift() of the shaders
+  const hash = (...cell) => {
+    const [x, y, z] = cell.map((v) => fract(v * 0.1031));
+    const d = x * (y + 33.33) + y * (z + 33.33) + z * (x + 33.33);
+    return fract((x + d + y + d) * (z + d));
+  };
+  const noiseGrad = (p) => {
+    const i = p.map(Math.floor), f = p.map(fract);
+    const u = f.map((t) => t * t * t * (t * (t * 6 - 15) + 10));
+    const du = f.map((t) => 30 * t * t * (t * (t - 2) + 1));
+    const h = [0, 1].map((z) => [0, 1].map((y) => [0, 1].map((x) => hash(i[0] + x, i[1] + y, i[2] + z))));
+    return [
+      du[0] * mix(mix(h[0][0][1] - h[0][0][0], h[0][1][1] - h[0][1][0], u[1]), mix(h[1][0][1] - h[1][0][0], h[1][1][1] - h[1][1][0], u[1]), u[2]),
+      du[1] * mix(mix(h[0][1][0] - h[0][0][0], h[0][1][1] - h[0][0][1], u[0]), mix(h[1][1][0] - h[1][0][0], h[1][1][1] - h[1][0][1], u[0]), u[2]),
+      du[2] * mix(mix(h[1][0][0] - h[0][0][0], h[1][0][1] - h[0][0][1], u[0]), mix(h[1][1][0] - h[0][1][0], h[1][1][1] - h[0][1][1], u[0]), u[1]),
+    ];
+  };
+  const eddyStep = (s, k, at, turn) => {
+    const g = noiseGrad([0.8 * s[0] - 0.6 * s[1], 0.6 * s[0] + 0.8 * s[1], s[2] + 0.16 * s[0] - 0.11 * s[1]].map((v, a) => v * k[a] + at)).map((v, a) => v * k[a]);
+    const slide = cross(s, [0.8 * g[0] + 0.6 * g[1] + 0.16 * g[2], 0.8 * g[1] - 0.6 * g[0] - 0.11 * g[2], g[2]]);
+    return unit(s.map((v, a) => v + slide[a] * turn / (k[0] * k[2])));
+  };
+  const jets = m.JUPITER_JETS.map(([, lat, speed]) => [lat * Math.PI / 180, speed]);
+  const wind = (lat) => {
+    const i = Math.max(jets.findIndex(([x]) => x > lat), 1);
+    return mix(jets[i - 1][1], jets[i][1], smoothstep(jets[i - 1][0], jets[i][0], lat));
+  };
+  // the calm around the jets and the steps are read from the shader itself
+  const calm = bodies.match(/fn jupiterStir\(lat: f32, wind: f32\) -> f32 \{\s*return ([^;]+);/)[1];
+  const stir = new Function('lat', 'wind', 'smoothstep', 'sqr', `const { abs, exp, max } = Math; return ${calm};`);
+  const drift = bodies.slice(bodies.indexOf('fn jupiterDrift('), bodies.indexOf('fn fieldTexel(kind: u32, layer: u32, p: vec3f, seed: f32) -> vec4f {\n  if (kind == 7u)'));
+  const steps = Number(drift.match(/i < (\d+); i\+\+/)[1]);
+  const first = Number(drift.match(/if \(i < (\d+)\)/)[1]);
+  const strength = Number(drift.match(/let turn = ([\d.]+) \* jupiterStir/)[1]);
+  const [large, small] = [...drift.matchAll(/eddyStep\(s, vec3f\(([\d.]+), [\d.]+, ([\d.]+)\), seed \* ([\d.]+)/g)]
+    .map(([, x, z, at]) => ({ k: [x, x, z].map(Number), at: Number(at) }));
+  const seed = m.PLANETS.find((body) => body.id === 'jupiter').seed;
+  const carried = (s) => {
+    for (let i = 0; i < steps; i++) {
+      const lat = Math.asin(s[2]);
+      const { k, at } = i < first ? large : small;
+      s = eddyStep(s, k, seed * at, strength * stir(lat, wind(lat), smoothstep, (x) => x * x));
+    }
+    return s;
+  };
+  const point = (lon, lat) => [Math.cos(lon) * Math.cos(lat), Math.sin(lon) * Math.cos(lat), Math.sin(lat)];
+  const n = 12000, e = 1e-5;
+  let folded = 0, moved = 0;
+  for (let i = 0; i < n; i++) {
+    const lat = Math.asin(((i + 0.5) / n * 2 - 1) * 0.8);
+    const lon = i * 2.399963;
+    const o = carried(point(lon, lat));
+    const east = carried(point(lon + e / Math.cos(lat), lat)).map((v, a) => v - o[a]);
+    const north = carried(point(lon, lat + e)).map((v, a) => v - o[a]);
+    if (cross(east, north).reduce((sum, v, a) => sum + v * o[a], 0) <= 0) folded++;
+    moved += Math.abs(Math.asin(o[2]) - lat) / n;
+  }
+  assert.ok(folded / n < 0.005, `${(folded / n * 100).toFixed(2)} % of the clouds are folded`);
+  assert.ok(moved > 0.004, `the eddies move them by ${moved.toFixed(4)} rad`);
+});
+
+test('the jets and the colours of Jupiter follow the measurements', () => {
+  const jets = m.JUPITER_JETS;
+  assert.equal(jets.length, 21);
+  for (let i = 1; i < jets.length; i++) assert.ok(jets[i][1] > jets[i - 1][1], jets[i][0]);
+  // the Red Spot turns anticlockwise between a westward jet to its north and an
+  // eastward one to its south
+  const spot = -0.385 * 180 / Math.PI;
+  const north = jets.findIndex(([, lat]) => lat > spot);
+  assert.equal(jets[north][0], 'SEBS');
+  assert.ok(jets[north][2] < 0 && jets[north - 1][2] > 0);
+  const table = m.JUPITER_TINT;
+  assert.equal(table[0][0], -90);
+  assert.equal(table.at(-1)[0], 90);
+  const tint = (lat) => {
+    const i = Math.max(table.findIndex((row) => row[0] >= lat), 1);
+    const [a, b] = [table[i - 1], table[i]];
+    return [1, 2, 3].map((c) => a[c] + (b[c] - a[c]) * (lat - a[0]) / (b[0] - a[0]));
+  };
+  for (let i = 0; i < table.length; i++) {
+    assert.ok(i === 0 || table[i][0] > table[i - 1][0], `row ${i}`);
+    assert.ok(table[i].slice(1).every((v) => v > 0.05 && v < 0.65), `row ${i}`);
+  }
+  // the two great belts are darker and redder than the zones beside them
+  for (const [belt, zone] of [[11, 2], [11, 23], [-17, -4], [-17, -25]]) {
+    assert.ok(tint(belt)[1] < tint(zone)[1] * 0.6, `${belt} is darker than ${zone}`);
+    assert.ok(tint(belt)[2] / tint(belt)[0] < tint(zone)[2] / tint(zone)[0] * 0.65, `${belt} is redder than ${zone}`);
+  }
+  // Mallama et al. 2017, table 7: albedo 0.443 in B and 0.538 in V
+  const disc = [0, 0, 0];
+  for (let lat = -89.5; lat < 90; lat++) tint(lat).forEach((v, c) => { disc[c] += v * Math.cos(lat * Math.PI / 180) ** 2; });
+  assert.ok(Math.abs(disc[2] / disc[1] / (0.443 / 0.538) - 1) < 0.05, `B/V ${(disc[2] / disc[1]).toFixed(3)}`);
+  // its limb is as white as its clouds
+  const air = m.ATMO[6].slice(2);
+  assert.ok(Math.max(...air) / Math.min(...air) < 1.06);
 });
 
 test('baked noise fields match the shaders that read them', () => {
@@ -1807,13 +1918,12 @@ test('baked noise fields match the shaders that read them', () => {
   // a baked octave must be evaluated at the point, stretch and offset it had:
   // every fbmLF/fbmCF call names coordinates that a fieldTexel() also bakes
   const calls = [...bodies.matchAll(/fbm[LC]F\([\w.]+, (\d), ((?:[^(),]|\([^()]*\))+), /g)];
-  assert.ok(calls.length >= 35, `${calls.length} calls`);
+  assert.ok(calls.length >= 25, `${calls.length} calls`);
   const baked = new Set([...bodies.matchAll(/lowOctaves\(((?:[^(),]|\([^()]*\))+), (\d)\)/g)]
     .map(([, at, k]) => `${k} ${at}`));
   for (const [, k, at] of calls) {
-    const key = `${k} ${at.replace(/^(sph|cpw|cpSh|sys\.p)\b/, 'p')}`;
-    const known = baked.has(key) || (at.startsWith('fold') && baked.has(`${k} eddies`));
-    assert.ok(known, `not baked: ${key}`);
+    const key = `${k} ${at.replace(/^(sph|air|cpw|cpSh|sys\.p)\b/, 'p')}`;
+    assert.ok(baked.has(key), `not baked: ${key}`);
   }
   // only where a texel is finer than the octaves it replaces, and only when ready
   assert.match(bodies, /U\.sunx\.w > 0\.5 && u32\(U\.sunx\.w \+ 0\.5\) == id \+ 1u && fp < FIELD_MAX_FP/);

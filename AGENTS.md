@@ -88,7 +88,7 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 ### Baked surfaces
 
 - `surface-bake.js` stores static worlds (`BAKEABLE_KINDS`). A surface that depends on time, season, Sun or view must not be baked.
-- `field-bake.js` stores slow noise fields (`FIELD_KINDS`). If you change a noise in `surf()`, `earthA()`, `gasBands()` or `saturnBands()`, change its twin in `fieldTexel()`; a test compares them.
+- `field-bake.js` stores slow noise fields (`FIELD_KINDS`). If you change a noise in `surf()`, `earthA()`, `jupiterBands()` or `saturnBands()`, change its twin in `fieldTexel()`; a test compares them.
 - A frame never bakes more than `BAKE_TEXELS_PER_FRAME` texels, or a change of focus stutters.
 
 ## What each world needs
@@ -97,8 +97,8 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 - **Sun behind something**: the glare is scaled by bodies and rings on the CPU (`sunGlareScale`) and by the measured disc on the GPU (`W_SUNVIS`).
 - **Earth**: climate regions are fixed in latitude and longitude, the weather drifts in the cloud frame. Add fine cloud detail to `field`, not to `cov`. Real relief is in `EARTH_HIGHLANDS_DATA`.
 - **Moon**: maria are rows of `MOON_MARIA_DATA`, 32 at most. No domain warp on craters.
-- **Jupiter**: the Great Red Spot's longitude in `surf()` and `TOUR_FEATURES.grs` are the same formula. Bands use `latW`, which bends around the spot.
-- **Uranus and Neptune**: close-range cloud detail (`deck`, `eddyA`) is reduced; at Jupiter's strength the surface seems to change on approach.
+- **Jupiter** (`jupiterBands()`): never add noise to the latitude, it folds the belts into zigzag ribbons. Move the clouds with `unwind()` (vortices) and `eddyStep()` (eddies, steps of 0.3 at most), then read their colour from `JUPITER_TINT`; a test measures the folds. The Great Red Spot's longitude (`lonF`) and `TOUR_FEATURES.grs` are the same formula. The footprint `fpa` grows with the shear of the jets: without it thin clouds break into beads.
+- **Uranus and Neptune** (`iceBands()`): close-range cloud detail (`deck`, `eddyA`) is reduced; at full strength the surface seems to change on approach.
 - **Pluto**: the centre of the heart also appears in `shots.js` and `TOUR_FEATURES.heart`. Keep the relief low.
 - **Pluto and Titan haze** (`limbHaze`): a continuous function of height, no shells. Pluto's layers are a ripple of a few percent.
 - **Saturn's rings**: the profile is in km in `rings.js`; moving an edge also affects the radii in `W_RING` and `ring` in `data.js`. `W_RING` shades several rays per pixel and averages the light, never the optical depth. The near sheet (`nearA`, `nearC`) and `ringSheetPresence()` are the same formula.

@@ -138,6 +138,24 @@ fn vnoise(p: vec3f) -> f32 {
   let v = mix(h.xz, h.yw, u.x);
   return mix(v.x, v.y, u.y);
 }
+// Gradient of the value noise, with quintic weights: with the cubic ones it has
+// a crease on every face of the lattice, which shows where it moves something.
+fn vnoiseGrad(p: vec3f) -> vec3f {
+  let i = floor(p); let f = p - i;
+  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  let a = fract(i * 0.1031);
+  let b = fract((i + 1.0) * 0.1031);
+  let x = vec4f(a.x, b.x, a.x, b.x);
+  let y = vec4f(a.y, a.y, b.y, b.y);
+  let h0 = hash13x4(x, y, a.z);
+  let h1 = hash13x4(x, y, b.z);
+  let hz = mix(h0, h1, u.z);
+  let ex = mix(hz.xy, hz.zw, u.y);
+  let ey = hz.zw - hz.xy;
+  let ez = mix(h1.xz - h0.xz, h1.yw - h0.yw, u.x);
+  return vec3f(ex.y - ex.x, mix(ey.x, ey.y, u.x), mix(ez.x, ez.y, u.y)) * du;
+}
 fn fbm(p0: vec3f, oct: i32) -> f32 {
   var q = p0; var a = 0.5; var s = 0.0;
   for (var i = 0; i < oct; i++) { s += a * vnoise(q); q = q.yzx * 2.02 + vec3f(17.3, 9.1, 3.7); a *= 0.5; }
