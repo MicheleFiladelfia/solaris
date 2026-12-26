@@ -141,6 +141,17 @@ fn sunSpot(q0: vec2f, seed: f32, r: f32, fp: f32) -> SunSpot {
   return s;
 }
 
+// Continuum limb darkening I(mu) / I(1) = 1 - u - v + u mu + v mu^2, with u
+// and v from Allen's Astrophysical Quantities (Cox 2000, table 14.17, after
+// Pierce & Slaughter 1977) interpolated to 615, 550 and 465 nm. The rim keeps
+// 36, 30 and 20% of the central intensity: the edge of the disc is sharp and
+// orange, not a fade to black, and the mean disc is 81% of the centre at 550 nm.
+const SUN_LIMB_U = vec3f(0.849, 0.905, 0.978);
+const SUN_LIMB_V = vec3f(-0.209, -0.205, -0.179);
+fn sunLimb(mu: f32) -> vec3f {
+  return 1.0 - SUN_LIMB_U - SUN_LIMB_V + mu * (SUN_LIMB_U + SUN_LIMB_V * mu);
+}
+
 // Photosphere seen in white light through a neutral filter, 1 = disc centre.
 fn sunPhotosphere(p: vec3f, viewB: vec3f, mu: f32, fp: f32) -> vec3f {
   // foreshortening stretches the footprint toward the limb
@@ -231,11 +242,8 @@ fn sunPhotosphere(p: vec3f, viewB: vec3f, mu: f32, fp: f32) -> vec3f {
     light += facula * (0.05 + 0.80 * limbView);
   }
 
-  // Limb darkening I = mu^a with a = -0.023 + 0.292 / lambda (Hestroffer &
-  // Magnan 1998), at 615, 550 and 465 nm: white at the centre, warm at the rim.
-  // (the power law reaches zero at the very edge, the real disc does not)
-  let m = 0.03 + 0.97 * mu;
-  let quiet = vec3f(1.0, 0.950, 0.900) * vec3f(pow(m, 0.452), pow(m, 0.525), pow(m, 0.625));
+  // Limb darkening, white at the centre and warm at the rim (sunLimb).
+  let quiet = vec3f(1.0, 0.950, 0.900) * sunLimb(mu);
   // darker plasma is cooler, hence redder (Wien: the contrast goes as 1 / lambda);
   // the field of a spot stops the convection, so no granules show inside it
   let glow = max(light, 0.1);

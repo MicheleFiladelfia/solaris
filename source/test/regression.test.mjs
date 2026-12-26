@@ -2294,9 +2294,23 @@ test('the Sun: white light, real scales, one table of active regions', () => {
   const network = Number(sun.match(/sunCells\(p \* (\d+)\.0 \+ bend/)[1]);
   assert.ok(695700 / network > 25000 && 695700 / network < 40000, 'supergranules are ~30,000 km');
 
-  // limb darkening exponents rise toward the blue: the rim is warmer
-  const law = sun.match(/pow\(m, ([\d.]+)\), pow\(m, ([\d.]+)\), pow\(m, ([\d.]+)\)/).slice(1).map(Number);
-  assert.ok(law[0] < law[1] && law[1] < law[2]);
+  // limb darkening (Allen's Astrophysical Quantities, table 14.17 at 615, 550
+  // and 465 nm): the rim keeps more red than blue, so it is warmer, and at
+  // 550 nm the mean disc is ~0.80 and the rim ~0.30 of the centre
+  const limb = (name) => sun.match(new RegExp(`const ${name} = vec3f\\(([-\\d.]+), ([-\\d.]+), ([-\\d.]+)\\)`)).slice(1).map(Number);
+  const u = limb('SUN_LIMB_U');
+  const v = limb('SUN_LIMB_V');
+  const rim = u.map((uk, k) => 1 - uk - v[k]);
+  assert.ok(rim[0] > rim[1] && rim[1] > rim[2] && rim[2] > 0.15, `rim ${rim}`);
+  assert.ok(Math.abs(rim[1] - 0.30) < 0.01, `rim at 550 nm ${rim[1]}`);
+  const mean = 1 - u[1] / 3 - v[1] / 2;
+  assert.ok(Math.abs(mean - 0.805) < 0.01, `mean disc at 550 nm ${mean}`);
+  for (let k = 0; k < 3; k++) {
+    for (let mu = 0; mu <= 1.0001; mu += 0.05) {
+      const slope = u[k] + 2 * v[k] * mu;
+      assert.ok(slope > 0, 'brightness rises monotonically toward the centre');
+    }
+  }
   // nearly neutral at the centre of the disc: the Sun is white, not orange
   const base = sun.match(/let quiet = vec3f\(([\d.]+), ([\d.]+), ([\d.]+)\)/).slice(1).map(Number);
   assert.ok(base[2] / base[0] > 0.85, `blue/red ${base[2] / base[0]}`);
