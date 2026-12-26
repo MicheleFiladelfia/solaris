@@ -241,6 +241,24 @@ function toneMapperIndex(name) {
   return 0;
 }
 
+/**
+ * Camera offset of a shared link (`cam=x,y,z`, in radii of the focused body),
+ * or null. It takes three numbers, not all close to zero: a camera left at the
+ * centre of a world has no direction to be pushed out along. It also stays
+ * within one light-year (c times a Julian year), far beyond anything drawn,
+ * because a larger offset overflows the positions into Infinity and NaN.
+ */
+function parseLinkOffset(text, bodyRadius) {
+  const parts = String(text ?? '').split(',');
+  if (parts.length !== 3) return null;
+  const offset = parts.map((part) => (part.trim() ? Number(part) : NaN));
+  if (!offset.every(Number.isFinite)) return null;
+  const length = hypot(offset[0], offset[1], offset[2]);
+  const lightYear = SPEED_OF_LIGHT_KMS * 365.25 * 86400 / EARTH_RADIUS_KM;
+  if (!(length > 1e-6) || !(length * bodyRadius < lightYear)) return null;
+  return offset;
+}
+
 
 /** Number of mip levels for a power-of-two texture whose base edge is `base`. */
 function mipChainLevels(base) {

@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
+  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, parseLinkOffset, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -808,6 +808,20 @@ test('parseDateQuery reads a link the same way in every time zone', () => {
   for (const bad of ['2026-02-29', '2100-02-29', '2026-04-31', '2026-13-01', '2026-08-12T25:00Z', '12', '2026-8-12', 'Aug 12 2026']) {
     assert.equal(m.parseDateQuery(bad), null, bad);
   }
+});
+
+test('parseLinkOffset accepts a shared camera offset and rejects malformed or overflowing ones', () => {
+  const plain = (v) => (v ? Array.from(v) : v);
+  assert.deepEqual(plain(m.parseLinkOffset('1.5,-2,0.25', 9.4)), [1.5, -2, 0.25]);
+  assert.deepEqual(plain(m.parseLinkOffset(' 3 , 0, 4', 1)), [3, 0, 4]);
+  for (const bad of [null, '', '1,2', '1,2,3,4', '1,,3', '1, ,3', 'a,b,c', '1,NaN,3', 'Infinity,0,0', '1e400,0,0', '0,0,0', ',,']) {
+    assert.equal(m.parseLinkOffset(bad, 9.4), null, String(bad));
+  }
+  // finite, but far enough to overflow the world position (and float32 on the GPU)
+  assert.equal(m.parseLinkOffset('1e300,0,0', 9.4), null);
+  assert.equal(m.parseLinkOffset('2e9,0,0', 1), null);
+  // a camera a thousand AU out is still a valid view
+  assert.ok(m.parseLinkOffset(`${1000 * m.AU_IN_EARTH_RADII},0,0`, 1));
 });
 
 test('template exposes skip link, live status, shortcuts and coarse-pointer targets', () => {
@@ -2248,6 +2262,7 @@ test('a shared link keeps the roll of the camera', () => {
     vm.runInNewContext(`${functionSource('actions.js', 'applyViewUrlCamera')}\napplyViewUrlCamera()`, {
       camera, queryParams, freeView, headlessMode: false, focus: 0, BODY: [{ pos: [0, 0, 0], R: 6 }], lastFocusPosition: [], PI: Math.PI, DEG: Math.PI / 180, cos: Math.cos,
       clamp: (v, a, b) => Math.min(b, Math.max(a, v)), pushCameraOutOfBodies() {}, computeExposureTarget: () => 1,
+      parseLinkOffset: m.parseLinkOffset,
     });
     return camera;
   };
