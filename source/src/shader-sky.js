@@ -177,7 +177,10 @@ fn zodiacalLight(dir: vec3f, jitter: f32) -> f32 {
 
 // ---------------------------------------------------------------------------
 // point stars: analytic native-resolution sprites. Positions are fixed on the
-// celestial sphere; the PSF core is ~1 px and bright stars get a halo and
+// celestial sphere. The core is a Gaussian integrated over each pixel's area,
+// so a star's light is shared out exactly among the pixels it falls on: its
+// total does not depend on where it lands between pixel centres, and faint
+// stars no longer twinkle as the view turns. Bright stars add a glare halo and
 // faint diffraction spikes, so the sky stays photographic at every field of view.
 // ---------------------------------------------------------------------------
 const W_STARS = W_LIB + /*wgsl*/`
@@ -185,21 +188,32 @@ struct Star { p: vec4f, c: vec4f };
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> ST: array<Star>;
 struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) spikes: f32, @location(3) rpx: f32 };
+// Standard deviation of the core in screen pixels (full width at half maximum 1.2 px).
+const STAR_SIGMA = 0.5;
+// Light of a star of flux 1 summed over all its pixels, in pixel units.
+const STAR_ENERGY = 1.6;
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
   let s = ST[ii];
   let d = s.p.xyz;
   let zf = dot(d, U.fwd.xyz);
   let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
-  if (zf <= 0.02) { o.p = vec4f(9.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.spikes = 0.0; o.rpx = 1.0; return o; }
-  let ndc = vec2f(dot(d, U.rgt.xyz) / U.rgt.w, dot(d, U.upv.xyz) / U.fwd.w) / zf;
-  // Optical point-spread function in pixels: a fixed core plus a Moffat glare
-  // halo. The halo is drawn out to where it falls below ~1/300 of white
-  // after exposure, so a bright star shows a larger glow, as in an eye or
-  // a camera, while its peak saturates like any real sensor.
   let eff = s.p.w * U.misc2.y * max(U.misc2.z, 1e-6);
+  // behind the camera, too faint to reach the display, or behind the world
+  // that fills the view (U.occl lies a pixel or two inside its disc)
+  var hidden = zf <= 0.02 || eff < 2e-5;
+  if (U.occl.w > 0.0) {
+    let tc = dot(U.occl.xyz, d);
+    hidden = hidden || (tc > 0.0 && dot(U.occl.xyz, U.occl.xyz) - tc * tc < U.occl.w * U.occl.w);
+  }
+  if (hidden) { o.p = vec4f(9.0, 9.0, 0.0, 1.0); o.uv = vec2f(0.0); o.col = vec3f(0.0); o.spikes = 0.0; o.rpx = 1.0; return o; }
+  let ndc = vec2f(dot(d, U.rgt.xyz) / U.rgt.w, dot(d, U.upv.xyz) / U.fwd.w) / zf;
+  // The sprite covers the whole core (half a pixel plus 3.2 sigma) and the
+  // Moffat glare halo out to where it falls below ~1/300 of white after
+  // exposure, so a bright star shows a larger glow, as in an eye or a camera,
+  // while its peak saturates like any real sensor.
   let reach = 1.3 * pow(max(eff, 1e-4) * 18.0, 0.31);
-  let rpx = clamp(max(s.c.w * 1.18, reach), 1.0, 46.0);
+  let rpx = clamp(reach, 0.5 + 3.2 * STAR_SIGMA, 46.0);
   // a photo renders more pixels per degree: stretch the PSF so a star keeps
   // the angular size (and brightness) it has on screen; rpx stays in screen px
   let size = vec2f(rpx * 2.0 * U.scr.z, rpx * 2.0 * U.scr.w) * max(U.solar.w, 1.0);
@@ -210,17 +224,30 @@ struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col
   o.rpx = rpx;
   return o;
 }
+// erf(x), Winitzki's approximation (absolute error below 1.3e-4)
+fn erfA(x: f32) -> f32 {
+  let x2 = min(x * x, 16.0);
+  let a = 0.147 * x2;
+  return sign(x) * sqrt(1.0 - exp(-x2 * (1.27324 + a) / (1.0 + a)));
+}
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let r2 = dot(in.uv, in.uv);
   if (r2 > 1.0) { discard; }
+  let px = in.uv * in.rpx; // offset from the star in screen pixels
+  // A render pixel is 1/k screen pixel wide (k > 1 in photos): integrate over
+  // its area, then scale by k^2 so the downsampled photo keeps the energy.
+  let k = max(U.solar.w, 1.0);
+  let h = 0.5 / k;
+  let w = 0.70710678 / STAR_SIGMA;
+  let cx = erfA((px.x + h) * w) - erfA((px.x - h) * w);
+  let cy = erfA((px.y + h) * w) - erfA((px.y - h) * w);
+  let core = 0.25 * cx * cy * k * k * STAR_ENERGY;
+  let rp = sqrt(r2) * in.rpx;
   let win = smoothstep(1.0, 0.55, r2);
-  let rp = sqrt(r2) * in.rpx; // radius in pixels
-  let core = exp(-rp * rp * 2.0);
   let halo = 0.055 / pow(1.0 + rp * rp / 1.6, 1.6);
-  let px = in.uv * in.rpx;
   let sp = (exp(-abs(px.x) * 1.6 - abs(px.y) * 0.22) + exp(-abs(px.y) * 1.6 - abs(px.x) * 0.22)) * in.spikes * 0.012
     * smoothstep(0.6, 2.0, rp);
-  let a = (core + halo + sp) * win;
+  let a = core + (halo + sp) * win;
   return vec4f(in.col * a * U.misc2.y, 1.0);
 }
 `;
