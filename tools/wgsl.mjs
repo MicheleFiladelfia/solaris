@@ -59,7 +59,7 @@ const MODULES = [
   { code: ['W_RINGNEAR'] }, { code: ['W_RINGPART'] }, { code: ['W_RINGPART_CULL'] }, { code: ['W_VELOCITY'] },
   { code: ['W_ORBIT'] }, { code: ['W_ORBIT_VELOCITY'] },
   { code: ['W_MIP'] }, { code: ['W_SKYBAKE_COMPUTE'] }, { code: ['W_SKY_MIP_COMPUTE'] },
-  { code: ['W_BLIT'] }, { code: ['W_PRE'] }, { code: ['W_POST'] }, { code: ['W_TAA'] },
+  { code: ['W_BLIT'] }, { code: ['W_POST'] }, { code: ['W_TAA'] },
   { code: ['W_DEPTH_RESOLVE'] }, { code: ['W_DEPTH_RESOLVE_1X'] }, { code: ['W_SSAO'] },
   { code: ['W_BLOOM_PREFILTER_C'] }, { code: ['W_BLOOM_DOWN_C'] }, { code: ['W_HISTOGRAM'] },
   { code: ['W_SUNVIS'] }, { code: ['W_HIZ_BUILD'] }, { code: ['W_NOOP'] }, { code: ['W_DISSOLVE'] },

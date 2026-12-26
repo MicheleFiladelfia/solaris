@@ -1,25 +1,11 @@
 // ============================================================================
-// shader-post.js — HDR post chain: bloom prefilter, downsample/upsample,
+// shader-post.js — HDR post chain: compute bloom pyramid, temporal resolve,
 // mip generation (also used for the land mask), and the final composite.
 // ============================================================================
 
 // ---------------------------------------------------------------------------
-// bloom prefilter + downsample/upsample
+// copy blit (debug views): a 13-tap downsample
 // ---------------------------------------------------------------------------
-const W_PRE = W_LIB + W_QUAD + /*wgsl*/`
-@group(0) @binding(0) var sSrc: sampler;
-@group(0) @binding(1) var tSrc: texture_2d<f32>;
-@group(0) @binding(2) var<uniform> U: Uni;
-@fragment fn fs(in: O) -> @location(0) vec4f {
-  let c = textureSampleLevel(tSrc, sSrc, in.uv, 0.0).rgb;
-  // Bloom only the genuinely HDR emitters (Sun, glints, city lights). Planet
-  // discs are bright but should not be veiled by their own bloom: the old
-  // 0.95 threshold bloomed the whole Enceladus/Neptune disc and erased detail.
-  let lum = max(max(c.r, c.g), c.b) * U.misc2.z;
-  let s = smoothstep(0.0, 1.10, lum - 2.20);
-  return vec4f(c * s, 1.0);
-}
-`;
 const W_BLIT = W_QUAD + /*wgsl*/`
 @group(0) @binding(0) var tSrc: texture_2d<f32>;
 @group(0) @binding(1) var sSrc: sampler;
@@ -40,19 +26,6 @@ const W_BLIT = W_QUAD + /*wgsl*/`
   let l = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-1.0, -1.0), 0.0);
   let m = textureSampleLevel(tSrc, sSrc, uv + t * vec2f(1.0, -1.0), 0.0);
   return (j + k + l + m) * 0.125 * 0.8889 + (a + c + g + i2) * 0.03125 * 0.8889 + (b + d + f + h) * 0.0625 * 0.8889 + e * 0.2222;
-}
-@fragment fn fsUp(in: O) -> @location(0) vec4f {
-  let t = 1.0 / vec2f(textureDimensions(tSrc));
-  var c = textureSampleLevel(tSrc, sSrc, in.uv, 0.0).rgb * 4.0;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, 0.0), 0.0).rgb * 2.0;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, 0.0), 0.0).rgb * 2.0;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(0.0, -t.y), 0.0).rgb * 2.0;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(0.0, t.y), 0.0).rgb * 2.0;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, -t.y), 0.0).rgb;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, -t.y), 0.0).rgb;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(-t.x, t.y), 0.0).rgb;
-  c += textureSampleLevel(tSrc, sSrc, in.uv + vec2f(t.x, t.y), 0.0).rgb;
-  return vec4f(c / 16.0, 1.0);
 }
 `;
 

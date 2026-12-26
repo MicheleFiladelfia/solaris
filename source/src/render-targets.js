@@ -19,7 +19,6 @@ let pixelBudget = PIXEL_BUDGET;
 let msaaTexture;
 let depthTexture;
 let sceneTexture;
-let prefilterTexture;
 let bloomTextures = [];
 let taaReadTexture = null;
 let taaWriteTexture = null;
@@ -40,8 +39,6 @@ let scenePass;
 let taaPass = null;
 let taaBindGroup = null;
 let velocityPass = null;
-let prefilterPass;
-let prefilterBindGroup;
 let postBindGroup;
 
 /** Destroy old targets only after the GPU has finished their last submit. */
@@ -78,14 +75,13 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
     usage: TEXTURE_USAGE.RENDER_ATTACHMENT | (headlessMode ? TEXTURE_USAGE.COPY_SRC : 0),
   });
 
-  const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ssaoTexture, ...bloomTextures];
+  const oldTextures = [msaaTexture, depthTexture, sceneTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ssaoTexture, ...bloomTextures];
 
   msaaTexture = AA > 1
     ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
     : null;
   depthTexture = createRenderTexture(renderWidth, renderHeight, DEPTH_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING, { samples: AA });
   sceneTexture = createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
-  prefilterTexture = createRenderTexture(renderWidth >> 1, renderHeight >> 1, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT | TEXTURE_USAGE.TEXTURE_BINDING);
 
   // Two full-resolution HDR histories for the optional static-camera TAA. The
   // write target is copied into the read target after the resolve, so the
@@ -181,19 +177,6 @@ function buildVelocityDescriptor() {
   velocityPass = velocityTexture
     ? { colorAttachments: [clearAttachment(velocityTexture.createView())] }
     : null;
-}
-
-/** Bloom prefilter: half-resolution HDR threshold pass. */
-function buildPrefilterDescriptor() {
-  prefilterPass = { colorAttachments: [clearAttachment(prefilterTexture.createView())] };
-  prefilterBindGroup = device.createBindGroup({
-    layout: prefilterPipeline.getBindGroupLayout(0),
-    entries: [
-      { binding: 0, resource: blitSampler },
-      { binding: 1, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
-      { binding: 2, resource: { buffer: uniformBuffer } },
-    ],
-  });
 }
 
 /** Compute bloom: HDR prefilter and 2x2 downsample chain. */
@@ -320,7 +303,6 @@ function buildPassDescriptors() {
   buildScenePassDescriptor();
   buildTaaDescriptor();
   buildVelocityDescriptor();
-  buildPrefilterDescriptor();
   buildBloomDescriptors();
   buildDepthResolveDescriptor();
   buildSunVisDescriptor();

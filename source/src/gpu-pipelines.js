@@ -34,9 +34,6 @@ let landMipSampler;
 
 let blitShaderModule;
 let blitSampler;
-let prefilterPipeline;
-let downsamplePipeline;
-let upsamplePipeline;
 let postPipeline;
 let depthResolvePipeline;
 let depthResolve1xPipeline;
@@ -301,9 +298,6 @@ function initPostPipelines() {
     magFilter: 'linear', minFilter: 'linear',
     addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
   });
-  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_PRE)), (pipeline) => { prefilterPipeline = pipeline; });
-  buildRenderPipeline(fullscreenPipelineDescriptor(blitShaderModule, { fs: 'fsDown' }), (pipeline) => { downsamplePipeline = pipeline; });
-  buildRenderPipeline(fullscreenPipelineDescriptor(blitShaderModule, { fs: 'fsUp', blend: ADDITIVE_BLEND }), (pipeline) => { upsamplePipeline = pipeline; });
   buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_POST), { fmt: canvasFormat }), (pipeline) => { postPipeline = pipeline; });
   buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_TAA), { layout: taaPipelineLayout }), (pipeline) => { taaPipeline = pipeline; });
   buildComputePipeline({
