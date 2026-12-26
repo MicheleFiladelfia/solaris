@@ -481,10 +481,16 @@ function fillSceneBuffers() {
   uploadVelocityBodies();
 }
 
-/** Upload current body centres/rotation and the previous frame's copy for TAA. */
+/**
+ * Upload current body centres/rotation and the previous frame's copy for TAA.
+ * The copy is kept every frame, but only the motion-vector pass (TAA or photo
+ * mode, see encodeVelocityPass) reads the buffers.
+ */
 function uploadVelocityBodies() {
   for (let i = 0; i < BODY.length; i++) writeVelocityBody(velocityFloats, i, BODY[i]);
-  gpuQueue.writeBuffer(velocityBuffer, 0, velocityFloats);
-  gpuQueue.writeBuffer(prevBodyBuffer, 0, prevBodyFloats);
+  if (taaMode || photoMode) {
+    gpuQueue.writeBuffer(velocityBuffer, 0, velocityFloats);
+    gpuQueue.writeBuffer(prevBodyBuffer, 0, prevBodyFloats);
+  }
   prevBodyFloats.set(velocityFloats);
 }
