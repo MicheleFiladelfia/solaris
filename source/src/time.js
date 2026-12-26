@@ -41,13 +41,35 @@ const currentSimulationDay = () => clampSimulationDays((Date.now() - EPOCH) / MS
 /** Convert any JS timestamp (ms) to a clamped simulation day. */
 const timestampToSimulationDay = (timestamp) => clampSimulationDays((timestamp - EPOCH) / MS_PER_DAY);
 
-/** Parse a date or ISO timestamp string from URL/input into a clamped simulation day, or null. */
+/**
+ * An ISO 8601 date (a year, a month or a day), the day optionally with a time
+ * and a zone. A '+' typed in a link reaches the page as a space, so a space
+ * before the zone offset counts as '+'.
+ */
+const DATE_QUERY = /^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?(Z|[+\- ]\d{2}:?\d{2})?)?)?)?$/i;
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * Parse a date or ISO timestamp string from URL/input into a clamped simulation
+ * day, or null. A date alone means noon UTC (on the first day of a bare year
+ * or month), and a time without a zone is UTC, like every time the app shows:
+ * a link opens on the same instant in every time zone. Other formats are
+ * refused rather than left to the browser's own guesses (local time, `12` read
+ * as December 2001), and so are dates that do not exist, which some engines
+ * roll over into the next month.
+ */
 function parseDateQuery(value) {
   if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T12:00:00Z` : trimmed;
-  const timestamp = Date.parse(iso);
+  const match = DATE_QUERY.exec(value.trim());
+  if (!match) return null;
+  const [, year, month = '01', day = '01', hour = '12', minute = '00', second = '00', fraction = '', zone = 'Z'] = match;
+  const y = Number(year);
+  const m = Number(month);
+  const leap = m === 2 && y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  if (m < 1 || m > 12 || Number(day) < 1 || Number(day) > MONTH_DAYS[m - 1] + (leap ? 1 : 0)) return null;
+  const offset = zone.toUpperCase() === 'Z' ? 'Z'
+    : `${zone[0] === '-' ? '-' : '+'}${zone.slice(1, 3)}:${zone.slice(-2)}`;
+  const timestamp = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}${fraction}${offset}`);
   return Number.isFinite(timestamp) ? timestampToSimulationDay(timestamp) : null;
 }
 

@@ -780,6 +780,23 @@ test('parseDateQuery parses YYYY-MM-DD, ISO timestamps, rejects invalid, and cla
   assert.equal(m.parseDateQuery('1600-01-01'), m.SIM_MIN);
 });
 
+test('parseDateQuery reads a link the same way in every time zone', () => {
+  const at = (iso) => (Date.parse(iso) - m.EPOCH) / 864e5;
+  // a time without a zone is UTC, like the clock on screen, never local time
+  assert.equal(m.parseDateQuery('2026-08-12T17:47'), at('2026-08-12T17:47:00Z'));
+  assert.equal(m.parseDateQuery('2026-08-12 17:47:30'), at('2026-08-12T17:47:30Z'));
+  // an offset counts; a '+' typed in a link arrives as a space
+  assert.equal(m.parseDateQuery('2026-08-12T17:47:00+02:00'), at('2026-08-12T15:47:00Z'));
+  assert.equal(m.parseDateQuery('2026-08-12T17:47:00 02:00'), at('2026-08-12T15:47:00Z'));
+  assert.equal(m.parseDateQuery('2026-08-12T17:47:00-0500'), at('2026-08-12T22:47:00Z'));
+  assert.equal(m.parseDateQuery('2026'), at('2026-01-01T12:00:00Z'));
+  assert.equal(m.parseDateQuery('2024-02-29'), at('2024-02-29T12:00:00Z'));
+  // dates that do not exist, and formats each browser guesses differently
+  for (const bad of ['2026-02-29', '2100-02-29', '2026-04-31', '2026-13-01', '2026-08-12T25:00Z', '12', '2026-8-12', 'Aug 12 2026']) {
+    assert.equal(m.parseDateQuery(bad), null, bad);
+  }
+});
+
 test('template exposes skip link, live status, shortcuts and coarse-pointer targets', () => {
   const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
   assert.match(html, /class="skip" href="#hud"/);

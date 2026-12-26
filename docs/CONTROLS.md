@@ -38,7 +38,7 @@ search field picks the first match.
 | Parameter | Effect |
 | :--- | :--- |
 | `#saturn`, `#titan`, `#voyager1` … | Open on that world (the `id` in `data.js`); changing it later flies there |
-| `date=2027-08-02T10:07:00Z` | Start at that instant. A date alone means 12:00 UTC; anything outside 1800-01-01 to 2100-01-01 is clamped |
+| `date=2027-08-02T10:07:00Z` | Start at that instant. A time without a zone is UTC and a date alone means 12:00 UTC; anything outside 1800-01-01 to 2100-01-01 is clamped |
 | `q=high`, `medium`, `low` | Detail preset. Wins over the choice saved from the start screen |
 | `scale=true` | Real 1:1 distances (`scale=1` also works) |
 | `tone=aces`, `agx`, `pbr` | Tone mapping (`neutral` is the same as `pbr`) |
