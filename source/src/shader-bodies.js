@@ -3342,7 +3342,7 @@ struct FO { @location(0) col: vec4f, @builtin(frag_depth) d: f32 };
       col = vec3f(1.0, 0.975, 0.945) * sunCorona(pb, rb, x, behind, cycC, px) * 0.080 * win * edge;
       if (x < 1.24) {
         col += vec3f(1.0, 0.93, 0.82) * sunLoops(pb, rb, behind, px) * 0.05 * edge;
-        let red = sunChromosphere(pb, x, px) * 0.55 + sunProminences(pb, rb, behind, px, cycC) * 0.60;
+        let red = sunChromosphere(pb, rb, x, behind, px) * 0.55 + sunProminences(pb, rb, behind, px, cycC) * 0.60;
         col += vec3f(1.0, 0.17, 0.20) * red * edge;
       }
       col *= 4.6 * (1.0 - far) + 16.0 * comp * totality;

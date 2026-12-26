@@ -1982,7 +1982,7 @@ test('Uni 88-float layout, split body pipelines, and W_GLOW lossless guards stay
   // exp(-(x - 1) * 130) overflows to infinity there and turns into NaN.
   const sun = readFileSync(path.join(src, 'shader-sun.js'), 'utf8');
   assert.match(sun, /let up = max\(x - 1\.0, 0\.0\);/);
-  assert.match(sun, /return exp\(-up \/ scale\)/);
+  assert.match(sun, /exp\(-up \/ scale\)/);
   assert.match(sun, /let r1 = max\(x, 1\.0\);/);
 });
 

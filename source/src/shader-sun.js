@@ -436,16 +436,41 @@ fn sunLoops(pb: vec3f, rb: vec3f, behind: f32, fp: f32) -> f32 {
   }
   return sum;
 }
-// Chromosphere: 2000 km of hydrogen glow, bristling with spicules to 10,000 km.
-fn sunChromosphere(pb: vec3f, x: f32, fp: f32) -> f32 {
+// Chromosphere: a 2000 km layer of hydrogen glow under a forest of spicules,
+// jets a few hundred km wide that reach 5000 to 10,000 km and lean with the field
+// (Beckers 1968; De Pontieu et al. 2007). Dozens overlap on every line of sight.
+fn sunChromosphere(pb: vec3f, rb: vec3f, x: f32, behind: f32, fp: f32) -> f32 {
   let up = max(x - 1.0, 0.0);
-  if (up > 0.035) { return 0.0; }
-  let d = pb / max(x, 1e-4);
-  let time = U.cam.w * 0.05;
-  let n = fbmL(d * 330.0 + vec3f(up * 160.0, time, 0.0), 3, fp * 330.0);
-  let tall = 0.0016 + 0.0062 * smoothstep(0.42, 0.75, n);
-  // never thinner than a pixel, with the same total light
-  let scale = max(tall, fp * 0.5);
-  return exp(-up / scale) * tall / scale;
+  // (the caller fades it out over the disc, below 0.985)
+  if (up > 0.022 || x < 0.985) { return 0.0; }
+  // Position angle on the screen, as for the corona's rays: from a nearby
+  // camera the closest point of the ray slides toward it as the ray rises, and
+  // the threads would curl into worms.
+  let axis = normalize(rb * behind - pb);
+  let sky = pb - axis * dot(pb, axis);
+  let d = sky / max(length(sky), 1e-4);
+  // the layer, never thinner than a pixel, with the same total light
+  let thin = max(0.0010, fp * 0.5);
+  let layer = exp(-up / thin) * 0.0006 / thin;
+  // from afar the forest is a rim a pixel wide: only its total light is left
+  let far = smoothstep(0.0015, 0.006, fp);
+  var forest = 0.0;
+  if (far < 1.0) {
+    let time = U.cam.w * 0.05;
+    // Noise cells of 535 km along the limb and 7000 km in height (the radial
+    // term): their ridges stand as needles. A slow warp along the limb leans
+    // whole bushes of them by up to 20 degrees.
+    let along = cross(axis, d);
+    let lean = along * ((vnoise(d * 140.0) - 0.5) * 900.0 * up + time * 0.3);
+    let q = d * (1300.0 + 100.0 * up) + lean;
+    let ridge = clamp01(1.0 - abs(vnoise(q) + 0.5 * vnoise(q * 2.03 + 11.0) - 0.75) * 5.0);
+    // unresolved threads average out
+    let strand = mix(0.16, sqr(ridge * ridge), clamp01(1.4 - fp * 1300.0));
+    // each thread ends at its own height
+    let top = 0.003 + 0.011 * vnoise(q * 0.5 + 29.0);
+    forest = strand * smoothstep(top, top * 0.7, up) * exp(-up / 0.006) * 4.0;
+  }
+  let scale = max(0.004, fp * 0.5);
+  return layer + mix(forest, exp(-up / scale) * 0.0032 / scale, far);
 }
 `;
