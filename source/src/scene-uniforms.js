@@ -63,7 +63,7 @@ function exposureForBody(index, sunAng) {
 
   let value = clamp(1.05 / max(body.flux, 1e-5), 0.08, 700);
   if (body.kind === 4) {
-    const earth = (EARTH_INDEX > 0 && BODY[EARTH_INDEX]) || BODY.find((b) => b.id === 'earth') || BODY[3];
+    const earth = (EARTH_INDEX > 0 && BODY[EARTH_INDEX]) || BODY[3];
     const ex = body.pos[0] - earth.pos[0];
     const ey = body.pos[1] - earth.pos[1];
     const ez = body.pos[2] - earth.pos[2];
