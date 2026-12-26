@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findChrome } from './chrome.mjs';
+import { extraChromeFlags, findChrome } from './chrome.mjs';
 
 const HELP = `Usage: node tools/shoot.mjs --url <url> [options]
 
@@ -19,12 +19,18 @@ const HELP = `Usage: node tools/shoot.mjs --url <url> [options]
   --q <preset>      high | medium | low
   --eval <js>       expression evaluated after the page is ready
   --novsync         disable Chrome frame-rate/vsync limits for profiling
+  --still           save the rendered frame, read back from the GPU
+                    (window.__frame), instead of a page screenshot: no HUD, and
+                    it works where the browser cannot composite the canvas,
+                    such as a software adapter
   --help            show this help
 
 Environment: CHROME_PATH=/path/to/chrome-or-chromium
+             CHROME_FLAGS="extra switches" (e.g. a SwiftShader adapter without a GPU)
 `;
 if (process.argv.includes('--help') || process.argv.includes('-h')) { console.log(HELP); process.exit(0); }
 const NOVSYNC = process.argv.includes('--novsync');
+const STILL = process.argv.includes('--still');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const URL_ = arg('url');
 if (!URL_) { console.error('Missing --url.\n\n' + HELP); process.exit(2); }
@@ -57,7 +63,7 @@ let fatal = null;
 try {
   chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DIR}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--allow-file-access-from-files',
-    `--window-size=${W},${H}`, '--force-device-scale-factor=1',
+    `--window-size=${W},${H}`, '--force-device-scale-factor=1', ...extraChromeFlags(),
     ...(NOVSYNC ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []),
     'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let chromeErr = '';
@@ -111,7 +117,8 @@ try {
   if (EXTRA) { console.log('  eval:', await ev(EXTRA).catch((e) => 'ERR ' + e.message)); }
   const shot = async (name) => {
     if (POSES.length || name) { await ev(`window.__shot(${JSON.stringify(name)})`); await sleep(WAIT); }
-    const { data } = await S('Page.captureScreenshot', { format: 'png', optimizeForSpeed: false });
+    const data = STILL ? await ev('window.__frame()')
+      : (await S('Page.captureScreenshot', { format: 'png', optimizeForSpeed: false })).data;
     const f = path.join(OUT, name ? `${name}.png` : 'shot.png');
     writeFileSync(f, Buffer.from(data, 'base64'));
     console.log('  wrote', f);

@@ -12,7 +12,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { findChrome } from './chrome.mjs';
+import { extraChromeFlags, findChrome } from './chrome.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const flag = (k) => process.argv.includes('--' + k);
@@ -45,7 +45,7 @@ const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}
   '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--allow-file-access-from-files',
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
   '--enable-dawn-features=allow_unsafe_apis', '--disable-dawn-features=timestamp_quantization',
-  `--window-size=${W},${H}`, '--force-device-scale-factor=1', 'about:blank'], { stdio: 'ignore' });
+  `--window-size=${W},${H}`, '--force-device-scale-factor=1', ...extraChromeFlags(), 'about:blank'], { stdio: 'ignore' });
 const cleanup = () => { try { chrome.kill('SIGTERM'); } catch {} try { rmSync(USER_DIR, { recursive: true, force: true }); } catch {} };
 process.on('exit', cleanup);
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(130));

@@ -71,7 +71,12 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   renderHeight = height;
   canvas.width = renderWidth;
   canvas.height = renderHeight;
-  gpuContext.configure({ device, format: canvasFormat, alphaMode: 'opaque' });
+  // Test mode also lets __frame() copy the canvas back: drawImage() of a WebGPU
+  // canvas goes through the compositor, which a software adapter may not have.
+  gpuContext.configure({
+    device, format: canvasFormat, alphaMode: 'opaque',
+    usage: TEXTURE_USAGE.RENDER_ATTACHMENT | (headlessMode ? TEXTURE_USAGE.COPY_SRC : 0),
+  });
 
   const oldTextures = [msaaTexture, depthTexture, sceneTexture, prefilterTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ssaoTexture, ...bloomTextures];
 

@@ -716,6 +716,46 @@ window.__photo = async () => {
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(text);
 };
+/**
+ * Render one frame and read the canvas back from the GPU, as base64 PNG. Unlike
+ * __photo() it never goes through the compositor, so it also works on a software
+ * adapter (SwiftShader) where drawImage() of the canvas comes back empty.
+ */
+window.__frame = async () => {
+  const width = renderWidth, height = renderHeight;
+  const rowBytes = Math.ceil(width * 4 / 256) * 256;
+  const read = device.createBuffer({ size: rowBytes * height, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  frameLoopHeld = true;
+  try {
+    renderFrame();
+    const encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: gpuContext.getCurrentTexture() }, { buffer: read, bytesPerRow: rowBytes }, [width, height, 1]);
+    gpuQueue.submit([encoder.finish()]);
+    await read.mapAsync(GPUMapMode.READ);
+  } finally {
+    frameLoopHeld = false;
+  }
+  const src = new Uint8Array(read.getMappedRange());
+  const image = new ImageData(width, height);
+  const bgra = canvasFormat.startsWith('bgra');
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * rowBytes + x * 4, o = (y * width + x) * 4;
+      image.data[o] = src[i + (bgra ? 2 : 0)];
+      image.data[o + 1] = src[i + 1];
+      image.data[o + 2] = src[i + (bgra ? 0 : 2)];
+      image.data[o + 3] = 255;
+    }
+  }
+  read.unmap();
+  read.destroy();
+  const out = new OffscreenCanvas(width, height);
+  out.getContext('2d').putImageData(image, 0, 0);
+  const bytes = new Uint8Array(await (await out.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+};
 window.__dbg = () => JSON.stringify({
   cam: [camera.x, camera.y, camera.z],
   glide: { ...glide }, orbitDrag, cinematic: cinematicOrbitTime, menuOpen,

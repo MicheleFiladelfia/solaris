@@ -22,6 +22,9 @@ node ../tools/shoot.mjs --url "file://$(pwd)/../index.html?shot=1" --out ../shot
   --poses saturn,earth,jupiter --w 1600 --h 900 --wait 500
 
 # Any view: add --eval "window.__pose('enceladus',0.9,0.15,0.8)"
+# Without a GPU: a software adapter, and the frame read back from the GPU
+CHROME_FLAGS="--enable-unsafe-swiftshader --use-webgpu-adapter=swiftshader --enable-features=Vulkan" \
+  node ../tools/shoot.mjs --still --url "file://$(pwd)/../index.html?shot=1&dbg=novariant" --out ../shots --poses saturn
 # GPU time and images of two builds side by side
 node ../tools/bench.mjs --a old.html --b new.html --poses marsclose,earthclose --stills dir
 ```

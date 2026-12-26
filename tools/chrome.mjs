@@ -1,5 +1,7 @@
 // Path of the Chrome or Chromium the headless tools run, on any system.
-// CHROME_PATH wins over the usual install locations.
+// CHROME_PATH wins over the usual install locations. CHROME_FLAGS adds switches to every
+// launch, e.g. a software adapter on a machine without a GPU:
+//   CHROME_FLAGS="--enable-unsafe-swiftshader --use-webgpu-adapter=swiftshader --enable-features=Vulkan"
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
@@ -19,4 +21,9 @@ export function findChrome() {
   if (chrome) return chrome;
   console.error('Chrome/Chromium not found. Set CHROME_PATH to the browser executable.');
   process.exit(2);
+}
+
+/** Extra switches from CHROME_FLAGS, split on spaces. */
+export function extraChromeFlags() {
+  return (process.env.CHROME_FLAGS || '').split(/\s+/).filter(Boolean);
 }
