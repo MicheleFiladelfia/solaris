@@ -123,7 +123,7 @@ function positions(jde, earth, saturn) {
     q.dione(),
     q.rhea(),
     q.titan(),
-    q.hyperion(),
+    null, // Hyperion: tumbling and not on this theory in the simulation
     q.iapetus()
   ]
 
@@ -131,6 +131,7 @@ function positions(jde, earth, saturn) {
   const Y = new Array(9).fill(0)
   const Z = new Array(9).fill(0)
   for (let j = 1; j <= 8; j++) {
+    if (!s4[j]) continue
     const u = s4[j].λ - s4[j].Ω
     const w = s4[j].Ω - 168.8112 * d
     const [su, cu] = sincos(u)
@@ -166,6 +167,7 @@ function positions(jde, earth, saturn) {
   const D = Math.atan2(A[0], C[0])
   const [sD, cD] = sincos(D)
   for (let j = 1; j <= 8; j++) {
+    if (!s4[j]) continue
     X[j] = A[j] * cD - C[j] * sD
     Y[j] = A[j] * sD + C[j] * cD
     Z[j] = B[j]

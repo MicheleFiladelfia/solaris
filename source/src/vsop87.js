@@ -53,24 +53,36 @@ function vsop87Series(series, tau) {
  * Heliocentric ecliptic rectangular coordinates in AU from VSOP87D.
  * `days` is days since J2000. Returns null for bodies without a VSOP table
  * (dwarfs, asteroids, Halley), which keep their JPL osculating elements.
+ * The last result of each planet is kept: in one frame the light-time pass and
+ * the Galilean and Saturnian theories ask for Jupiter and Saturn at the same
+ * instant.
  */
+const vsop87Last = {};
 function vsop87Position(planetId, days, out) {
   const data = VSOP87_PACKED[planetId];
   if (!data) return null;
-  const tau = days / VSOP87_MILLENNIA_DAYS;
-  const longitude = vsop87Series(data.L, tau);
-  const latitude = vsop87Series(data.B, tau);
-  const radius = vsop87Series(data.R, tau);
-  const cosB = cos(latitude);
-  const x = radius * cosB * cos(longitude);
-  const y = radius * cosB * sin(longitude);
-  const z = radius * sin(latitude);
+  const last = vsop87Last[planetId] || (vsop87Last[planetId] = new Float64Array(7).fill(NaN));
+  if (last[0] !== days) {
+    const tau = days / VSOP87_MILLENNIA_DAYS;
+    const longitude = vsop87Series(data.L, tau);
+    const latitude = vsop87Series(data.B, tau);
+    const radius = vsop87Series(data.R, tau);
+    const cosB = cos(latitude);
+    last[0] = days;
+    last[1] = radius * cosB * cos(longitude);
+    last[2] = radius * cosB * sin(longitude);
+    last[3] = radius * sin(latitude);
+    last[4] = radius;
+    last[5] = longitude;
+    last[6] = latitude;
+  }
+  const x = last[1], y = last[2], z = last[3];
   if (out) {
     out[0] = x;
     out[1] = y;
     out[2] = z;
   }
-  return { x, y, z, radius, longitude, latitude };
+  return { x, y, z, radius: last[4], longitude: last[5], latitude: last[6] };
 }
 
 // Heliocentric waypoints of a flyby sequence, in km: Earth at launch, each
