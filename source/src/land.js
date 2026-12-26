@@ -23,7 +23,8 @@ function decodeLandMask() {
 /**
  * Two-pass 3×3 chamfer distance transform, with longitude wrapping.
  * Returns, for every pixel, the distance to the nearest pixel whose mask
- * equals `targetValue`.
+ * equals `targetValue`. The transform runs at boot on two million pixels
+ * twice, so the minima are written out instead of calling Math.min.
  */
 function computeChamferDistanceField(mask, width, height, targetValue) {
   const distance = new Float32Array(width * height);
@@ -38,14 +39,16 @@ function computeChamferDistanceField(mask, width, height, targetValue) {
     for (let x = 0; x < width; x++) {
       const west = x > 0 ? x - 1 : width - 1;
       const east = x < width - 1 ? x + 1 : 0;
-      let best = min(distance[row + x], distance[row + west] + 1);
+      let best = distance[row + x];
+      let d = distance[row + west] + 1;
+      if (d < best) best = d;
       if (y > 0) {
-        best = min(
-          best,
-          distance[previousRow + x] + 1,
-          distance[previousRow + west] + SQRT2,
-          distance[previousRow + east] + SQRT2,
-        );
+        d = distance[previousRow + x] + 1;
+        if (d < best) best = d;
+        d = distance[previousRow + west] + SQRT2;
+        if (d < best) best = d;
+        d = distance[previousRow + east] + SQRT2;
+        if (d < best) best = d;
       }
       distance[row + x] = best;
     }
@@ -58,14 +61,16 @@ function computeChamferDistanceField(mask, width, height, targetValue) {
     for (let x = width - 1; x >= 0; x--) {
       const west = x > 0 ? x - 1 : width - 1;
       const east = x < width - 1 ? x + 1 : 0;
-      let best = min(distance[row + x], distance[row + east] + 1);
+      let best = distance[row + x];
+      let d = distance[row + east] + 1;
+      if (d < best) best = d;
       if (y < height - 1) {
-        best = min(
-          best,
-          distance[nextRow + x] + 1,
-          distance[nextRow + east] + SQRT2,
-          distance[nextRow + west] + SQRT2,
-        );
+        d = distance[nextRow + x] + 1;
+        if (d < best) best = d;
+        d = distance[nextRow + east] + SQRT2;
+        if (d < best) best = d;
+        d = distance[nextRow + west] + SQRT2;
+        if (d < best) best = d;
       }
       distance[row + x] = best;
     }
@@ -76,7 +81,9 @@ function computeChamferDistanceField(mask, width, height, targetValue) {
 
 /**
  * Build the RGBA texture consumed by the Earth shader.
- * Returns { width, height, pixels }.
+ * Returns { width, height, pixels }. Past the distances where the ramps
+ * saturate (28 and 42 pixels, the feather at 20) the bytes are constants, so
+ * only the pixels near a coast pay for pow() and exp().
  */
 function buildLandTexture() {
   const width = LANDMAP.w;
@@ -86,16 +93,18 @@ function buildLandTexture() {
   const distanceToLand = computeChamferDistanceField(mask, width, height, 1);
   const distanceToSea = computeChamferDistanceField(mask, width, height, 0);
   const pixels = new Uint8Array(width * height * 4);
+  const featherFar = round(255 * exp(-20 / 5));
 
   for (let i = 0; i < width * height; i++) {
     const isLand = mask[i];
     const offset = i * 4;
-    const signedDistance = isLand ? distanceToSea[i] - 0.5 : -(distanceToLand[i] - 0.5);
+    const coast = isLand ? distanceToSea[i] : distanceToLand[i];
+    const signedDistance = isLand ? coast - 0.5 : -(coast - 0.5);
 
     pixels[offset] = clamp(round(127.5 + signedDistance * 42), 0, 255);
-    pixels[offset + 1] = isLand ? round(255 * pow(min(1, distanceToSea[i] / 28), 0.65)) : 0;
-    pixels[offset + 2] = isLand ? 0 : round(255 * pow(min(1, distanceToLand[i] / 42), 0.72));
-    pixels[offset + 3] = round(255 * exp(-min(isLand ? distanceToSea[i] : distanceToLand[i], 20) / 5));
+    pixels[offset + 1] = !isLand ? 0 : coast >= 28 ? 255 : round(255 * pow(coast / 28, 0.65));
+    pixels[offset + 2] = isLand ? 0 : coast >= 42 ? 255 : round(255 * pow(coast / 42, 0.72));
+    pixels[offset + 3] = coast >= 20 ? featherFar : round(255 * exp(-coast / 5));
   }
 
   return { width, height, pixels };

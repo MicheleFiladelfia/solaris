@@ -20,6 +20,7 @@ const FRAME_FUNCTIONS = {
   'lunar.js': ['lunarSeries'],
   'moon-ephemeris.js': ['skyPlaneToEcliptic'],
   'math.js': ['iauPoleToEcliptic', 'eqBasis', 'bodyRotationMatrix', 'lockedRotationMatrix', 'orbitRotationMatrix', 'compressHeliocentricRadius'],
+  'belts.js': ['mainBeltDensity', 'beltSwarmDensity'],
   'kepler.js': ['eccentricAnomaly', 'trueAnomalyOf', 'heliocentricPosition', 'hyperbolicPosition', 'moonOrbitOffset'],
   'ephemeris.js': ['updateMoonBodies', 'applyPlutoCharonBarycenter', 'positionProbeAtLagrangePoint', 'updateSpacecraft',
     'updateBodyOrientations', 'updateLightDelays', 'observerPositionAU', 'lightObserverMoved', 'placeUndelayedBodies', 'updateWorld'],

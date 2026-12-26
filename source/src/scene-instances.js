@@ -372,6 +372,8 @@ function uploadShadowCasters(camX, camY, camZ) {
   drawCounts.caster = count;
 }
 
+const beltSwarm = { kind: 0, density: 0 };
+
 /** Near-field 3D asteroid cascades when flying inside Main Belt, Trojans, or Kuiper Belt. */
 function uploadBeltNearUniforms(camX, camY, camZ) {
   if (isDebugPassEnabled('nobelt') || !beltNearParamsBuffer) {
@@ -388,7 +390,7 @@ function uploadBeltNearUniforms(camX, camY, camZ) {
   const lon = atan2(camY, camX);
   const jup = JUPITER_INDEX >= 0 ? BODY[JUPITER_INDEX] : null;
   const jupLon = jup ? atan2(jup.pos[1], jup.pos[0]) : 0;
-  const swarm = beltSwarmDensity(rAU, sinLat, lon, jupLon);
+  const swarm = beltSwarmDensity(rAU, sinLat, lon, jupLon, beltSwarm);
   if (swarm.kind === 0 || swarm.density <= 0.005) {
     beltNearActive = false;
     return;

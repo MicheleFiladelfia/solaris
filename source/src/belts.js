@@ -15,16 +15,17 @@ function rayleighSample(random, sigma) {
  * Kirkwood gaps at the 3:1, 5:2, 7:3, 2:1 and 3:2 resonances, a broad belt
  * profile, and three collisional families (Vesta, Flora, Themis).
  */
+const KIRKWOOD_GAPS = [ // centre (AU), width (AU), depth
+  2.065, 0.020, 0.92,
+  2.50, 0.035, 0.97,
+  2.82, 0.022, 0.86,
+  2.95, 0.028, 0.75,
+  3.27, 0.025, 0.82,
+];
 function mainBeltDensity(a) {
   let density = 1;
-  for (const [center, width, strength] of [
-    [2.065, 0.020, 0.92],
-    [2.50, 0.035, 0.97],
-    [2.82, 0.022, 0.86],
-    [2.95, 0.028, 0.75],
-    [3.27, 0.025, 0.82],
-  ]) {
-    density *= 1 - strength * exp(-pow((a - center) / width, 2));
+  for (let i = 0; i < KIRKWOOD_GAPS.length; i += 3) {
+    density *= 1 - KIRKWOOD_GAPS[i + 2] * exp(-pow((a - KIRKWOOD_GAPS[i]) / KIRKWOOD_GAPS[i + 1], 2));
   }
 
   const baseProfile = 0.32 + 0.68 * exp(-pow((a - 2.72) / 0.62, 2));
@@ -166,8 +167,9 @@ function buildBelt(count, aMin, aMax, maxInclination, seed, trojanCount = 0, mod
  * Local volume density [0, 1] of the three asteroid swarms at heliocentric
  * (rAU, sinLat, lon) given Jupiter's current ecliptic longitude.
  * Returns { kind, density }: 0=none, 1=main belt, 2=Trojans L4/L5, 3=Kuiper.
+ * The frame loop passes its own `out`.
  */
-function beltSwarmDensity(rAU, sinLat, lon, jupiterLon) {
+function beltSwarmDensity(rAU, sinLat, lon, jupiterLon, out = { kind: 0, density: 0 }) {
   let bestKind = 0;
   let bestDensity = 0;
 
@@ -198,5 +200,7 @@ function beltSwarmDensity(rAU, sinLat, lon, jupiterLon) {
     if (d3 > bestDensity) { bestKind = 3; bestDensity = d3; }
   }
 
-  return bestDensity <= 0.005 ? { kind: 0, density: 0 } : { kind: bestKind, density: bestDensity };
+  out.kind = bestDensity <= 0.005 ? 0 : bestKind;
+  out.density = bestDensity <= 0.005 ? 0 : bestDensity;
+  return out;
 }
