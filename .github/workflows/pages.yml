@@ -18,8 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -30,7 +30,7 @@ jobs:
           npm test
           npm run check
       - id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       # Link previews need absolute addresses, known only at deploy time.
       - env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
@@ -42,7 +42,7 @@ jobs:
               -e "s|<meta property=\"og:type\"|<link rel=\"canonical\" href=\"${BASE_URL%/}/\"><meta property=\"og:url\" content=\"${BASE_URL%/}/\">&|" \
               index.html > _site/index.html
           test "$(grep -o "${BASE_URL%/}/assets/preview.jpg" _site/index.html | wc -l)" -eq 2
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
@@ -54,4 +54,4 @@ jobs:
     needs: build
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
