@@ -16,7 +16,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
+  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -778,6 +778,19 @@ test('parseDateQuery parses YYYY-MM-DD, ISO timestamps, rejects invalid, and cla
   assert.equal(m.formatTime(isoDay), '17:47:00 UTC');
   assert.equal(m.parseDateQuery('2999-01-01'), m.SIM_MAX);
   assert.equal(m.parseDateQuery('1600-01-01'), m.SIM_MIN);
+});
+
+test('real time keeps step with the wall clock across slow frames and hidden tabs', () => {
+  const realTime = 1 / 86400;
+  // a quarter-second frame (4 fps) and an hour in a background tab
+  assert.equal(m.simulationStepDays(0.25, realTime), 0.25 / 86400);
+  assert.equal(m.simulationStepDays(3600, realTime), 3600 / 86400);
+  assert.equal(m.simulationStepDays(3600, -realTime), -3600 / 86400);
+  // a fast clock still moves at most a tenth of a second of its rate per frame
+  assert.equal(m.simulationStepDays(3600, 365.25), 0.1 * 365.25);
+  assert.equal(m.simulationStepDays(0.05, 40), 0.05 * 40);
+  for (const seconds of [0, -1, NaN]) assert.equal(m.simulationStepDays(seconds, realTime), 0);
+  assert.equal(m.simulationStepDays(1, 0), 0);
 });
 
 test('parseDateQuery reads a link the same way in every time zone', () => {

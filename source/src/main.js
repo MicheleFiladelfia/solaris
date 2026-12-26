@@ -348,6 +348,7 @@ function frame(now) {
   // still picture is better than one that stutters while they compile.
   if (tour?.preparing || (tourWarming && compilesStall && menuOpen)) return;
   trackFramePacing(dt);
+  const frameSeconds = max(dt, 0);
   if (dt > 0.1) dt = 0.1;
   if (dt < 0) dt = 0;
 
@@ -357,7 +358,7 @@ function frame(now) {
   }
   if (tour) advanceTourClock(dt);
   else if (!headlessMode && simulationSpeed) {
-    const unclamped = clock.simDays + dt * simulationSpeed;
+    const unclamped = clock.simDays + simulationStepDays(frameSeconds, simulationSpeed);
     clock.simDays = clampSimulationDays(unclamped);
     // The ephemerides are valid from 1800 to 2100: stop at the edge instead of
     // silently freezing the clock at a year-per-second rate.

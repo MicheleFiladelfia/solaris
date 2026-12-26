@@ -36,6 +36,20 @@ const formatTime = (days) => {
   return date ? date.toISOString().slice(11, 19) + ' UTC' : '—';
 };
 
+/** Longest frame, in seconds, that a fast clock advances over: a hitch or a hidden tab must not jump years. */
+const MAX_CLOCK_STEP_SECONDS = 0.1;
+
+/**
+ * Days the simulation clock moves over a frame of `seconds` at `rate` days per
+ * second. At real time or slower it keeps step with the wall clock, so a slow
+ * GPU or a tab left in the background does not leave "real time" behind the
+ * real clock; faster rates move at most MAX_CLOCK_STEP_SECONDS of their own.
+ */
+function simulationStepDays(seconds, rate) {
+  if (!(seconds > 0) || !rate) return 0;
+  return (abs(rate) <= 1 / SECONDS_PER_DAY ? seconds : min(seconds, MAX_CLOCK_STEP_SECONDS)) * rate;
+}
+
 const currentSimulationDay = () => clampSimulationDays((Date.now() - EPOCH) / MS_PER_DAY);
 
 /** Convert any JS timestamp (ms) to a clamped simulation day. */
