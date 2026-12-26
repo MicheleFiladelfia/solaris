@@ -190,7 +190,7 @@ function updateSurfaceBake() {
     budget -= job.size * job.rows;
   }
   pass.end();
-  gpuQueue.submit([encoder.finish()]);
+  submitEncoder(encoder);
   surfaceBake.ready = surfaceBake.next >= surfaceBake.jobs.length;
 }
 

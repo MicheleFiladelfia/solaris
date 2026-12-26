@@ -123,7 +123,8 @@ function updateFieldBake() {
   if (fieldBakeDisabled()) return;
   const target = pickFieldTarget();
   if (target < 0) return;
-  const [family, layers] = FIELD_KINDS.get(BODY[target].kind);
+  const kind = FIELD_KINDS.get(BODY[target].kind);
+  const family = kind[0], layers = kind[1];
   requestFieldPipeline(family);
   const { pipeline } = fieldPipelines[family];
   if (!pipeline) return;
@@ -141,7 +142,7 @@ function updateFieldBake() {
     budget -= FIELD_SIZE * rows;
   }
   pass.end();
-  gpuQueue.submit([encoder.finish()]);
+  submitEncoder(encoder);
   fieldBake.ready = fieldBake.next >= fieldBake.jobs.length;
 }
 

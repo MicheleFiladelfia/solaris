@@ -429,14 +429,6 @@ function resolveFrameTimestamp(encoder, slot) {
   encoder.copyBufferToBuffer(timestampResolveBuffer, 0, timestampReadBuffers[slot], 0, 32);
 }
 
-const submitList = [null];
-/** Submit one encoder's commands without a new array per frame. */
-function submitEncoder(encoder) {
-  submitList[0] = encoder.finish();
-  gpuQueue.submit(submitList);
-  submitList[0] = null;
-}
-
 /** Render one complete frame. */
 function renderFrame() {
   updateCameraBasis();
