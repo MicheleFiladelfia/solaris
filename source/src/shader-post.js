@@ -197,6 +197,12 @@ fn tonemap(x: vec3f) -> vec3f {
   return aces(x);
 }
 fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
+// PCG hash (Jarzynski & Olano 2020, "Hash functions for GPU rendering", JCGT 9(3))
+fn ditherHash(v: u32) -> u32 {
+  let s = v * 747796405u + 2891336453u;
+  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 fn fxaaLuma(c: vec3f) -> f32 {
   // the scene is HDR: compress first, so the edge test sees displayed contrast
@@ -357,7 +363,16 @@ fn fxaa(uv: vec2f) -> vec3f {
   }
   let v = length((uv - 0.5) * vec2f(1.06, 1.0)) * 1.32;
   col *= 1.0 - 0.34 * pow(v, 2.3);
-  col += (hash(uv * U.scr.xy + U.cam.w) - 0.5) / 255.0;
+  // Triangular dither of one 8-bit step before quantisation: unlike uniform
+  // noise its error does not vary with the signal, so the dark gradients of
+  // the corona, the zodiacal light and an atmosphere's falloff carry no bands
+  // (Lipshitz, Wannamaker & Vanderkooy 1992, J. Audio Eng. Soc. 40, 355).
+  let seed = vec2u(in.p.xy) + vec2u(u32(fract(U.cam.w * 0.0137) * 65536.0)) * vec2u(1u, 3u);
+  let r0 = ditherHash(seed.x * 1973u + seed.y * 9277u);
+  let r1 = ditherHash(r0);
+  let u0 = vec3f(vec3u(r0, r0 >> 10u, r0 >> 20u) & vec3u(1023u)) / 1023.0;
+  let u1 = vec3f(vec3u(r1, r1 >> 10u, r1 >> 20u) & vec3u(1023u)) / 1023.0;
+  col += (u0 + u1 - 1.0) / 255.0;
   return vec4f(col, 1.0);
 }
 `;
