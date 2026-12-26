@@ -641,9 +641,11 @@ function updateFrameUniforms() {
   writeOccluderUniform(uniforms, renderHeight);
 
   gpuQueue.writeBuffer(uniformBuffer, 0, uniforms);
-  gpuQueue.writeBuffer(bodyBuffer, 0, bodyFloats);
+  // only the records drawn this frame: no pass reads past them
+  const bodyRecords = drawCounts.opaque + drawCounts.glow + drawCounts.ring;
+  if (bodyRecords) gpuQueue.writeBuffer(bodyBuffer, 0, bodyFloats, 0, bodyRecords * 32);
   gpuQueue.writeBuffer(casterBuffer, 0, casterFloats);
-  gpuQueue.writeBuffer(markerBuffer, 0, markerFloats);
+  if (drawCounts.marker) gpuQueue.writeBuffer(markerBuffer, 0, markerFloats, 0, drawCounts.marker * 8);
 
   updateMoonOrbitGeometry(systemIndex);
   updateOrbitInk(systemIndex);

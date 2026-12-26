@@ -230,12 +230,29 @@ function markerColorFor(body) {
 // Earth, Venus outshines Sirius, Jupiter's moons are faint dots beside it.
 // ---------------------------------------------------------------------------
 const PLANET_POINTS = 40;
-const pointAU = [0, 0, 0];
-const pointObserver = new Float64Array(3);
+
+// The planet points and the markers both need the apparent magnitude of the
+// worlds as seen from the camera: computed once per frame, on first request.
+const frameObserverAU = new Float64Array(3);
+const frameMagnitudes = new Float64Array(MAX_BODIES);
+const magnitudeAU = [0, 0, 0];
+
+/** Apparent magnitude of BODY[i] from the camera this frame (6 for a world without a heliocentric position). */
+function frameMagnitude(i) {
+  if (frameMagnitudes[i] === frameMagnitudes[i]) return frameMagnitudes[i];
+  const body = BODY[i];
+  const home = body.orbit ? BODY[body.parent] : body;
+  let magnitude = 6;
+  if (home.au) {
+    for (let a = 0; a < 3; a++) magnitudeAU[a] = home.au[a] + (body.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
+    magnitude = apparentMagnitude(body, magnitudeAU, frameObserverAU);
+  }
+  frameMagnitudes[i] = magnitude;
+  return magnitude;
+}
 
 function uploadPlanetPoints() {
   if (!starBuffer || !planetPointData) return;
-  observerPositionAU(camera, pointObserver);
   // in screen pixels: a photo renders more pixels per degree, but a world that
   // is a point on screen must stay the same point (with its glare) in the still
   const pxPerRadian = renderHeight * 0.5 / tanHalfFov / max(photoPixelScale, 1);
@@ -250,10 +267,9 @@ function uploadPlanetPoints() {
     if (weight <= 0) continue;
     const home = body.orbit ? BODY[body.parent] : body;
     if (!home.au) continue;
-    for (let a = 0; a < 3; a++) pointAU[a] = home.au[a] + (body.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
     // Brighter than Venus a point is a nearby moon about to resolve: cap it
     // there so it reads as a brilliant dot, not a flare larger than its disc.
-    const m = max(apparentMagnitude(body, pointAU, pointObserver), -3.0);
+    const m = max(frameMagnitude(i), -3.0);
     const flux = 0.03 * 10 ** (-0.4 * (m - 6)) * weight;
     if (!(flux > 1e-4)) continue;
     const o = n * 8;
@@ -286,9 +302,6 @@ function uploadPlanetPoints() {
  * photo mode only the true star-like points remain (spacecraft, which have no
  * point of their own, and the focused world keep a marker outside photos).
  */
-const markerAU = [0, 0, 0];
-const markerObserver = new Float64Array(3);
-
 function uploadMarkers(camX, camY, camZ) {
   let count = 0;
   if (photoMode) {
@@ -296,7 +309,6 @@ function uploadMarkers(camX, camY, camZ) {
     return;
   }
   const worldsHidden = trueScale || !labels;
-  observerPositionAU(camera, markerObserver);
   const sun = BODY[0];
   const sunDistance = max(bodyDistances[0], 1e-6);
   const sunX = (sun.pos[0] - camX) / sunDistance;
@@ -317,12 +329,7 @@ function uploadMarkers(camX, camY, camZ) {
 
     let strength = 1;
     if (!body.probe) {
-      const home = body.orbit ? BODY[body.parent] : body;
-      let magnitude = 6;
-      if (home.au) {
-        for (let a = 0; a < 3; a++) markerAU[a] = home.au[a] + (body.pos[a] - home.pos[a]) / AU_IN_EARTH_RADII;
-        magnitude = apparentMagnitude(body, markerAU, markerObserver);
-      }
+      const magnitude = frameMagnitude(i);
       const cosSeparation = ((body.pos[0] - camX) * sunX + (body.pos[1] - camY) * sunY + (body.pos[2] - camZ) * sunZ) / distance;
       strength = markerVisibility(magnitude, acos(clamp(cosSeparation, -1, 1)), sunRadius);
       // the focused world stays findable, but never brighter than its magnitude allows
@@ -477,6 +484,8 @@ function fillSceneBuffers() {
 
   drawCounts.opaque = opaqueCount;
 
+  observerPositionAU(camera, frameObserverAU);
+  frameMagnitudes.fill(NaN);
   uploadMarkers(camX, camY, camZ);
   uploadPlanetPoints();
   uploadShadowCasters(camX, camY, camZ);

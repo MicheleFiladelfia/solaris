@@ -28,7 +28,7 @@ const FRAME_FUNCTIONS = {
     'pushCameraOutOfBodies', 'updateGlide', 'projectTo'],
   'scene-instances.js': ['writeBodyRecord', 'sortBodiesByDistance', 'uploadOpaqueBodies', 'uploadRingParticleUniforms',
     'collectGlowAndRingBodies', 'markerColorFor', 'uploadPlanetPoints', 'uploadMarkers', 'uploadShadowCasters',
-    'uploadBeltNearUniforms', 'fillSceneBuffers', 'uploadVelocityBodies'],
+    'uploadBeltNearUniforms', 'fillSceneBuffers', 'uploadVelocityBodies', 'frameMagnitude'],
   'scene-uniforms.js': ['bodyPhaseAngleFor', 'proximityBodyState', 'activeSystemFocus', 'exposureForBody',
     'computeExposureTarget', 'sunRingVisibility', 'writeRingPlaneUniform', 'sunLineTransmission',
     'computeSunScreenVisibility', 'updateOrbitInk', 'updateMoonOrbitGeometry', 'updateTaaUniforms', 'mapInkStrength',
