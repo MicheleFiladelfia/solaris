@@ -7,6 +7,7 @@ import { transformSync } from 'esbuild';
 // Bundles src/*.js into one self-contained ../index.html.
 //   npm run build            minified
 //   npm run build:readable   unminified (debug)
+//   node build.mjs --out=FILE  write FILE instead (the tests build this way)
 //
 // The source files share one scope on purpose: that is what lets the shipped
 // artifact be a single classic <script> with no module loader, so it also
@@ -80,7 +81,8 @@ const FILES = [
   'main.js',          // boot + frame loop
 ];
 const readable = process.argv.includes('--readable');
-const out = 'index.html';
+const outArg = process.argv.find((arg) => arg.startsWith('--out='));
+const out = outArg ? path.resolve(outArg.slice(6)) : path.join(here, '..', 'index.html');
 
 let js = FILES.map((f) => readFileSync(path.join(here, 'src', f), 'utf8')).join('\n');
 const tpl = readFileSync(path.join(here, 'template.html'), 'utf8');
@@ -98,8 +100,11 @@ if (readable) {
 }
 
 // The page is distributed on its own, so it carries the licence texts itself.
+// They follow the encoding declaration, which must sit in the first 1024 bytes.
 const text = (file) => readFileSync(path.join(here, '..', file), 'utf8').trim();
-html = html.replace(/^<!doctype html>\s*/i, (doctype) => `${doctype.trim()}\n<!--\nSolaris\n\n${text('LICENSE')}\n\n${text('THIRD_PARTY_NOTICES.md')}\n-->\n`);
-writeFileSync(path.join(here, '..', out), html);
+const charset = '<meta charset="utf-8">';
+if (!html.includes(charset)) throw new Error(`template.html lacks ${charset}`);
+html = html.replace(charset, () => `${charset}\n<!--\nSolaris\n\n${text('LICENSE')}\n\n${text('THIRD_PARTY_NOTICES.md')}\n-->\n`);
+writeFileSync(out, html);
 const gz = gzipSync(Buffer.from(html), { level: 9 }).length;
-console.log(`${out}: ${(html.length / 1024).toFixed(1)} kB${readable ? ' (readable)' : ''}, ${(gz / 1024).toFixed(1)} kB gzipped`);
+console.log(`${path.basename(out)}: ${(html.length / 1024).toFixed(1)} kB${readable ? ' (readable)' : ''}, ${(gz / 1024).toFixed(1)} kB gzipped`);

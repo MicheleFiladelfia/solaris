@@ -2,7 +2,9 @@
 // layer. The browser bundle is a single script, so the test evaluates the pure
 // source files in a VM and exercises the same functions the renderer uses.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -27,6 +29,22 @@ const context = vm.createContext({
 });
 vm.runInContext(code, context);
 const m = context.__m;
+
+let builtPageText = null;
+/** The page as build.mjs makes it from the current sources (index.html may not be rebuilt yet). */
+function builtPage() {
+  if (builtPageText === null) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'solaris-'));
+    try {
+      const file = path.join(dir, 'index.html');
+      execFileSync(process.execPath, [path.resolve(here, '../build.mjs'), `--out=${file}`], { stdio: 'pipe' });
+      builtPageText = readFileSync(file, 'utf8');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return builtPageText;
+}
 
 const w2b = (M, v) => [
   M[0] * v[0] + M[3] * v[1] + M[6] * v[2],
@@ -838,8 +856,10 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
 });
 
 test('the published page carries its licences, share image and platform-safe hints', () => {
-  const html = readFileSync(path.resolve(here, '../../index.html'), 'utf8');
-  assert.match(html, /^<!doctype html>\n<!--\nSolaris/);
+  const html = builtPage();
+  // the encoding is declared in the first 1024 bytes, then come the licences
+  assert.match(html, /^<!doctype html><html lang="en"><head><meta charset="utf-8">\n<!--\nSolaris/);
+  assert.ok(html.indexOf('<meta charset="utf-8">') < 1024 - 22);
   for (const holder of ['Michele Filadelfia', 'Sonia Keys', 'Commenthol']) assert.ok(html.includes(holder), holder);
   // pages.yml rewrites exactly these two into absolute addresses
   assert.equal(html.split('content="assets/preview.jpg"').length - 1, 2);

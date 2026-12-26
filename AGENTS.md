@@ -168,6 +168,6 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 ## Publishing
 
 - A push to `main` runs the tests and deploys `index.html` to GitHub Pages (`pages.yml`), which also makes the link-preview addresses absolute. If those tags change in the template, update its `sed` commands.
-- `build.mjs` puts `LICENSE` and `THIRD_PARTY_NOTICES.md` at the top of the page, as the licence of `astronomia` requires. They cannot contain `--` followed by `>`.
+- `build.mjs` puts `LICENSE` and `THIRD_PARTY_NOTICES.md` at the top of the page, as the licence of `astronomia` requires, right after `<meta charset>`: the encoding must be declared in the first 1024 bytes. They cannot contain `--` followed by `>`.
 - Gallery photos are `__photo()` shots scaled to 1600×900, taken with `?shot=1&dbg=nohiz` and `__photoMode(true)`. Without `nohiz` the depth of field doubles the subject's edges.
 - The README gallery is a one-row table. The `&numsp;` spaces keep the photos wide so that GitHub scrolls it.
