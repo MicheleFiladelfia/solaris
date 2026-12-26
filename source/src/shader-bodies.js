@@ -2479,20 +2479,34 @@ fn surf(p: vec3f, vObj: vec3f, sunObj: vec3f, kind: u32, seed: f32, fp: f32, oct
       microC.h *= smoothstep(0.022, 0.010, fp);
       microC.g *= smoothstep(0.022, 0.010, fp);
     }
+    // Craters keep coming at every size: below a few km their cumulative count
+    // grows about as D^-2 (Hartmann 2005), so from low orbit even the young
+    // plains are pocked by bowls of 1-10 km. One octave of cells three times
+    // smaller, from a footprint of a couple of km. Their walls keep slopes of
+    // 10-20 degrees (depth/diameter ~0.1 for degraded simple craters, Garvin
+    // et al. 2003), and dark basaltic sand collects on their floors.
+    var tinyC = zeroCrater();
+    if (oct > 4 && fp < 0.0072) {
+      tinyC = craters(p, 300.0, seed + 53.0, fp);
+      let tf = smoothstep(0.0072, 0.0030, fp);
+      tinyC.h *= tf;
+      tinyC.g *= tf;
+    }
     // The southern highlands are heavily cratered, the northern plains smooth.
     let highland = smoothstep(-0.05, 0.30, -lat + (n - 0.5) * 0.5 + 0.08);
     let craterW = mix(0.30, 1.0, highland) * (1.0 - bright * 0.4);
+    let tinyW = mix(0.55, 1.0, highland) * (1.0 - bright * 0.3);
     var rockB = vec3f(0.0);
     if (fp < 0.022 && dot(p, sunObj) >= -0.64) {
       let eps = max(fp * 1.4, 0.0018);
       let r4 = ridgedStep(p * 24.0 + seed, eps * 24.0, max(oct - 1, 2), 3, fp * 24.0);
       rockB = (r4.yzw - r4.x) * (0.008 * smoothstep(0.022, 0.005, fp) / eps);
     }
-    s.bump = c.g * 0.85 * craterW + microC.g * 0.45 * craterW + rockB + vmBump + shield;
+    s.bump = c.g * 0.85 * craterW + microC.g * 0.80 * craterW + tinyC.g * 1.4 * tinyW + rockB + vmBump + shield;
 
     let regolith = fbmL(p * 360.0 + seed * 2.0, 3, fp * 340.0);
     let streaksM = fbmLF(F3.w, 2, p * vec3f(17.0, 17.0, 40.0) + seed * 4.0, 3, fp * 40.0);
-    alb *= 1.0 + 0.20 * (c.h) * craterW + 0.10 * microC.h;
+    alb *= 1.0 + 0.20 * (c.h) * craterW + 0.25 * microC.h * craterW + 0.45 * tinyC.h * tinyW;
     alb *= 0.90 + 0.20 * regolith;
     alb *= 0.88 + 0.24 * streaksM;
     alb *= 0.86 + 0.28 * n3;
