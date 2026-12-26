@@ -103,33 +103,68 @@ function galacticMatrix() {
 }
 
 /**
- * Approximate blackbody colour for a B-V index, normalised to the brightest
- * channel. The formula is the standard Tanner Helland fit.
+ * Effective temperature (K) of a star from its B-V colour index: Ballesteros
+ * (2012, EPL 97, 34008), which treats the star as a blackbody seen through the
+ * B and V filters. It gives 5,780 K for the Sun's B-V of 0.65 (IAU nominal
+ * 5,772 K) and 10,100 K for B-V = 0.
  */
-function starColorFromBv(bv) {
-  const bvIndex = clamp(bv, -0.35, 2.0);
-  const temperature = clamp(
-    4600 * (1 / (0.92 * bvIndex + 1.7) + 1 / (0.92 * bvIndex + 0.62)),
-    1900,
-    26000,
-  );
-  const temperatureHundreds = temperature / 100;
-  let r, g, bl;
+function bvTemperature(bv) {
+  const index = clamp(bv, -0.35, 2.0);
+  return clamp(4600 * (1 / (0.92 * index + 1.7) + 1 / (0.92 * index + 0.62)), 1900, 26000);
+}
 
-  if (temperatureHundreds <= 66) {
-    r = 255;
-    g = clamp(99.4708025861 * Math.log(temperatureHundreds) - 161.1195681661, 0, 255);
-    bl = temperatureHundreds <= 19
-      ? 0
-      : clamp(138.5177312231 * Math.log(temperatureHundreds - 10) - 305.0447927307, 0, 255);
-  } else {
-    r = clamp(329.698727446 * Math.pow(temperatureHundreds - 60, -0.1332047592), 0, 255);
-    g = clamp(288.1221695283 * Math.pow(temperatureHundreds - 60, -0.0755148492), 0, 255);
-    bl = 255;
+/**
+ * Colour of a blackbody in linear sRGB, scaled to unit luminance (Y = 1),
+ * with the D65 white of the display. Planck's law (second radiation constant
+ * c2 = 1.438777e-2 m K, CODATA 2018) is integrated from 380 to 780 nm against
+ * the CIE 1931 2-degree colour-matching functions, in the multi-lobe Gaussian
+ * fit of Wyman, Sloan & Shirley (2013, JCGT 2(2)), then converted with the
+ * XYZ to linear sRGB matrix of IEC 61966-2-1. Unit luminance keeps a star's
+ * V magnitude as its brightness (V is close to the eye's response): a red
+ * giant is not dimmed by its colour, a hot star is not brightened.
+ */
+function blackbodyRgb(kelvin, out = [0, 0, 0]) {
+  const lobe = (x, mean, below, above) => {
+    const t = (x - mean) / (x < mean ? below : above);
+    return Math.exp(-0.5 * t * t);
+  };
+  let X = 0, Y = 0, Z = 0;
+  for (let nm = 380; nm <= 780; nm += 5) {
+    const metres = nm * 1e-9;
+    const radiance = 1 / (metres ** 5 * Math.expm1(1.438777e-2 / (metres * kelvin)));
+    X += radiance * (1.056 * lobe(nm, 599.8, 37.9, 31.0) + 0.362 * lobe(nm, 442.0, 16.0, 26.7) - 0.065 * lobe(nm, 501.1, 20.4, 26.2));
+    Y += radiance * (0.821 * lobe(nm, 568.8, 46.9, 40.5) + 0.286 * lobe(nm, 530.9, 16.3, 31.1));
+    Z += radiance * (1.217 * lobe(nm, 437.0, 11.8, 36.0) + 0.681 * lobe(nm, 459.0, 26.0, 13.8));
   }
+  out[0] = max(0, (3.2406 * X - 1.5372 * Y - 0.4986 * Z) / Y);
+  out[1] = max(0, (-0.9689 * X + 1.8758 * Y + 0.0415 * Z) / Y);
+  out[2] = max(0, (0.0557 * X - 0.2040 * Y + 1.0570 * Z) / Y);
+  return out;
+}
 
-  const brightest = Math.max(r, g, bl, 1);
-  return [r / brightest, g / brightest, bl / brightest];
+// B-V in steps of 0.02 from -0.4, the resolution of the packed catalogue.
+const STAR_COLOR_STEPS = 128;
+let starColorTable = null;
+
+/** Linear sRGB colour of a star of index B-V, at unit luminance (table built once). */
+function starColorFromBv(bv) {
+  if (!starColorTable) {
+    starColorTable = new Float32Array(STAR_COLOR_STEPS * 3);
+    const rgb = [0, 0, 0];
+    for (let i = 0; i < STAR_COLOR_STEPS; i++) {
+      blackbodyRgb(bvTemperature(i / 50 - 0.4), rgb);
+      starColorTable.set(rgb, i * 3);
+    }
+  }
+  const position = clamp((bv + 0.4) * 50, 0, STAR_COLOR_STEPS - 1);
+  const i = Math.min(Math.floor(position), STAR_COLOR_STEPS - 2);
+  const f = position - i;
+  const t = starColorTable;
+  return [
+    t[i * 3] + (t[i * 3 + 3] - t[i * 3]) * f,
+    t[i * 3 + 1] + (t[i * 3 + 4] - t[i * 3 + 1]) * f,
+    t[i * 3 + 2] + (t[i * 3 + 5] - t[i * 3 + 2]) * f,
+  ];
 }
 
 /**
