@@ -177,6 +177,24 @@ let hiZFrameCounter = 0;
 let hiZThisFrame = false;
 let depthResolvedThisFrame = false;
 let histogramCopied = false;
+// Consecutive compute work (the culls; then depth resolve, Sun disc taps,
+// SSAO and Hi-Z) shares one pass, begun by the first dispatch that runs:
+// every dispatch is its own usage scope, so each reads what the one before
+// wrote, and the frame saves the cost of opening and closing a pass for each.
+let computePass = null;
+
+/** The open compute pass, begun on first use. */
+function frameComputePass(encoder) {
+  if (!computePass) computePass = encoder.beginComputePass();
+  return computePass;
+}
+
+/** Close the open compute pass, if any, before a render pass. */
+function endFrameComputePass() {
+  if (!computePass) return;
+  computePass.end();
+  computePass = null;
+}
 
 /** Dispatch the log-luminance histogram and queue its async readback. */
 function encodeHistogram(encoder) {
@@ -243,7 +261,7 @@ function mapHistogram() {
 function encodeRingCull(encoder) {
   if (!ringCullPipeline || !ringGroups.length || isDebugPassEnabled('noringpart')) return;
   for (const group of ringGroups) group.indirectValues[1] = 0;
-  const pass = encoder.beginComputePass();
+  const pass = frameComputePass(encoder);
   pass.setPipeline(ringCullPipeline);
   for (const group of ringGroups) {
     gpuQueue.writeBuffer(group.indirectBuffer, 4, group.indirectValues, 1, 1);
@@ -251,7 +269,6 @@ function encodeRingCull(encoder) {
     pass.setBindGroup(1, hiZCullBindGroup);
     pass.dispatchWorkgroups(Math.ceil(group.count / 64));
   }
-  pass.end();
 }
 
 /** GPU frustum culling for belt/Kuiper instances into indirect draw buffers. */
@@ -259,7 +276,7 @@ function encodeBeltCull(encoder) {
   if (!beltCullPipeline || isDebugPassEnabled('nobelt')) return;
   gpuQueue.writeBuffer(beltIndirectBuffer, 4, beltIndirectValues, 1, 1);
   gpuQueue.writeBuffer(kuiperIndirectBuffer, 4, kuiperIndirectValues, 1, 1);
-  const pass = encoder.beginComputePass();
+  const pass = frameComputePass(encoder);
   pass.setPipeline(beltCullPipeline);
   pass.setBindGroup(0, beltCullBindGroup);
   pass.setBindGroup(1, hiZCullBindGroup);
@@ -267,7 +284,6 @@ function encodeBeltCull(encoder) {
   pass.setBindGroup(0, kuiperCullBindGroup);
   pass.setBindGroup(1, hiZCullBindGroup);
   pass.dispatchWorkgroups(Math.ceil(KUIPER_INSTANCE_COUNT / 64));
-  pass.end();
 }
 
 /** Body-motion vectors for TAA, drawn before the scene pass. */
@@ -302,45 +318,41 @@ function encodeDepthResolve(encoder) {
   // The Sun's disc test reads this depth too, every frame the Sun is ahead.
   depthResolvedThisFrame = hiZThisFrame || sunMeasureThisFrame;
   if (!depthResolvedThisFrame) return;
-  const pass = encoder.beginComputePass();
+  const pass = frameComputePass(encoder);
   pass.setPipeline(AA > 1 ? depthResolvePipeline : depthResolve1xPipeline);
   pass.setBindGroup(0, depthResolveBindGroup);
   pass.dispatchWorkgroups(Math.ceil(renderWidth / 8), Math.ceil(renderHeight / 8));
-  pass.end();
 }
 
 /** Measure how much of the Sun's disc is hidden by solid surfaces (W_SUNVIS). */
 function encodeSunVisibility(encoder) {
   if (!sunVisBindGroup || !sunMeasureThisFrame || !depthResolvedThisFrame) return;
-  const pass = encoder.beginComputePass();
+  const pass = frameComputePass(encoder);
   pass.setPipeline(sunVisPipeline);
   pass.setBindGroup(0, sunVisBindGroup);
   pass.dispatchWorkgroups(1);
-  pass.end();
 }
 
 /** Screen-space ambient occlusion from the resolved depth buffer. */
 function encodeSSAO(encoder) {
   if (!ssaoMode || !ssaoBindGroup) return;
-  const pass = encoder.beginComputePass();
+  const pass = frameComputePass(encoder);
   pass.setPipeline(ssaoPipeline);
   pass.setBindGroup(0, ssaoBindGroup);
   pass.dispatchWorkgroups(Math.ceil(ssaoTexture.width / 8), Math.ceil(ssaoTexture.height / 8));
-  pass.end();
 }
 
 /** Build the half-resolution Hi-Z pyramid for the next frame's culling. */
 function encodeHiZ(encoder) {
   if (!depthResolveBindGroup || !hiZBindGroups.length || !hiZThisFrame || isDebugPassEnabled('nohiz')) return;
   if (native60Mode && perfDetail < 0.5) return;
+  const pass = frameComputePass(encoder);
+  pass.setPipeline(hiZPipeline);
   for (let level = 0; level < hiZBindGroups.length; level++) {
     const width = Math.max(1, Math.ceil(renderWidth / (2 << level)));
     const height = Math.max(1, Math.ceil(renderHeight / (2 << level)));
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(hiZPipeline);
     pass.setBindGroup(0, hiZBindGroups[level]);
     pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
-    pass.end();
   }
   hiZValid = true;
 }
@@ -447,12 +459,14 @@ function renderFrame() {
   if (sunVisBindGroup) encoder.copyBufferToBuffer(sunVisBuffer, 0, uniformBuffer, 87 * 4, 4);
   encodeRingCull(encoder);
   encodeBeltCull(encoder);
+  endFrameComputePass();
   encodeVelocityPass(encoder);
   encodeScenePass(encoder);
   encodeDepthResolve(encoder);
   encodeSunVisibility(encoder);
   encodeSSAO(encoder);
   encodeHiZ(encoder);
+  endFrameComputePass();
   encodeHistogram(encoder);
 
   if (taaMode) encodeTaaResolve(encoder);
