@@ -104,4 +104,5 @@ const RING_PART_N = qualityLevel > 1 ? 7000 : qualityLevel ? 16000 : 26000;
 const RING_TAPS = qualityLevel > 1 ? 2 : qualityLevel ? 3 : 5;
 const RING_NEAR_LEVELS = 8;
 const RING_NEAR_GRID = qualityLevel > 1 ? 34 : qualityLevel ? 44 : 56;
-const BLOOM_N = 2;
+/** Bloom pyramid levels, half to 1/64 of the render size (W_BLOOM_*). */
+const BLOOM_N = 6;

@@ -273,21 +273,23 @@ fn fxaa(uv: vec2f) -> vec3f {
     }
   }
   var col = sceneCol;
-  // One bilinear tap of a quarter-size level paints boxy halos around small
-  // bright sources; a 3x3 tent rounds them off.
+  // One bilinear tap of the core level paints boxy halos around small bright
+  // sources; a 3x3 tent rounds them off. The veil's sum is already smooth
+  // (13-tap downsamples, tent upsamples): one tap is enough.
   var bl = vec3f(0.0);
-  var bl2 = vec3f(0.0);
   let t1 = 1.0 / vec2f(textureDimensions(tBloom, 0));
-  let t2 = 1.0 / vec2f(textureDimensions(tBloom2, 0));
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let o = vec2f(f32(x), f32(y));
       let w = f32((2 - abs(x)) * (2 - abs(y))) / 16.0;
       bl += textureSampleLevel(tBloom, sSrc, uv + o * t1, 0.0).rgb * w;
-      bl2 += textureSampleLevel(tBloom2, sSrc, uv + o * t2, 0.0).rgb * w;
     }
   }
-  col += bl * 0.050 + bl2 * 0.032;
+  let bl2 = textureSampleLevel(tBloom2, sSrc, uv, 0.0).rgb;
+  // The veil takes 2 % of the light and spreads it over the five octaves of
+  // the wide sum, which hold equal energy: the 1/r^2 tail. The core adds the
+  // tight halo of the HDR emitters.
+  col = mix(col, bl2 * 0.2, 0.02) + bl * 0.05;
   let sunUV = U.misc3.xy;
   // misc3.z holds the CPU sphere occlusion; the GPU depth test of the disc
   // (U.sunv.w) also catches boulders and irregular shapes.
@@ -539,48 +541,96 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-
 // ---------------------------------------------------------------------------
-// Compute bloom: HDR prefilter, 2x2 downsample and multi-scale accumulation.
+// Compute bloom, in two parts.
+// The core: only the genuinely HDR emitters (Sun, glints, city lights) bloom
+// into a tight halo; planet discs are bright but must not be veiled by it.
+// The veil: every optic scatters a small share of all the light it passes
+// into a wide halo, veiling glare, about 1-3 % for a good camera lens (the
+// veiling glare index of ISO 9358). Its point-spread function falls off as
+// about 1/r^2 (Spencer, Shirley, Zimmerman & Greenberg 1995, "Physically-based
+// glare effects for digital images", SIGGRAPH), which a pyramid of levels,
+// each half the size of the last, summed with equal energy reproduces. The
+// filters are those of Jimenez 2014 ("Next generation post processing in Call
+// of Duty: Advanced Warfare"): a 13-tap downsample and a 3x3 tent upsample,
+// which leave no box-shaped halos around small sources.
 // ---------------------------------------------------------------------------
 const W_BLOOM_PREFILTER_C = W_LIB + /*wgsl*/`
 @group(0) @binding(0) var tSrc: texture_2d<f32>;
 @group(0) @binding(1) var tDst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var<uniform> U: Uni;
+@group(0) @binding(3) var sSrc: sampler;
+@group(0) @binding(4) var tVeil: texture_storage_2d<rgba16float, write>;
 fn safeRgb(c: vec3f) -> vec3f { return select(vec3f(0.0), clamp(c, vec3f(0.0), vec3f(65000.0)), all(c == c)); }
+struct Split { veil: vec3f, core: vec3f }
+fn split(c0: vec3f) -> Split {
+  let c = safeRgb(c0);
+  let lum = max(max(c.r, c.g), c.b) * U.misc2.z;
+  // Soft ceiling on both: the Sun's own halo is drawn in the scene, and a
+  // saturated point must not swamp the pyramid.
+  let capped = c * min(1.0, 6.0 / max(lum, 1e-4));
+  return Split(capped, capped * smoothstep(0.0, 1.10, lum - 2.20));
+}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let dims = textureDimensions(tDst);
   if (id.x >= dims.x || id.y >= dims.y) { return; }
-  let srcDims = vec2i(textureDimensions(tSrc));
-  let s = vec2i(id.xy * 2u);
-  let a = safeRgb(textureLoad(tSrc, min(s, srcDims - 1), 0).rgb);
-  let b = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb);
-  let c = safeRgb(textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb);
-  let d = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb);
-  let col = (a + b + c + d) * 0.25;
-  let lum = max(max(col.r, col.g), col.b) * U.misc2.z;
-  let w = smoothstep(0.0, 1.10, lum - 2.20);
-  // Soft ceiling on the bloom source, so a saturated point never turns the
-  // kernel's square support into a visible block.
-  let cap = min(1.0, 6.0 / max(lum, 1e-4));
-  textureStore(tDst, vec2i(id.xy), vec4f(col * w * cap, 1.0));
+  // Four bilinear taps, each the mean of a 2x2 block: a 4x4 box that
+  // overlaps its neighbours', so a star that crosses a pixel boundary does
+  // not flicker in and out of the bloom.
+  let t = 1.0 / vec2f(textureDimensions(tSrc));
+  let uv = (vec2f(id.xy) + 0.5) / vec2f(dims);
+  let a = split(textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-1.0, -1.0), 0.0).rgb);
+  let b = split(textureSampleLevel(tSrc, sSrc, uv + t * vec2f(1.0, -1.0), 0.0).rgb);
+  let c = split(textureSampleLevel(tSrc, sSrc, uv + t * vec2f(-1.0, 1.0), 0.0).rgb);
+  let d = split(textureSampleLevel(tSrc, sSrc, uv + t * vec2f(1.0, 1.0), 0.0).rgb);
+  textureStore(tDst, vec2i(id.xy), vec4f((a.core + b.core + c.core + d.core) * 0.25, 1.0));
+  // The emitters also feed the veil, so their halo has the same wide tail.
+  let veil = a.veil + b.veil + c.veil + d.veil + (a.core + b.core + c.core + d.core) * 1.5;
+  textureStore(tVeil, vec2i(id.xy), vec4f(veil * 0.25, 1.0));
 }
 `;
 const W_BLOOM_DOWN_C = /*wgsl*/`
 @group(0) @binding(0) var tSrc: texture_2d<f32>;
 @group(0) @binding(1) var tDst: texture_storage_2d<rgba16float, write>;
-fn safeRgb(c: vec3f) -> vec3f { return select(vec3f(0.0), clamp(c, vec3f(0.0), vec3f(65000.0)), all(c == c)); }
+@group(0) @binding(2) var sSrc: sampler;
+fn tap(uv: vec2f) -> vec3f { return textureSampleLevel(tSrc, sSrc, uv, 0.0).rgb; }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let dims = textureDimensions(tDst);
   if (id.x >= dims.x || id.y >= dims.y) { return; }
-  let srcDims = vec2i(textureDimensions(tSrc));
-  let s = vec2i(id.xy * 2u);
-  let a = safeRgb(textureLoad(tSrc, min(s, srcDims - 1), 0).rgb);
-  let b = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 0), srcDims - 1), 0).rgb);
-  let c = safeRgb(textureLoad(tSrc, min(s + vec2i(0, 1), srcDims - 1), 0).rgb);
-  let d = safeRgb(textureLoad(tSrc, min(s + vec2i(1, 1), srcDims - 1), 0).rgb);
-  textureStore(tDst, vec2i(id.xy), vec4f((a + b + c + d) * 0.25, 1.0));
+  let t = 1.0 / vec2f(textureDimensions(tSrc));
+  let uv = (vec2f(id.xy) + 0.5) / vec2f(dims);
+  // 13 taps: an inner 2x2 box (half the weight) and four overlapping outer
+  // boxes, a 6x6 footprint that keeps the energy and rounds the support.
+  let inner = tap(uv + t * vec2f(-1.0, -1.0)) + tap(uv + t * vec2f(1.0, -1.0))
+    + tap(uv + t * vec2f(-1.0, 1.0)) + tap(uv + t * vec2f(1.0, 1.0));
+  let corners = tap(uv + t * vec2f(-2.0, -2.0)) + tap(uv + t * vec2f(2.0, -2.0))
+    + tap(uv + t * vec2f(-2.0, 2.0)) + tap(uv + t * vec2f(2.0, 2.0));
+  let sides = tap(uv + t * vec2f(0.0, -2.0)) + tap(uv + t * vec2f(-2.0, 0.0))
+    + tap(uv + t * vec2f(2.0, 0.0)) + tap(uv + t * vec2f(0.0, 2.0));
+  let c = inner * 0.125 + corners * 0.03125 + sides * 0.0625 + tap(uv) * 0.125;
+  textureStore(tDst, vec2i(id.xy), vec4f(c, 1.0));
+}
+`;
+// One step of the veil's upsample chain: this level plus the tent-filtered sum
+// of all the wider ones.
+const W_BLOOM_UP_C = /*wgsl*/`
+@group(0) @binding(0) var tCoarse: texture_2d<f32>;
+@group(0) @binding(1) var tLevel: texture_2d<f32>;
+@group(0) @binding(2) var tDst: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var sSrc: sampler;
+fn tap(uv: vec2f) -> vec3f { return textureSampleLevel(tCoarse, sSrc, uv, 0.0).rgb; }
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let dims = textureDimensions(tDst);
+  if (id.x >= dims.x || id.y >= dims.y) { return; }
+  let t = 1.0 / vec2f(textureDimensions(tCoarse));
+  let uv = (vec2f(id.xy) + 0.5) / vec2f(dims);
+  var c = tap(uv) * 4.0;
+  c += (tap(uv + vec2f(-t.x, 0.0)) + tap(uv + vec2f(t.x, 0.0)) + tap(uv + vec2f(0.0, -t.y)) + tap(uv + vec2f(0.0, t.y))) * 2.0;
+  c += tap(uv - t) + tap(uv + t) + tap(uv + vec2f(t.x, -t.y)) + tap(uv + vec2f(-t.x, t.y));
+  let own = textureLoad(tLevel, vec2i(id.xy), 0).rgb;
+  textureStore(tDst, vec2i(id.xy), vec4f(own + c * 0.0625, 1.0));
 }
 `;

@@ -40,6 +40,7 @@ let depthResolve1xPipeline;
 let ssaoPipeline;
 let bloomPrefilterCompute;
 let bloomDownCompute;
+let bloomUpCompute;
 let histogramPipeline;
 let hiZPipeline;
 let sunVisPipeline;
@@ -320,6 +321,10 @@ function initPostPipelines() {
     layout: 'auto',
     compute: { module: createShaderModule(W_BLOOM_DOWN_C), entryPoint: 'main' },
   }, (pipeline) => { bloomDownCompute = pipeline; });
+  buildComputePipeline({
+    layout: 'auto',
+    compute: { module: createShaderModule(W_BLOOM_UP_C), entryPoint: 'main' },
+  }, (pipeline) => { bloomUpCompute = pipeline; });
   buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_HISTOGRAM), entryPoint: 'main' },

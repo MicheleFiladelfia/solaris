@@ -817,6 +817,10 @@ test('screen-space SSAO and compute bloom shaders are present and wired', () => 
   assert.match(shader, /const W_BLOOM_PREFILTER_C =/);
   assert.match(shader, /texture_storage_2d<rgba16float, write>/);
   assert.match(shader, /@binding\(7\) var tBloom2/);
+  // the wide bloom is an upsample chain over the whole pyramid
+  assert.match(shader, /const W_BLOOM_UP_C =/);
+  const targets = readFileSync(path.join(src, 'render-targets.js'), 'utf8');
+  assert.match(targets, /bloomStep\(bloomUpCompute/);
 });
 
 test('verification poses stay inside the supported clock range', () => {

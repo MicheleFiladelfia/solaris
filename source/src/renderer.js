@@ -383,17 +383,19 @@ function encodeTaaResolve(encoder) {
   );
 }
 
-/** Compute bloom: prefilter/downsample then accumulate every scale. */
+/** Compute bloom: prefilter, both pyramids, then the veil's upsample chain. */
 function encodeBloomChain(encoder) {
-  if (!bloomDownGroups.length) return;
-  for (let i = 0; i < bloomDownGroups.length; i++) {
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(i === 0 ? bloomPrefilterCompute : bloomDownCompute);
-    pass.setBindGroup(0, bloomDownGroups[i]);
-    const tex = bloomTextures[i];
-    pass.dispatchWorkgroups(Math.ceil(tex.width / 8), Math.ceil(tex.height / 8));
-    pass.end();
+  if (!bloomSteps.length) return;
+  // One pass: every dispatch is its own usage scope, so a level written by
+  // one dispatch can be sampled by the next.
+  const pass = encoder.beginComputePass();
+  for (let i = 0; i < bloomSteps.length; i++) {
+    const step = bloomSteps[i];
+    pass.setPipeline(step.pipeline);
+    pass.setBindGroup(0, step.group);
+    pass.dispatchWorkgroups(step.x, step.y);
   }
+  pass.end();
 }
 
 // The pass to the swap chain, rebuilt in place every frame.
