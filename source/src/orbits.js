@@ -20,12 +20,40 @@ function orbitSampleContext(elements, centuries = 0) {
   const inclination = (elements[2] + (elements[8] || 0) * centuries) * DEG;
   const longitudeOfPerihelion = (elements[4] + (elements[10] || 0) * centuries) * DEG;
   const ascendingNode = (elements[5] + (elements[11] || 0) * centuries) * DEG;
+  const argumentOfPerihelion = longitudeOfPerihelion - ascendingNode;
   return {
     a, e,
-    argumentOfPerihelion: longitudeOfPerihelion - ascendingNode,
+    argumentOfPerihelion,
+    cosPerihelion: cos(argumentOfPerihelion), sinPerihelion: sin(argumentOfPerihelion),
     cosNode: cos(ascendingNode), sinNode: sin(ascendingNode),
     cosInclination: cos(inclination), sinInclination: sin(inclination),
   };
+}
+
+// cos and sin of the true anomaly of every sample of a closed ellipse: the
+// same for every orbit, so the closed paths need no trigonometry per point.
+const ORBIT_SAMPLE_COS = new Float64Array(ORBIT_N);
+const ORBIT_SAMPLE_SIN = new Float64Array(ORBIT_N);
+for (let sample = 0; sample < ORBIT_N; sample++) {
+  const trueAnomaly = (sample === ORBIT_SEG ? 0 : sample / ORBIT_SEG) * TAU;
+  ORBIT_SAMPLE_COS[sample] = cos(trueAnomaly);
+  ORBIT_SAMPLE_SIN[sample] = sin(trueAnomaly);
+}
+
+/** The closed ellipse of `context` at every sample, into raw (x, y, z triples). */
+function sampleClosedEllipse(context, raw) {
+  const e = context.e;
+  const semiLatus = context.a * (1 - e * e);
+  for (let sample = 0; sample < ORBIT_N; sample++) {
+    const cv = ORBIT_SAMPLE_COS[sample], sv = ORBIT_SAMPLE_SIN[sample];
+    const radius = semiLatus / (1 + e * cv);
+    // angle of the true anomaly plus the argument of perihelion
+    const cu = cv * context.cosPerihelion - sv * context.sinPerihelion;
+    const su = sv * context.cosPerihelion + cv * context.sinPerihelion;
+    raw[sample * 3] = radius * (context.cosNode * cu - context.sinNode * su * context.cosInclination);
+    raw[sample * 3 + 1] = radius * (context.sinNode * cu + context.cosNode * su * context.cosInclination);
+    raw[sample * 3 + 2] = radius * (su * context.sinInclination);
+  }
 }
 
 /** One point on the osculating ellipse, in AU (ecliptic frame), written to out[offset..offset+2]. */
@@ -145,7 +173,7 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false, out = null) {
     } else if (unbound) {
       for (let sample = 0; sample < ORBIT_N; sample++) orbitPointTo(context, (sample / ORBIT_SEG * 2 - 1) * nuMax, raw, sample * 3);
     } else {
-      for (let sample = 0; sample < ORBIT_N; sample++) orbitPointTo(context, (sample === ORBIT_SEG ? 0 : sample / ORBIT_SEG) * TAU, raw, sample * 3);
+      sampleClosedEllipse(context, raw);
     }
     // A real orbit never closes exactly (perturbations, and the Kepler period
     // is not the true one): spread the mismatch along the path, zero at the
