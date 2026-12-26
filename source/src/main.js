@@ -249,16 +249,19 @@ let gpuDrainMs = 0; // smoothed
 let gpuBehind = 0; // samples in a row of the tour with more than 2.5 refreshes of backlog
 let gpuProbeBusy = false;
 let gpuProbeFrame = 0;
+let gpuProbeSubmitted = 0;
+function gpuProbeDrained() {
+  const took = performance.now() - gpuProbeSubmitted;
+  gpuDrainMs += (took - gpuDrainMs) * 0.1;
+  gpuBehind = tour && took > displayPeriod * 2500 ? gpuBehind + 1 : 0;
+  gpuProbeBusy = false;
+}
+function gpuProbeFailed() { gpuProbeBusy = false; }
 function probeGpuBacklog() {
   if (headlessMode || gpuProbeBusy || gpuProbeFrame++ % 8) return;
   gpuProbeBusy = true;
-  const submitted = performance.now();
-  gpuQueue.onSubmittedWorkDone().then(() => {
-    const took = performance.now() - submitted;
-    gpuDrainMs += (took - gpuDrainMs) * 0.1;
-    gpuBehind = tour && took > displayPeriod * 2500 ? gpuBehind + 1 : 0;
-    gpuProbeBusy = false;
-  }).catch(() => { gpuProbeBusy = false; });
+  gpuProbeSubmitted = performance.now();
+  gpuQueue.onSubmittedWorkDone().then(gpuProbeDrained).catch(gpuProbeFailed);
 }
 
 /**

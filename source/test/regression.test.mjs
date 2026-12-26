@@ -1860,7 +1860,7 @@ test('Uni 88-float layout, split body pipelines, and W_GLOW lossless guards stay
   assert.match(pipelines, /bodyEarthPipeline = generic\(1\)/);
   assert.match(pipelines, /bodyGiantPipeline = generic\(2\)/);
   assert.match(instances, /opaquePipeKind/);
-  assert.match(renderer, /pipes\s*=\s*\[bodyPipeline,\s*bodyEarthPipeline,\s*bodyGiantPipeline\]/);
+  assert.match(renderer, /kind === 0 \? bodyPipeline : kind === 1 \? bodyEarthPipeline : bodyGiantPipeline/);
 
   const glow = bodies.slice(bodies.indexOf('const W_GLOW ='));
   assert.match(glow, /skipAtmo/);
