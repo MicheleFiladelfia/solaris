@@ -186,7 +186,15 @@ function toggleMute() {
   if (muted) clearTimeout(chimeTimer);
   else scheduleSonificationEvents();
   if (masterGain && audioContext) {
-    masterGain.gain.linearRampToValueAtTime(muted ? 0 : 0.5, audioContext.currentTime + 0.4);
+    // Fade from the current level. A bare ramp starts at the previous event:
+    // after the start-up fade it cut in at once, and during it the start-up
+    // ramp, still ahead on the timeline, brought the sound back after a mute.
+    const now = audioContext.currentTime;
+    const gain = masterGain.gain;
+    const level = gain.value;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(level, now);
+    gain.linearRampToValueAtTime(muted ? 0 : 0.5, now + 0.4);
   }
 }
 
