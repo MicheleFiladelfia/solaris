@@ -3,7 +3,8 @@
 // source files in a VM and exercises the same functions the renderer uses.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -868,6 +869,64 @@ test('the published page carries its licences, share image and platform-safe hin
   // Ctrl+W closes the tab outside macOS, so the hint must name Alt there
   assert.match(m.I18N.en.hint, /<b>Alt<\/b> fast/);
   assert.match(m.I18N.en.keys[0][1], /<b>Alt<\/b> fast/);
+});
+
+test('the Content-Security-Policy names the page script and style, also after deploy', () => {
+  const html = builtPage();
+  const policyOf = (page) => /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(page)?.[1];
+  const directives = (page) => Object.fromEntries(policyOf(page).split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+  const only = (page, tag) => {
+    const found = [...page.matchAll(new RegExp(`<${tag}>([^]*?)</${tag}>`, 'g'))];
+    assert.equal(found.length, 1, tag);
+    return found[0][1];
+  };
+  const hash = (text) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
+  const check = (page) => {
+    const csp = directives(page);
+    assert.deepEqual(csp['default-src'], ["'none'"]);
+    assert.deepEqual(csp['script-src'], [hash(only(page, 'script'))]);
+    assert.deepEqual(csp['style-src'], [hash(only(page, 'style'))]);
+    assert.deepEqual(csp['img-src'], ['data:']); // the favicon
+    assert.doesNotMatch(policyOf(page), /unsafe|\*/);
+    // the policy only governs what follows it
+    const at = page.indexOf('http-equiv="Content-Security-Policy"');
+    for (const tag of ['<link', '<style>', '<script>', '<body']) assert.ok(at < page.indexOf(tag), tag);
+  };
+  check(html);
+  assert.ok(!html.includes('/*CSP*/'));
+  assert.doesNotMatch(html, /\r/);
+
+  // pages.yml rewrites the head with these two sed expressions; run them here
+  // so that a rewrite that reached the script or the style breaks this test
+  const workflow = readFileSync(path.resolve(here, '../../.github/workflows/pages.yml'), 'utf8');
+  const seds = [...workflow.matchAll(/-e "s\|(.+?)\|(.+?)\|(g?)"/g)];
+  assert.equal(seds.length, 2);
+  const base = 'https://example.github.io/solaris';
+  let deployed = html;
+  for (const [, pattern, replacement, flags] of seds) {
+    const unshell = (t) => t.replace(/\\"/g, '"').replace(/\$\{BASE_URL%\/\}/g, base);
+    const search = unshell(pattern);
+    assert.ok(html.includes(search), search);
+    deployed = deployed.replace(flags ? new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g') : search, (match) => unshell(replacement).replace(/&/g, match));
+  }
+  assert.notEqual(deployed, html);
+  assert.ok(deployed.includes(`<link rel="canonical" href="${base}/">`));
+  check(deployed);
+
+  // nothing in the markup that the policy would block
+  const markup = html.replace(/<script>[^]*?<\/script>/, '').replace(/<style>[^]*?<\/style>/, '').replace(/<!--[^]*?-->/, '');
+  assert.doesNotMatch(markup, /\son[a-z]+\s*=/i, 'inline event handler');
+  assert.doesNotMatch(markup, /\sstyle\s*=/i, 'style attribute');
+  assert.doesNotMatch(markup, /<(script|style|iframe|object|embed|img|audio|video|source)\b[^>]*\b(src|href|data)=/i);
+  // nor in the code: no eval, no fetches, workers or modules, no inline styles
+  // through attributes (element.style is CSSOM and stays allowed)
+  const forbidden = /\beval\s*\(|new\s+Function\b|new\s+(Shared)?Worker\b|\bfetch\s*\(|\bimport\s*\(|importScripts|XMLHttpRequest|WebSocket|EventSource|sendBeacon|addModule|WebAssembly|setAttribute\(\s*['"]style|\.cssText|(setTimeout|setInterval)\(\s*['"`]|new\s+Image\b|createElement\(\s*['"](script|style|link|img|iframe)|insertAdjacentHTML|outerHTML|document\.write|srcdoc|javascript:/;
+  for (const file of readdirSync(src).filter((f) => f.endsWith('.js'))) {
+    assert.doesNotMatch(readFileSync(path.join(src, file), 'utf8'), forbidden, file);
+  }
+  // innerHTML only ever receives dictionary strings, whose only markup is <b>
+  const tags = JSON.stringify(m.I18N).match(/<[^>]*>/g) || [];
+  assert.ok(tags.every((tag) => tag === '<b>' || tag === '</b>'), tags.join(' '));
 });
 
 test('English dictionary covers every speed and tooltip', () => {

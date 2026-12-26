@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="/*CSP*/">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000000">
@@ -154,6 +155,7 @@ body.g #lab{opacity:1}
   font:400 13px/1.6 ui-sans-serif,-apple-system,sans-serif;color:#b8b1a7;border:1px solid #ffffff1a;padding:26px 28px;
   background:rgba(8,9,12,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:2px;box-shadow:0 32px 96px #000c}
 #w.on{display:block}
+.ns{position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:#000;color:#eae6df;padding:24px;text-align:center}
 #wt{margin:0 0 8px;font:300 22px/1.15 ui-sans-serif,-apple-system,sans-serif;color:#f3efe7}
 #wm{margin:0 0 10px;color:#ff9b8a;font:400 12px/1.5 ui-monospace,monospace}
 #wh{margin:0 0 18px;font-size:12px;color:#9b948a}
@@ -363,7 +365,7 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 <div id="sr" class="sr" role="status" aria-live="polite"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="w" role="alert"><h2 id="wt">WebGPU required</h2><p id="wm">This browser does not offer WebGPU.</p><p id="wh"></p><div class="wa"><button id="wr" type="button">Reload</button><button id="wl" type="button" hidden>Try Low Detail</button></div></div>
-<noscript><div style="position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:#000;color:#eae6df;padding:24px;text-align:center">Solaris needs JavaScript enabled.</div></noscript>
+<noscript><div class="ns">Solaris needs JavaScript enabled.</div></noscript>
 <script>/*SCRIPT*/</script>
 </body>
 </html>

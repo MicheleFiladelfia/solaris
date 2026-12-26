@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -105,6 +106,28 @@ const text = (file) => readFileSync(path.join(here, '..', file), 'utf8').trim();
 const charset = '<meta charset="utf-8">';
 if (!html.includes(charset)) throw new Error(`template.html lacks ${charset}`);
 html = html.replace(charset, () => `${charset}\n<!--\nSolaris\n\n${text('LICENSE')}\n\n${text('THIRD_PARTY_NOTICES.md')}\n-->\n`);
+// Content-Security-Policy: the page runs its one inline script and applies
+// its one stylesheet, both named by hash, and loads only the data: favicon.
+// Anything else, such as markup injected by a bug, runs no script. The
+// browser hashes the text as parsed, where CR LF has become LF.
+const inlineText = (tag) => {
+  const found = [...html.matchAll(new RegExp(`<${tag}>([^]*?)</${tag}>`, 'g'))];
+  if (found.length !== 1) throw new Error(`expected one <${tag}>, found ${found.length}`);
+  return found[0][1];
+};
+const sha256 = (text) => `'sha256-${createHash('sha256').update(text.replace(/\r\n?/g, '\n'), 'utf8').digest('base64')}'`;
+const policy = [
+  "default-src 'none'",
+  `script-src ${sha256(inlineText('script'))}`,
+  `style-src ${sha256(inlineText('style'))}`,
+  'img-src data:',
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+const cspPlaceholder = 'content="/*CSP*/"';
+if (html.split(cspPlaceholder).length !== 2) throw new Error('template.html needs one Content-Security-Policy placeholder');
+html = html.replace(cspPlaceholder, () => `content="${policy}"`);
+
 writeFileSync(out, html);
 const gz = gzipSync(Buffer.from(html), { level: 9 }).length;
 console.log(`${path.basename(out)}: ${(html.length / 1024).toFixed(1)} kB${readable ? ' (readable)' : ''}, ${(gz / 1024).toFixed(1)} kB gzipped`);
