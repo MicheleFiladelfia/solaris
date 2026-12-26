@@ -144,6 +144,7 @@ source/
     main.js            Boot sequence + frame loop only
   test/
     regression.test.mjs  Pure math, ephemeris, i18n, and distribution tests
+    docs.test.mjs        Counts, file maps, link parameters, ?dbg= switches and keys in the docs
 tools/
   land.mjs             Rebuilds source/src/landmap.js from tools/data/land.geojson
   stars.mjs            Rebuilds source/src/star-catalog.js from tools/data/bsc5.bin

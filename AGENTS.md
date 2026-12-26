@@ -117,12 +117,12 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 2. Shaders: `surf()`, then `W_GLOW` and `W_RING` if it has an atmosphere or rings.
 3. `i18n.js`, picker group, an entry in `SHOT_POSES`.
 4. Tests for elements, pose and names.
-5. The number of worlds (and of moons or probes) in `README.md`, `template.html`, `i18n.js`, `docs/TECHNICAL.md` and `docs/CONTROLS.md`.
+5. The number of worlds (and of moons or probes) in `README.md`, `template.html`, `i18n.js`, `docs/TECHNICAL.md` and `docs/CONTROLS.md`; `test/docs.test.mjs` checks them.
 
 ## Interface
 
 - Markup and CSS are in `template.html`; buttons are wired with `bindButton()` in `keyboard.js`.
-- A new key or link parameter goes into `docs/CONTROLS.md` (and a key into `keys` and `tips` in `i18n.js`), a new `?dbg=` switch into the list under Shaders.
+- A new key or link parameter goes into `docs/CONTROLS.md` (and a key into `keys` and `tips` in `i18n.js`), a new `?dbg=` switch into the list under Shaders. `test/docs.test.mjs` compares them with the code.
 - Keep the text plain: the name of a thing, a measurement, a verifiable fact. No exclamation marks, punchlines or invitations.
 - Never read layout (`clientWidth`, `getBoundingClientRect`) in the frame loop. Sizes come from `viewCssWidth`/`viewCssHeight` and `ResizeObserver`s. Write to the DOM only when something changed (`setText`, `setHtml`).
 - Keep `aria-*` attributes, visible focus, 44 px touch targets and `prefers-reduced-motion`.
