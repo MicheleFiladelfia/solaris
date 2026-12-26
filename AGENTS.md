@@ -15,6 +15,7 @@ npm ci
 npm test
 npm run build    # regenerates ../index.html
 npm run check    # fails if index.html is stale
+npm run wgsl     # validates every WGSL module and variant with naga (cargo install naga-cli)
 
 # Headless screenshots (needs Chrome)
 node ../tools/shoot.mjs --url "file://$(pwd)/../index.html?shot=1" --out ../shots \
@@ -35,7 +36,7 @@ node ../tools/bench.mjs --a old.html --b new.html --poses marsclose,earthclose -
 6. Stay deterministic: `createRandom(seed)`, never `Math.random()`, for belts, stars and rings. The simulation runs on `clock.simDays`, never on `performance.now()`.
 7. Cite a source for every physical constant, and cover changes to physical data with an accuracy test.
 8. Nothing is allocated in the frame loop: no buffers, textures, `map`, `filter` or `console.log`. `test/frame-alloc.test.mjs` scans the functions that run every frame: list a new one there.
-9. Fix every WGSL error and warning that `createShaderModule` logs.
+9. Fix every WGSL error and warning that `createShaderModule` logs, and keep `npm run wgsl` clean. A new pipeline goes into `MODULES` in `tools/wgsl.mjs`.
 10. Commits are small and in the imperative: `fix(belt): ...`, `perf(post): ...`, `docs: ...`. Commit `f4f4aa8` is the rollback baseline: keep it in the history.
 
 ## Map
@@ -163,7 +164,7 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 
 - Look at two or more headless poses for a visual change, and at the page in a browser for the interface. `SHOT_POSES` has 100 poses; `tour:<t>` renders the tour at second `t`.
 - Useful hooks: `__info()`, `__dbg()`, `__day(iso)`, `__place(id, a, b, c)`, `__look(yaw, pitch, fov, x, y, z)`, `__ring(r, h)`, `__anim(s)`, `__sunVis()`. Call `__day` before `__place`.
-- CI runs the tests and the build check, not the screenshots: its runners have no GPU.
+- CI runs the tests, the build check and `npm run wgsl`, not the screenshots: its runners have no GPU. naga does not check the uniformity of derivatives in fragment shaders; Tint does.
 
 ## Publishing
 
