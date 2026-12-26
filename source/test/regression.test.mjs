@@ -19,7 +19,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, lunarSeries, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, compressHeliocentricRadius, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, parseLinkOffset, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
+  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, compressHeliocentricRadius, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, lunarSeries, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, blackbodyRgb, bvTemperature, starColorFromBv, cardelliExtinction, equatorialToGalactic, deepSkyObjects, skyBakeTable, starCatalog, DEEP_SKY_MAX, SKY_TABLE_HEADER, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, parseLinkOffset, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -630,6 +630,72 @@ test('star generation is deterministic and respects the count', () => {
   const b = m.buildStars(500, 47);
   assert.equal(a.length, 500 * 8);
   assert.deepEqual(Array.from(a), Array.from(b));
+});
+
+test('star colours are blackbodies at unit luminance, from the B-V temperature', () => {
+  // Ballesteros (2012): the Sun's B-V of 0.65 gives close to the IAU 5772 K
+  assert.ok(Math.abs(m.bvTemperature(0.65) - 5772) < 30, `${m.bvTemperature(0.65)} K`);
+  const luminance = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  for (const kelvin of [3000, 4500, 5772, 8000, 15000]) {
+    assert.ok(Math.abs(luminance(m.blackbodyRgb(kelvin)) - 1) < 1e-3, `luminance at ${kelvin} K`);
+  }
+  // a 6504 K blackbody sits next to the D65 white of sRGB
+  for (const channel of m.blackbodyRgb(6504)) assert.ok(Math.abs(channel - 1) < 0.05, `6504 K channel ${channel}`);
+  // chromaticity of CIE illuminant A (2856 K): x 0.4476, y 0.4074
+  const [r, g, b] = m.blackbodyRgb(2856);
+  const X = 0.4124 * r + 0.3576 * g + 0.1805 * b, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+  assert.ok(Math.abs(X / (X + Y + Z) - 0.4476) < 0.002 && Math.abs(Y / (X + Y + Z) - 0.4074) < 0.002);
+  // red stars redder than blue ones, without changing their brightness
+  const red = m.starColorFromBv(1.6), blue = m.starColorFromBv(-0.2);
+  assert.ok(red[0] > red[2] * 2 && blue[2] > blue[0] * 1.5);
+  assert.ok(Math.abs(luminance(red) - 1) < 0.01 && Math.abs(luminance(blue) - 1) < 0.01);
+});
+
+test('the extinction law and the galactic frame match their references', () => {
+  // Cardelli, Clayton & Mathis (1989): A_B / A_V = 1.324 at 440 nm, 1 in V
+  assert.ok(Math.abs(m.cardelliExtinction(440) - 1.324) < 0.005);
+  assert.ok(Math.abs(m.cardelliExtinction(549) - 1) < 0.005);
+  const lb = (ra, dec) => {
+    const g = m.equatorialToGalactic(ra, dec);
+    return [((Math.atan2(g[1], g[0]) / m.DEG) + 360) % 360, Math.asin(g[2]) / m.DEG];
+  };
+  // M31 (NED: l 121.1744, b -21.5729) and Sgr A* (l 359.9442, b -0.0462)
+  for (const [ra, dec, l, b] of [[10.684708, 41.26875, 121.1744, -21.5729], [266.416837, -29.007811, 359.9442, -0.0462]]) {
+    const [gl, gb] = lb(ra, dec);
+    assert.ok(Math.abs(((gl - l + 540) % 360) - 180) < 0.01 && Math.abs(gb - b) < 0.01, `${gl} ${gb}`);
+  }
+});
+
+test('nebulae of the baked sky sit on the stars that light them', () => {
+  const catalog = m.starCatalog();
+  const objects = m.deepSkyObjects();
+  const nearestBright = (ra, dec, magnitude) => {
+    let best = Infinity;
+    const r0 = ra * m.DEG, d0 = dec * m.DEG;
+    for (let k = 0; k < catalog.n; k++) {
+      if (catalog.mag[k] > magnitude) continue;
+      const c = Math.sin(d0) * Math.sin(catalog.dec[k]) + Math.cos(d0) * Math.cos(catalog.dec[k]) * Math.cos(catalog.ra[k] - r0);
+      best = Math.min(best, Math.acos(Math.min(1, c)) / m.DEG);
+    }
+    return best;
+  };
+  const find = (ra) => objects.find((o) => o.ra !== undefined && Math.abs(o.ra - ra) < 0.01);
+  // Orion Nebula on theta-1 Orionis C, Pleiades on Alcyone, Antares, rho Ophiuchi, Eta Carinae
+  for (const [ra, magnitude, within] of [[83.8221, 5.2, 0.03], [56.75, 3.0, 0.15], [247.352, 1.1, 0.01], [246.396, 5.1, 0.02], [161.285, 6.5, 0.25]]) {
+    const o = find(ra);
+    assert.ok(o, `object at RA ${ra}`);
+    const d = nearestBright(o.ra, o.dec, magnitude);
+    assert.ok(d < within, `RA ${ra}: nearest star brighter than ${magnitude} is ${d.toFixed(3)} deg away`);
+  }
+  // the table fits the shader's uniform block
+  assert.ok(objects.length <= m.DEEP_SKY_MAX);
+  assert.ok(objects.filter((o) => o.kind === 'dark').length <= 16);
+  const table = m.skyBakeTable();
+  assert.equal(table.length, (m.SKY_TABLE_HEADER + m.DEEP_SKY_MAX * 4) * 4);
+  assert.equal(table[20], objects.length);
+  assert.ok(table.every(Number.isFinite));
+  const shader = readFileSync(path.join(src, 'shader-sky.js'), 'utf8');
+  assert.match(shader, new RegExp(`head: array<vec4f, ${m.SKY_TABLE_HEADER}>, rows: array<vec4f, ${m.DEEP_SKY_MAX * 4}>`));
 });
 
 test('ring particles stay inside the ring regions and avoid Saturn gaps', () => {

@@ -10,6 +10,10 @@
 const W_SKY_COMMON = W_LIB + /*wgsl*/`
 struct SKY { g0: vec4f, g1: vec4f, g2: vec4f, face: f32, res: f32, q: f32 };
 @group(0) @binding(0) var<uniform> sk: SKY;
+// skyBakeTable() in stars.js: channel extinction, population colours, count,
+// then four vec4 per object (deepSkyTable())
+struct SkyTable { head: array<vec4f, 6>, rows: array<vec4f, 192> };
+@group(0) @binding(2) var<uniform> st: SkyTable;
 fn faceDir(uv: vec2f, face: u32) -> vec3f {
   if (face == 0u) { return normalize(vec3f(1.0, -uv.y, -uv.x)); }
   if (face == 1u) { return normalize(vec3f(-1.0, -uv.y, uv.x)); }
@@ -18,50 +22,112 @@ fn faceDir(uv: vec2f, face: u32) -> vec3f {
   if (face == 4u) { return normalize(vec3f(uv.x, -uv.y, 1.0)); }
   return normalize(vec3f(-uv.x, -uv.y, -1.0));
 }
+// The Galaxy seen from the Sun, integrated along each line of sight once at
+// startup. Lengths in kpc, from Bland-Hawthorn & Gerhard (2016, ARA&A 54,
+// 529) unless noted: the Sun 8.2 kpc from the centre and 25 pc above the
+// plane; a thin disc of scale length 2.6 and height 0.30, a thick disc of
+// 2.0 and 0.9; a boxy bar (the G2 model of Dwek et al. 1995, ApJ 445, 716:
+// 1.58 x 0.62 x 0.43 kpc) at 27 deg to the Sun-centre line, near end at
+// l > 0; dust of scale length 0.28 and height 0.0157 solar radii (Drimmel &
+// Spergel 2001, ApJ 556, 181), 1.5 mag of V extinction per kpc near the Sun,
+// reddening each channel by the Cardelli law; four logarithmic arms of pitch
+// 12.8 deg (Vallee 2008, AJ 135, 1301), the Sagittarius arm crossing the
+// line to the centre 1.3 kpc inside the Sun, holding young stars, dust and
+// ionised gas. Light from the nearest few hundred parsecs is left out: those
+// stars are drawn as points. Nearby dark clouds dim only what lies behind
+// them. The patchiness of dust and star clouds is noise in direction, larger
+// near the Sun than far away.
+const GAL_STEPS = 48;
+const GAL_S0 = 0.03;
+const GAL_LOG_SPAN = 6.9077553; // ln(30 kpc / 0.03 kpc)
+const R_SUN = 8.2;
+const Z_SUN = 0.025;
+const BAR_COS = 0.8910065; // 27 deg
+const BAR_SIN = 0.4539905;
+const ARM_TAN = 0.2272; // tan(12.8 deg)
+const ARM_PHASE = -3.0389; // 4 ln(6.9 / 8.2) / tan(12.8 deg)
+const DUST_KAPPA = 1.381; // V optical depth per kpc at the Sun (1.5 mag)
+const LOS_RADIANCE = 0.006; // display radiance of the integral (S10_RADIANCE scale)
 fn galaxy(dir: vec3f) -> vec3f {
   let g = vec3f(dot(sk.g0.xyz, dir), dot(sk.g1.xyz, dir), dot(sk.g2.xyz, dir));
-  let lat = asin(clamp(g.z, -1.0, 1.0));
-  let lon = atan2(g.y, g.x);
-  let core = exp(-pow(abs(lat) / 0.072, 1.42));
-  let disk = exp(-pow(abs(lat) / 0.23, 1.9));
-  let halo = exp(-sqr(abs(lat) / 0.58));
-  let bulge = exp(-pow(length(vec2f(dlon(lon, 0.0), lat * 1.6)) / 0.34, 1.65));
-  let clump = fbm(g * 6.8 + vec3f(2.1, 7.4, 3.2), 5);
-  let clump2 = fbm(g * vec3f(19.0, 19.0, 29.0) + vec3f(9.0, 1.0, 4.0), 4);
-  let clump3 = fbm(g * vec3f(58.0, 58.0, 86.0) + vec3f(1.0, 5.0, 8.0), 3);
-  let starCloud = fbm(g * vec3f(135.0, 135.0, 195.0) + vec3f(4.2, 1.8, 6.7), 3);
-  let cloud = 0.16 + 0.95 * clump + 0.48 * clump2 + 0.24 * clump3 + 0.16 * starCloud;
-  // domain-warped filamentary dust lanes to avoid blobby low-frequency patches
-  let dw = vec3f(fbm(g * vec3f(6.5, 6.5, 11.0) + 1.3, 3), fbm(g * vec3f(6.5, 6.5, 11.0) + 7.9, 3), fbm(g * vec3f(6.5, 6.5, 11.0) + 14.2, 3)) - 0.5;
-  let gw = g + dw * 0.18;
-  let dust = fbm(gw * vec3f(14.0, 14.0, 28.0) + vec3f(4.0, 9.0, 2.0), 5);
-  let dustFine = ridged(gw * vec3f(34.0, 34.0, 62.0) + vec3f(2.0, 5.0, 8.0), 3, 0.004);
-  let lane = pow(clamp01((dust - 0.36) / 0.52), 1.45) * (0.28 + 0.72 * core + 0.35 * disk);
-  let laneFine = smoothstep(0.46, 0.88, dustFine) * (0.22 + 0.78 * core);
-  let rift = exp(-sqr(dlon(lon, 0.30) / 0.62)) * exp(-sqr(lat / 0.055));
-  let coal = exp(-sqr(length(vec2f(dlon(lon, -0.62) / 0.19, lat / 0.12))));
-  let ext = clamp(lane * 0.58 + laneFine * 0.20 + rift * 0.48 + coal * 0.54, 0.0, 0.82);
-  let bright = (core * 0.46 + disk * 0.22 + halo * 0.060) * cloud
-    + bulge * 0.70 + core * 0.11 + starCloud * 0.030 * disk;
-  let vis = bright * (1.0 - ext * 0.82);
-  let warm = mix(vec3f(0.54, 0.68, 1.0), vec3f(1.0, 0.88, 0.70), clamp(core * 0.42 + bulge * 0.72, 0.0, 1.0));
-  let hii = smoothstep(0.68, 0.90, clump2) * exp(-sqr(abs(lat) / 0.045)) * (0.55 + 0.45 * sin(lon * 7.0 + clump3 * 8.0));
-  let lmc = exp(-sqr(length(vec2f(dot(dir, vec3f(-0.45, 0.03, -0.89)), dot(dir, vec3f(0.10, -0.80, -0.42))) - vec2f(0.13, 0.02)) / 0.050)) * (0.65 + 0.7 * clump2);
-  let smc = exp(-sqr(length(vec2f(dot(dir, vec3f(-0.38, 0.20, -0.90)), dot(dir, vec3f(-0.12, -0.85, -0.50))) - vec2f(-0.20, -0.10)) / 0.038)) * (0.65 + 0.7 * clump3);
-  let m31D = normalize(vec3f(0.84, 0.37, 0.39));
-  let m31Off = dir - m31D * dot(dir, m31D);
-  let m31 = exp(-pow(length(vec2f(dot(m31Off, vec3f(-0.4, 0.9, 0.0)), dot(m31Off, vec3f(0.3, 0.1, -0.95)) * 3.1)) / 0.028, 1.7)) * step(0.94, dot(dir, m31D));
-  let m42D = normalize(vec3f(0.15, 0.87, -0.47));
-  let m42 = exp(-pow(length(dir - m42D) / 0.016, 1.7)) * (0.55 + 0.45 * clump2);
-  let m45D = normalize(vec3f(0.51, 0.85, 0.07));
-  let m45 = exp(-sqr(length(dir - m45D) / 0.018));
-  return warm * vis * 0.0460
-    + vec3f(0.40, 0.55, 0.95) * (disk * 0.11 + halo * 0.052) * cloud * 0.0072
-    + vec3f(0.78, 0.84, 1.0) * (lmc * 0.90 + smc * 0.55) * 0.0032
-    + vec3f(1.0, 0.91, 0.76) * m31 * 0.0055
-    + vec3f(0.95, 0.45, 0.72) * m42 * 0.0065
-    + vec3f(0.58, 0.78, 1.0) * m45 * 0.0050
-    + vec3f(1.0, 0.34, 0.42) * hii * 0.0045;
+  let kext = st.head[0].xyz;
+  let cDisk = st.head[1].xyz;
+  let cOld = st.head[2].xyz;
+  let cYoung = st.head[3].xyz;
+  let cHii = st.head[4].xyz;
+  // patchy dust, star clouds and ionised gas: noise in direction, stretched
+  // along the plane, its domain slightly warped
+  let ws = vec3f(5.0, 5.0, 8.0);
+  let gw = g + (vec3f(fbm(g * ws + 1.3, 3), fbm(g * ws + 7.9, 3), fbm(g * ws + 14.2, 3)) - 0.5) * 0.12;
+  let nNear = fbm(gw * vec3f(5.0, 5.0, 13.0) + vec3f(4.0, 9.0, 2.0), 5);
+  let nFar = fbm(gw * vec3f(34.0, 34.0, 61.0) + vec3f(2.0, 5.0, 8.0), 5);
+  let fil = ridged(gw * vec3f(36.0, 36.0, 90.0) + vec3f(9.0, 3.0, 1.0), 3, 0.0);
+  let nearPatch = 3.2 * pow(clamp01((nNear - 0.42) * 2.6), 1.5);
+  let farPatch = 0.6 + 2.8 * pow(clamp01((nFar - 0.35) * 2.0), 2.5) * (0.75 + 0.5 * fil);
+  let darkShape = clamp01(0.2 + 1.6 * (fbm(gw * vec3f(24.0, 24.0, 30.0) + vec3f(3.1, 4.1, 5.9), 4) - 0.25));
+  let clouds = 0.5 + 0.8 * fbm(g * vec3f(26.0, 26.0, 47.0) + vec3f(3.3, 8.1, 0.7), 5)
+    + 0.6 * fbm(g * vec3f(90.0, 90.0, 150.0) + vec3f(1.1, 2.2, 3.3), 3)
+    + 0.45 * fbm(g * vec3f(280.0, 280.0, 400.0) + vec3f(5.1, 0.2, 7.3), 2);
+  let hiiPatch = sqr(clamp01((fbm(g * vec3f(30.0, 30.0, 60.0) + vec3f(7.7, 1.2, 4.4), 4) - 0.45) * 3.5));
+
+  // named objects: light added on top, dark clouds kept for the integral
+  var light = vec3f(0.0);
+  var darkTau: array<f32, 16>;
+  var darkKpc: array<f32, 16>;
+  var nDark = 0;
+  let count = i32(st.head[5].x);
+  for (var i = 0; i < count; i++) {
+    let c = st.rows[i * 4];
+    let a = st.rows[i * 4 + 1];
+    let b = st.rows[i * 4 + 2];
+    let k = st.rows[i * 4 + 3];
+    if (dot(g, c.xyz) < b.w) { continue; }
+    let u = dot(g, a.xyz);
+    let v = dot(g, b.xyz);
+    let r2 = u * u + v * v;
+    var profile = exp(-0.5 * r2);
+    if (a.w > 1.5) { profile = exp(-0.5 * sqr((sqrt(r2) - 1.0) / max(k.w, 1e-3))); }
+    else if (a.w > 0.5) { profile = exp(-sqrt(r2)); }
+    if (c.w > 0.5) {
+      if (nDark < 16) { darkTau[nDark] = k.x * profile * darkShape * 1.5; darkKpc[nDark] = k.w; nDark++; }
+    } else {
+      light += k.xyz * profile;
+    }
+  }
+
+  var tau = 0.0;
+  var col = vec3f(0.0);
+  var sPrev = 0.0;
+  for (var j = 0; j < GAL_STEPS; j++) {
+    let s = GAL_S0 * exp(GAL_LOG_SPAN * (f32(j) + 0.5) / f32(GAL_STEPS));
+    let sNext = GAL_S0 * exp(GAL_LOG_SPAN * f32(j + 1) / f32(GAL_STEPS));
+    let ds = sNext - sPrev;
+    let p = vec3f(s * g.x - R_SUN, s * g.y, s * g.z + Z_SUN);
+    let R = max(length(p.xy), 0.05);
+    let az = abs(p.z);
+    let arm = sqr(sqr(0.5 + 0.5 * cos(4.0 * (atan2(p.y, -p.x) + log(R / R_SUN) / ARM_TAN) - ARM_PHASE)));
+    let inner = 1.0 - exp(-sqr(R / 3.0));
+    let resolved = smoothstep(0.35, 1.5, s);
+    let thin = resolved * exp(-(R - R_SUN) / 2.6 - az / 0.30) * inner;
+    let thick = resolved * 0.03 * exp(-(R - R_SUN) / 2.0 - az / 0.9);
+    let ba = -p.x * BAR_COS + p.y * BAR_SIN;
+    let bc = p.x * BAR_SIN + p.y * BAR_COS;
+    let rs2 = sqrt(sqr(sqr(ba / 1.58) + sqr(bc / 0.62)) + sqr(sqr(p.z / 0.43)));
+    let bulge = 100.0 * exp(-0.5 * rs2);
+    let clump = mix(1.0, clouds, smoothstep(0.3, 2.0, s));
+    let young = 0.25 * thin * (0.2 + 1.2 * arm) * exp(az * (1.0 / 0.30 - 1.0 / 0.10));
+    let dust = exp(-(R - R_SUN) / 2.3 - az / 0.134) * (0.5 + 1.2 * arm) * (1.0 - exp(-sqr(R / 2.5)));
+    var dtau = DUST_KAPPA * dust * mix(nearPatch, farPatch, smoothstep(0.15, 0.8, s)) * ds;
+    for (var m = 0; m < nDark; m++) {
+      if (darkKpc[m] >= sPrev && darkKpc[m] < sNext) { dtau += darkTau[m]; }
+    }
+    let hii = 0.6 * arm * arm * exp(-(R - R_SUN) / 3.5 - az / 0.06) * hiiPatch * inner * smoothstep(0.4, 1.5, s);
+    let emit = (thin + thick) * clump * cDisk + young * clump * cYoung + bulge * cOld + hii * cHii;
+    col += emit * exp(-(tau + 0.5 * dtau) * kext) * ds;
+    tau += dtau;
+    sPrev = sNext;
+  }
+  return col * LOS_RADIANCE + light;
 }
 `;
 

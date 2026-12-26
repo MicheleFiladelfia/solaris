@@ -64,6 +64,13 @@ function generateSkyMipChain(encoder, texture, baseLayer, mipCount) {
 /** Bake all six faces of the Milky Way cubemap, then their mips. */
 function bakeSkyCubemap() {
   const encoder = device.createCommandEncoder();
+  // colours, extinction law and the nebulae, galaxies and dark clouds
+  const table = skyBakeTable();
+  const tableBuffer = device.createBuffer({
+    size: table.byteLength,
+    usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST,
+  });
+  gpuQueue.writeBuffer(tableBuffer, 0, table);
 
   for (let face = 0; face < 6; face++) {
     // The bake shader receives the galactic basis in 3×vec4 + face/resolution.
@@ -90,6 +97,7 @@ function bakeSkyCubemap() {
       entries: [
         { binding: 0, resource: { buffer: faceUniformBuffer } },
         { binding: 1, resource: faceView },
+        { binding: 2, resource: { buffer: tableBuffer } },
       ],
     });
 
