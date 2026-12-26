@@ -25,6 +25,7 @@ function toggleInfoCard() {
 
 function toggleCinematicOrbit() {
   stopTour();
+  eventLook = -1; // the orbit faces the focused world, not an event's target
   if (!cinematicOrbitTime && freeView) {
     const sysIdx = activeSystemFocus();
     if (sysIdx >= 0) focus = sysIdx;

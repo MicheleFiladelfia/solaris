@@ -356,6 +356,7 @@ function diveIntoRings() {
   const at = (r, a, h) => [0, 1, 2].map((i) => body.pos[i]
     + body.R * (radial[i] * r + along[i] * a + pole[i] * side * h));
   focus = index;
+  eventLook = -1;
   travel = null;
   cinematicOrbitTime = 0;
   followFocus = true;
@@ -603,6 +604,8 @@ function toggleFreeView() {
   freeView = on;
   followFocus = !on;
   cinematicOrbitTime = 0;
+  // an event view ends here: free view exposes for the nearest world
+  eventLook = -1;
   if (on) travel = null;
   showToast(on ? T(touchDevice ? 'freeOnTouch' : 'freeOn') : T('freeOff'), 3200);
   applyBodyClass();

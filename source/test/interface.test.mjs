@@ -84,3 +84,25 @@ test('a sideways scroll neither zooms nor ends the tour; Shift+wheel still zooms
   assert.ok(run('zooms[0]') < 0, 'wheel down moves away');
   assert.equal(run('tour'), null);
 });
+
+const EVENT_VIEW = `
+  let focus = 3, eventLook = 7, freeView = false, followFocus = true, cinematicOrbitTime = 0, travel = null, tour = null;
+  let touchDevice = false;
+  const camera = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, velocityX: 0, velocityY: 0, velocityZ: 0 };
+  const BODY = [{ id: 'sun', pos: [0, 0, 0], R: 109 }, { id: 'saturn', pos: [1e4, 0, 0], R: 9.1 }];
+  const stopTour = () => {}, showToast = () => {}, T = (key) => key, applyBodyClass = () => {}, updateHud = () => {};
+  const bodyPole = () => [0, 0, 1];
+  const sunwardDirection = () => [-1, 0, 0];
+  const activeSystemFocus = () => 3;
+`;
+
+test('leaving an event view hands the exposure back to the world in view', () => {
+  // the exposure follows an event's target while it is in frame (exposureSubject)
+  // and free view skips its nearest-world exposure while one is set
+  for (const command of ['toggleFreeView()', 'diveIntoRings()', 'toggleCinematicOrbit()']) {
+    const run = load(['constants.js', 'math.js', 'camera.js', 'keyboard.js'], EVENT_VIEW);
+    run(command);
+    assert.equal(run('eventLook'), -1, command);
+  }
+  assert.match(readFileSync(path.join(src, 'tour.js'), 'utf8'), /function startTour\(\) \{[^}]*\n {2}eventLook = -1;/);
+});
