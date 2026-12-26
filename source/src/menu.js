@@ -39,6 +39,8 @@ function setMenuOpen(open) {
  * transparent ones would still be pressed by a click on the view.
  */
 function applyBodyClass() {
+  // after a fatal error the page shows only the message (showFatalError)
+  if (deviceDead) return;
   bodyElement.className = (menuOpen ? 'm' : 'g')
     + (photoMode && !menuOpen ? ' photo' : '')
     + (tour && !menuOpen ? ' tour' + (tour.preparing ? ' tp' : '') + (tour.labels ? ' tl' : '') + (tour.speed >= 5 ? ' tq' : '') : '')

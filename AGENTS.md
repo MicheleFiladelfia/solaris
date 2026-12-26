@@ -15,6 +15,7 @@ npm ci
 npm test
 npm run build    # regenerates ../index.html
 npm run check    # fails if index.html is stale
+npm run wgsl     # validates every WGSL module and variant with naga (cargo install naga-cli)
 
 # Headless screenshots (needs Chrome)
 node ../tools/shoot.mjs --url "file://$(pwd)/../index.html?shot=1" --out ../shots \
@@ -34,8 +35,8 @@ node ../tools/bench.mjs --a old.html --b new.html --poses marsclose,earthclose -
 5. The repository is public: no local paths, email addresses, credentials or personal notes. Nothing may depend on the machine it was written on: no GPU or computer names, no measured times in docs or comments, no constants tuned to one GPU or display. What depends on speed is measured at runtime, on the viewer's machine.
 6. Stay deterministic: `createRandom(seed)`, never `Math.random()`, for belts, stars and rings. The simulation runs on `clock.simDays`, never on `performance.now()`.
 7. Cite a source for every physical constant, and cover changes to physical data with an accuracy test.
-8. Nothing is allocated in the frame loop: no buffers, textures, `map`, `filter` or `console.log`.
-9. Fix every WGSL error and warning that `createShaderModule` logs.
+8. Nothing is allocated in the frame loop: no buffers, textures, `map`, `filter` or `console.log`. `test/frame-alloc.test.mjs` scans the functions that run every frame: list a new one there.
+9. Fix every WGSL error and warning that `createShaderModule` logs, and keep `npm run wgsl` clean. A new pipeline goes into `MODULES` in `tools/wgsl.mjs`.
 10. Commits are small and in the imperative: `fix(belt): ...`, `perf(post): ...`, `docs: ...`. Commit `f4f4aa8` is the rollback baseline: keep it in the history.
 
 ## Map
@@ -43,20 +44,23 @@ node ../tools/bench.mjs --a old.html --b new.html --poses marsclose,earthclose -
 | Where | What |
 | :--- | :--- |
 | `source/build.mjs`, `source/template.html` | Bundler; HTML, CSS and HUD markup |
+| `quality.js`, `constants.js`, `math.js`, `time.js` | Presets and link switches, constants, maths and seeded random, clock and dates |
 | `data.js`, `bodies.js`, `events.js` | Physical data, construction of `BODY[]`, dated phenomena |
 | `kepler.js`, `vsop87*.js`, `lunar.js`, `moon-ephemeris.js`, `saturnian.js`, `eclipse.js`, `ephemeris.js` | Orbital theory, positions, rotations, light time |
-| `orbits.js`, `belts.js`, `rings.js`, `stars.js` | Orbit lines, asteroid belts, ring profile, star field |
+| `orbits.js`, `belts.js`, `rings.js`, `star-catalog.js`, `stars.js` | Orbit lines, asteroid belts, ring profile, star catalogue and star field |
+| `landmap.js`, `land.js` | Earth's land mask (generated) and its distance texture |
 | `shader-*.js` | WGSL: `lib` (shared), `bodies` (surfaces, glow, rings), `sun`, `scene` (orbits, belts, markers), `sky`, `post` |
 | `surface-bake.js`, `field-bake.js`, `sky.js` | Cubemaps baked at runtime |
-| `gpu-*.js`, `render-targets.js`, `renderer.js`, `quality.js` | GPU resources, render passes, presets |
-| `scene-instances.js`, `scene-uniforms.js` | Per-body records and the uniform block |
-| `camera.js`, `pointer.js`, `keyboard.js`, `menu.js` | Camera and input |
-| `labels.js`, `hud.js`, `panels.js`, `minimap.js`, `actions.js` | Interface |
-| `tour.js`, `dissolve.js`, `music.js`, `audio.js` | Cinematic tour, score, ambience |
+| `gpu.js`, `gpu-*.js`, `render-targets.js`, `renderer.js`, `dissolve.js` | Device, GPU resources, render passes, the tour's cross-dissolve |
+| `app-state.js`, `scene-instances.js`, `scene-uniforms.js` | Shared state; per-body records and the uniform block |
+| `camera.js`, `body-pose.js`, `pointer.js`, `keyboard.js`, `input.js`, `menu.js` | Camera, framing of a world, input |
+| `i18n.js`, `dom.js`, `labels.js`, `hud.js`, `panels.js`, `minimap.js`, `actions.js` | Strings, page shell, labels, HUD, panels, minimap, commands |
+| `tour.js`, `music.js`, `audio.js` | Cinematic tour, score, ambience |
 | `shots.js`, `main.js` | Test hooks (`window.__*`), frame loop |
 
 The files in `source/src` are not ES modules: they are concatenated and share one scope. Their order is
-`FILES` in `build.mjs`; put a new file after everything it uses, and avoid duplicate names.
+`FILES` in `build.mjs`; put a new file after everything it uses, and avoid duplicate names. A new file also goes
+into the map above and the tree in `docs/TECHNICAL.md`.
 
 Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` → `updateExposure()` →
 `fillSceneBuffers()` and `updateFrameUniforms()` → scene pass → bloom → composite.
@@ -83,7 +87,7 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 - Guard `pow` of a negative number, `normalize(0)` and `exp` of a large positive one: a single NaN spreads through the bloom as a black block.
 - Do not interpolate `${}` inside a `/*wgsl*/` literal: the minifier stops at the nested backtick. The last line of an array with a `//` comment must close on a new line.
 - `vnoise` must keep the order of operations of `hash13`: an algebraically equal form moves the clouds.
-- Isolate a problem with `?dbg=`: `nosky`, `nostars`, `nobody`, `noglow`, `noring`, `noringpart`, `noorbit`, `nobelt`, `nopost`, `nobloom`, `noshadow`, `nocloud`, `nohiz`, `nobake`, `bakeview`, `novariant`, `face`.
+- Isolate a problem with `?dbg=`: `nosky`, `nostars`, `nobody`, `noglow`, `noring`, `noringpart`, `noorbit`, `nobelt`, `nopost`, `nobloom`, `noshadow`, `nocaster`, `nocloud`, `nomarker`, `nohiz`, `nobake`, `bakeview`, `nofield`, `novariant`, `face` (the sky cubemap's first face).
 
 ### Baked surfaces
 
@@ -114,11 +118,12 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 2. Shaders: `surf()`, then `W_GLOW` and `W_RING` if it has an atmosphere or rings.
 3. `i18n.js`, picker group, an entry in `SHOT_POSES`.
 4. Tests for elements, pose and names.
-5. The number of worlds in `README.md`, `template.html`, `i18n.js` and `docs/TECHNICAL.md`.
+5. The number of worlds (and of moons or probes) in `README.md`, `template.html`, `i18n.js`, `docs/TECHNICAL.md` and `docs/CONTROLS.md`; `test/docs.test.mjs` checks them.
 
 ## Interface
 
 - Markup and CSS are in `template.html`; buttons are wired with `bindButton()` in `keyboard.js`.
+- A new key or link parameter goes into `docs/CONTROLS.md` (and a key into `keys` and `tips` in `i18n.js`), a new `?dbg=` switch into the list under Shaders. `test/docs.test.mjs` compares them with the code.
 - Keep the text plain: the name of a thing, a measurement, a verifiable fact. No exclamation marks, punchlines or invitations.
 - Never read layout (`clientWidth`, `getBoundingClientRect`) in the frame loop. Sizes come from `viewCssWidth`/`viewCssHeight` and `ResizeObserver`s. Write to the DOM only when something changed (`setText`, `setHtml`).
 - Keep `aria-*` attributes, visible focus, 44 px touch targets and `prefers-reduced-motion`.
@@ -159,11 +164,12 @@ Each frame: `updateWorld(days)` → `followFocusedBody()` → `updateCamera()` �
 
 - Look at two or more headless poses for a visual change, and at the page in a browser for the interface. `SHOT_POSES` has 100 poses; `tour:<t>` renders the tour at second `t`.
 - Useful hooks: `__info()`, `__dbg()`, `__day(iso)`, `__place(id, a, b, c)`, `__look(yaw, pitch, fov, x, y, z)`, `__ring(r, h)`, `__anim(s)`, `__sunVis()`. Call `__day` before `__place`.
-- CI runs the tests and the build check, not the screenshots: its runners have no GPU.
+- CI runs the tests, the build check and `npm run wgsl`, not the screenshots: its runners have no GPU. naga does not check the uniformity of derivatives in fragment shaders; Tint does.
 
 ## Publishing
 
 - A push to `main` runs the tests and deploys `index.html` to GitHub Pages (`pages.yml`), which also makes the link-preview addresses absolute. If those tags change in the template, update its `sed` commands.
-- `build.mjs` puts `LICENSE` and `THIRD_PARTY_NOTICES.md` at the top of the page, as the licence of `astronomia` requires. They cannot contain `--` followed by `>`.
+- `build.mjs` puts `LICENSE` and `THIRD_PARTY_NOTICES.md` at the top of the page, as the licence of `astronomia` requires, right after `<meta charset>`: the encoding must be declared in the first 1024 bytes. They cannot contain `--` followed by `>`.
+- The page carries a Content-Security-Policy with the hashes of its one inline script and stylesheet, computed by `build.mjs`. Nothing else runs or loads: no `eval`, fetches, workers, `style` attributes or inline event handlers (`element.style` is allowed). A test lists what it forbids and replays the `sed` of `pages.yml` on the hashes.
 - Gallery photos are `__photo()` shots scaled to 1600×900, taken with `?shot=1&dbg=nohiz` and `__photoMode(true)`. Without `nohiz` the depth of field doubles the subject's edges.
 - The README gallery is a one-row table. The `&numsp;` spaces keep the photos wide so that GitHub scrolls it.

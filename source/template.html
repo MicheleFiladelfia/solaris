@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="/*CSP*/">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000000">
@@ -154,6 +155,7 @@ body.g #lab{opacity:1}
   font:400 13px/1.6 ui-sans-serif,-apple-system,sans-serif;color:#b8b1a7;border:1px solid #ffffff1a;padding:26px 28px;
   background:rgba(8,9,12,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:2px;box-shadow:0 32px 96px #000c}
 #w.on{display:block}
+.ns{position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:#000;color:#eae6df;padding:24px;text-align:center}
 #wt{margin:0 0 8px;font:300 22px/1.15 ui-sans-serif,-apple-system,sans-serif;color:#f3efe7}
 #wm{margin:0 0 10px;color:#ff9b8a;font:400 12px/1.5 ui-monospace,monospace}
 #wh{margin:0 0 18px;font-size:12px;color:#9b948a}
@@ -209,7 +211,7 @@ body.tour #tourbar{opacity:1}
 #tourspeed{position:fixed;left:50%;top:max(calc(4.75vh - 15px),env(safe-area-inset-top));transform:translateX(-50%);z-index:5;display:flex;gap:4px;opacity:0;visibility:hidden;transition:opacity 1s,visibility 1s}
 body.tour #tourspeed{opacity:.72;visibility:visible}
 body.tour #tourspeed:hover,body.tour #tourspeed:focus-within{opacity:1}
-#tourspeed button{all:unset;box-sizing:border-box;min-width:44px;min-height:30px;padding:0 10px;display:grid;place-items:center;font:500 10px/1 ui-monospace,monospace;letter-spacing:.16em;color:#8f887e;border:1px solid #ffffff1a;border-radius:2px;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
+#tourspeed button{all:unset;box-sizing:border-box;min-width:44px;min-height:30px;padding:0 10px;display:grid;place-items:center;font:500 10px/1 ui-monospace,monospace;letter-spacing:.16em;color:#a8a196;border:1px solid #ffffff1a;border-radius:2px;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
 #tourspeed button:hover{color:#f4efe7;border-color:#ffffff44}
 #tourspeed button[aria-pressed=true]{color:#ffd9a8;border-color:#ffb76599;background:#ffb7651c}
 #tourspeed button:focus-visible{outline:2px solid #ffb765;outline-offset:2px}
@@ -269,7 +271,7 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   :is(#d,#dtour) span{transition:none}
   :is(#d,#dtour):hover span{width:16px}
   :is(#d,#dtour,.q button,.hb,.tb):active{transform:none}
-  #l,#u,#hud,#tip,#v,#lab,#map,.pop,#touch,#toast{transition:none}
+  #l,#u,#hud,#tip,#v,#lab,#map,.pop,#touch,#toast,.lbx,.skip{transition:none}
 }
 </style>
 </head>
@@ -277,15 +279,15 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 <a class="skip" href="#hud">Skip to controls</a>
 <canvas id="c" role="img" aria-label="Interactive 3D solar system. Use Tab for the world picker and Shift+Tab for the buttons."></canvas>
 <div id="v"></div>
-<div id="lab"></div>
+<div id="lab" inert></div>
 
 <div id="l"><div class="wrap">
   <div class="k" id="lk">Solaris · procedural ephemeris engine</div>
-  <div id="b" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+  <div id="b" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
   <div id="s" role="status" aria-live="polite">Waking the graphics device…</div>
 </div></div>
 
-<div id="u" role="dialog" aria-modal="true" aria-labelledby="ut"><div class="card">
+<div id="u" role="dialog" aria-modal="true" aria-labelledby="ut" inert><div class="card">
   <div class="br" id="brand">WebGPU · no assets · one file</div>
   <h1 id="ut">Solar<b>is</b></h1>
   <p class="sub" id="usub">An ultrarealistic solar system, computed from Keplerian elements and procedural matter. Every world is drawn from mathematics — no textures, no models, no engine.</p>
@@ -307,24 +309,24 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   <div class="ft" id="ft">Scale: body sizes and moon distances are true; heliocentric distances are compressed by default (toggle <b>V</b> for 1:1 scale). Orbits, IAU poles, planet phases and eclipses are approximate.</div>
 </div></div>
 
-<div id="hud" tabindex="-1">
-  <div class="t"><span id="dt">—</span><input id="dp" type="date" min="1800-01-01" max="2100-01-01" aria-label="Jump to date"><button id="bn" class="hb" type="button" title="Jump to real-time UTC (T)" aria-keyshortcuts="T">Now</button><button id="bev" class="hb" type="button" title="Astronomical events" aria-haspopup="dialog" aria-expanded="false">Events</button></div>
-  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (- / ,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" aria-keyshortcuts="P" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (+ / .)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (- / +)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-keyshortcuts="Tab Control+K Meta+K" aria-haspopup="dialog" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button><span class="mt"><span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></span></div>
+<div id="hud" tabindex="-1" inert>
+  <div class="t"><span id="dt">—</span><input id="dp" type="date" min="1800-01-01" max="2100-01-01" aria-label="Jump to date"><button id="bn" class="hb" type="button" title="Jump to real-time UTC (T)" aria-keyshortcuts="T">Now</button><button id="bev" class="hb" type="button" title="Astronomical events" aria-haspopup="dialog" aria-controls="evp" aria-expanded="false">Events</button></div>
+  <div class="r"><button id="bslow" class="hb nav" type="button" aria-label="Slower time" title="Slower / reverse time (- / ,)">«</button><button id="bpause" class="hb nav" type="button" aria-label="Pause or resume time" aria-keyshortcuts="P" title="Pause / resume time (P)">❚❚</button><button id="bfast" class="hb nav" type="button" aria-label="Faster time" title="Faster time (+ / .)">»</button><button id="sp" class="hb" type="button" title="Cycle time speed (- / +)">real time</button> · <button id="bp" class="hb nav" type="button" aria-label="Previous world">‹</button><button id="fo" class="hb w" type="button" title="Open world picker (Tab)" aria-keyshortcuts="Tab Control+K Meta+K" aria-haspopup="dialog" aria-controls="pick" aria-expanded="false">Saturn</button><button id="bnx" class="hb nav" type="button" aria-label="Next world">›</button><span class="mt"><span id="scalet" class="meta" title="Current distance scale">CINEMATIC</span> · <span id="fovt" class="meta">50°</span> · <span id="distt" class="meta">—</span></span></div>
 </div>
-<div id="pick" class="pop" role="region" aria-label="World picker">
+<div id="pick" class="pop" role="dialog" aria-label="World picker" inert>
   <input id="pks" type="search" aria-label="Search worlds and spacecraft" placeholder="Search 66 worlds &amp; probes…">
   <div id="pkl"></div>
 </div>
-<div id="evp" class="pop" role="region" aria-label="Astronomical events">
+<div id="evp" class="pop" role="dialog" aria-label="Astronomical events" inert>
   <div id="evl"></div>
 </div>
-<div id="card" class="pop" role="region" aria-label="World scientific info">
+<div id="card" class="pop" role="region" aria-label="World scientific info" inert>
   <div class="ch"><b id="cn">Saturn</b><span id="ct">Gas Giant</span></div>
   <div class="cg" id="cg"></div>
   <div class="cm" id="cmoons"><label id="cmlab">Moons</label><div class="cml" id="cmlist"></div></div>
 </div>
-<canvas id="map" width="164" height="164" tabindex="0" aria-label="Solar system minimap. Press Enter to open the world picker."></canvas>
-<div id="tip">
+<canvas id="map" width="164" height="164" tabindex="0" role="button" aria-haspopup="dialog" inert aria-label="Solar system minimap. Press Enter to open the world picker."></canvas>
+<div id="tip" inert>
   <span class="hint" id="hint"><b>WASD</b> fly · <b>RMB</b> orbit · <b>Tab</b> worlds · <b>Z/X</b> FOV ·</span>
   <button id="to" class="tb on" type="button" aria-pressed="true" title="Toggle orbits (O)" aria-keyshortcuts="O">Orbits</button>
   <button id="tl" class="tb on" type="button" aria-pressed="true" title="Show or hide names (L)" aria-keyshortcuts="L">Names</button>
@@ -338,12 +340,12 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
   <button id="ts" class="tb on" type="button" aria-pressed="true" title="Toggle sound (M)" aria-keyshortcuts="M">Sound</button>
   <button id="tu" class="tb" type="button" title="Menu (Esc)" aria-keyshortcuts="Escape" aria-expanded="true">Menu</button>
 </div>
-<div id="photobar" role="region" aria-label="Photo mode controls">
+<div id="photobar" role="region" aria-label="Photo mode controls" inert>
   <button id="tfi" class="tb" type="button" title="Next filter: none, mono, warm, cool (U)" aria-keyshortcuts="U">Filter (U)</button>
   <button id="tk" class="tb" type="button" title="Save high-res PNG snapshot (K)" aria-keyshortcuts="K">Snap (K)</button>
-  <button id="texit" class="tb" type="button" title="Exit photo mode (F / Esc)">Exit</button>
+  <button id="texit" class="tb" type="button" title="Exit photo mode (F / Esc)" aria-keyshortcuts="F Escape">Exit</button>
 </div>
-<div id="touch" role="group" aria-label="Touch flight controls">
+<div id="touch" role="group" aria-label="Touch flight controls" inert>
   <button type="button" tabindex="-1" data-k="u" aria-label="Ascend">＋</button>
   <button type="button" tabindex="-1" data-k="f" aria-label="Forward">▲</button>
   <button type="button" tabindex="-1" data-k="d" aria-label="Descend">−</button>
@@ -362,8 +364,8 @@ body.g.fv #touch{opacity:1;pointer-events:auto}
 <div id="odo" aria-hidden="true"><span><span id="odokey">Light from the Sun </span><b id="odolight"></b></span><span id="odoau"></span><span id="odowarp"></span></div>
 <div id="sr" class="sr" role="status" aria-live="polite"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="w" role="alert"><h2 id="wt">WebGPU required</h2><p id="wm">This browser does not offer WebGPU.</p><p id="wh"></p><div class="wa"><button id="wr" type="button">Reload</button><button id="wl" type="button" hidden>Try Low Detail</button></div></div>
-<noscript><div style="position:fixed;inset:0;z-index:8;display:grid;place-items:center;background:#000;color:#eae6df;padding:24px;text-align:center">Solaris needs JavaScript enabled.</div></noscript>
+<div id="w" role="alertdialog" aria-modal="true" aria-labelledby="wt" aria-describedby="wm wh"><h2 id="wt">WebGPU required</h2><p id="wm">This browser does not offer WebGPU.</p><p id="wh"></p><div class="wa"><button id="wr" type="button">Reload</button><button id="wl" type="button" hidden>Try Low Detail</button></div></div>
+<noscript><div class="ns">Solaris needs JavaScript enabled.</div></noscript>
 <script>/*SCRIPT*/</script>
 </body>
 </html>

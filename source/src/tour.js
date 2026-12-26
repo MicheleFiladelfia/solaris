@@ -1148,6 +1148,8 @@ function startTour() {
   if (!TOUR_KEYS.every((key) => tourBodyIndex(key.body) >= 0)) return;
   travel = null;
   cinematicOrbitTime = 0;
+  // the tour moves the focus: an event's target must not keep the exposure after it
+  eventLook = -1;
   orbitDrag = null;
   releaseMovementKeys();
   const saved = { days: clock.simDays, speedIndex, orbits, labels, fov: fovDegrees, freeView, followFocus, minimapVisible, infoVisible, trueScale, focus };

@@ -66,6 +66,14 @@ const gpuContext = canvas.getContext('webgpu');
 const canvasFormat = navigator.gpu.getPreferredCanvasFormat();
 const gpuQueue = device.queue;
 
+const submitList = [null];
+/** Submit one encoder's commands without a new array per frame. */
+function submitEncoder(encoder) {
+  submitList[0] = encoder.finish();
+  gpuQueue.submit(submitList);
+  submitList[0] = null;
+}
+
 /** Pick a free readback slot; multiple maps can be in flight at once. */
 function acquireTimestampSlot() {
   if (!timestampQuerySet) return -1;

@@ -67,13 +67,16 @@ function closeSampledLoop(points, last, stride) {
   }
 }
 
+/** Length of the packed heliocentric paths, in floats. */
+const HELIOCENTRIC_PATH_FLOATS = (PLANETS.length + DWARFS.length + ASTEROIDS.length) * ORBIT_N * 4;
+
 /**
  * Sample every heliocentric orbit into a packed Float32Array of vec4f
  * (x, y, z, 1). ORBIT_N points per body; the last point closes the loop.
  */
 function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
   const bodies = [...PLANETS, ...DWARFS, ...ASTEROIDS];
-  const packed = new Float32Array(bodies.length * ORBIT_N * 4);
+  const packed = new Float32Array(HELIOCENTRIC_PATH_FLOATS);
   const centuries = epochDays / JULIAN_CENTURY_DAYS;
 
   bodies.forEach((planet, orbitIndex) => {

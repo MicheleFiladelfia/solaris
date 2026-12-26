@@ -18,7 +18,11 @@ function bodyPhaseAngleFor(index) {
 
 const bodyPhaseAngle = () => bodyPhaseAngleFor(focus);
 
-/** Live apparent angular radii for all bodies relative to the current camera. */
+/**
+ * Live apparent angular radii for all bodies relative to the current camera.
+ * The result is one shared object, overwritten by the next call.
+ */
+const proximityState = { nearIdx: -1, nearAng: 0, focusAng: 0, sunAng: 0 };
 function proximityBodyState() {
   let nearIdx = -1;
   let nearAng = 0;
@@ -35,7 +39,11 @@ function proximityBodyState() {
       nearIdx = i;
     }
   }
-  return { nearIdx, nearAng, focusAng, sunAng };
+  proximityState.nearIdx = nearIdx;
+  proximityState.nearAng = nearAng;
+  proximityState.focusAng = focusAng;
+  proximityState.sunAng = sunAng;
+  return proximityState;
 }
 
 /** World currently governing local orbital paths and system context. */
@@ -55,7 +63,7 @@ function exposureForBody(index, sunAng) {
 
   let value = clamp(1.05 / max(body.flux, 1e-5), 0.08, 700);
   if (body.kind === 4) {
-    const earth = BODY.find((b) => b.id === 'earth') || BODY[3];
+    const earth = (EARTH_INDEX > 0 && BODY[EARTH_INDEX]) || BODY[3];
     const ex = body.pos[0] - earth.pos[0];
     const ey = body.pos[1] - earth.pos[1];
     const ez = body.pos[2] - earth.pos[2];
@@ -142,19 +150,20 @@ let saturnTauProfile = null;
 // ringlets, so a single line through its centre flips between hidden and
 // blazing as it crosses one, and part of the disc can shine while the rest
 // is behind the dense B ring.
-const SUN_DISC_SAMPLES = [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]];
+const SUN_DISC_SAMPLES = [0, 0, 0.7, 0, -0.7, 0, 0, 0.7, 0, -0.7]; // (u, v) pairs
 
 /** Perceived visibility (0..1) of the Sun through thick rings, averaged over its disc. */
 function sunRingVisibility(dirX, dirY, dirZ, sunDistance, sunAngularRadius) {
   let sum = 0;
-  for (const [u, v] of SUN_DISC_SAMPLES) {
+  for (let s = 0; s < SUN_DISC_SAMPLES.length; s += 2) {
+    const u = SUN_DISC_SAMPLES[s], v = SUN_DISC_SAMPLES[s + 1];
     let x = dirX + (camera.rightX * u + camera.upX * v) * sunAngularRadius;
     let y = dirY + (camera.rightY * u + camera.upY * v) * sunAngularRadius;
     let z = dirZ + (camera.rightZ * u + camera.upZ * v) * sunAngularRadius;
     const length = hypot(x, y, z) || 1;
     sum += sunLineTransmission(x / length, y / length, z / length, sunDistance);
   }
-  return sunThroughRing(sum / SUN_DISC_SAMPLES.length);
+  return sunThroughRing(sum / (SUN_DISC_SAMPLES.length / 2));
 }
 
 /**
@@ -263,9 +272,8 @@ function computeSunScreenVisibility(sunDistance, tanX) {
  */
 const ORBIT_PIN_OFFSET = 4 + 24 * 4 + 4; // Ink.pin, in floats
 const orbitAnchorScratch = new Float64Array(4);
-function updateOrbitInk() {
+function updateOrbitInk(sysIdx) {
   if (!orbits) return;
-  const sysIdx = activeSystemFocus();
   const sysBody = sysIdx >= 0 ? BODY[sysIdx] : null;
   const angular = sysBody ? atan2(sysBody.R, max(bodyDistances[sysIdx], sysBody.R)) : 0;
   // the tour keeps the map ink quieter: it frames the journey, not the picture
@@ -336,8 +344,7 @@ function moonOrbitOffsetNow(pos, parentPos) {
 }
 let moonOrbitPrevParent = new Float64Array(3);
 
-function updateMoonOrbitGeometry() {
-  const sysIdx = activeSystemFocus();
+function updateMoonOrbitGeometry(sysIdx) {
   const active = sysIdx >= 0 ? BODY[sysIdx] : null;
   const moonParent = active ? (active.el ? sysIdx : active.parent > 0 ? active.parent : -1) : -1;
   if (!orbits || isDebugPassEnabled('noorbit') || moonParent <= 0) {
@@ -399,25 +406,31 @@ const TAA_JITTER = Array.from({ length: TAA_SAMPLES }, (_, index) => {
   return [halton(index + 1, 2) - 0.5, halton(index + 1, 3) - 0.5];
 });
 let taaIndex = 0;
-let taaPrevCamera = null;
-let taaPrevCam = null;
-let taaPrevBasis = null;
+let taaHasPrev = false; // the three arrays below hold the previous frame
+const taaPrevCamera = new Float64Array(4); // fov, render width and height, focus
+const taaPrevCam = new Float64Array(3);
+const taaPrevBasis = new Float64Array(11);
 let taaPrevSimDays = null;
 
 /** Keep the Halton jitter, history weight and reprojection basis in sync. */
 function updateTaaUniforms(uniforms) {
   // The previous camera basis is needed both by TAA and by the Hi-Z cull
   // reprojection, so it is maintained every frame even when TAA is off.
-  const snapshot = [fovDegrees, renderWidth, renderHeight, focus];
-  const teleported = taaPrevCam
+  const teleported = taaHasPrev
     && hypot(camera.x - taaPrevCam[0], camera.y - taaPrevCam[1], camera.z - taaPrevCam[2])
       > max(BODY[focus].R * 50, 100);
   const previousSimDays = taaPrevSimDays !== null ? taaPrevSimDays : clock.simDays;
   const timeJump = taaPrevSimDays !== null && Math.abs(clock.simDays - taaPrevSimDays) > 0.05;
   taaPrevSimDays = clock.simDays;
-  const invalid = !taaPrevCamera || teleported || timeJump
-    || taaPrevCamera.some((value, index) => Math.abs(value - snapshot[index]) > 1e-6);
-  taaPrevCamera = snapshot;
+  const invalid = !taaHasPrev || teleported || timeJump
+    || Math.abs(taaPrevCamera[0] - fovDegrees) > 1e-6
+    || Math.abs(taaPrevCamera[1] - renderWidth) > 1e-6
+    || Math.abs(taaPrevCamera[2] - renderHeight) > 1e-6
+    || Math.abs(taaPrevCamera[3] - focus) > 1e-6;
+  taaPrevCamera[0] = fovDegrees;
+  taaPrevCamera[1] = renderWidth;
+  taaPrevCamera[2] = renderHeight;
+  taaPrevCamera[3] = focus;
 
   const aspect = renderWidth / max(renderHeight, 1);
   const currentTanX = tanHalfFov * aspect;
@@ -438,7 +451,7 @@ function updateTaaUniforms(uniforms) {
     uniforms[47] = previousSimDays;
   }
 
-  if (taaPrevBasis && taaPrevCam) {
+  if (taaHasPrev) {
     uniforms[48] = taaPrevBasis[0];
     uniforms[49] = taaPrevBasis[1];
     uniforms[50] = taaPrevBasis[2];
@@ -459,12 +472,13 @@ function updateTaaUniforms(uniforms) {
     for (let i = 48; i < 64; i++) uniforms[i] = 0;
     uniforms[59] = 0;
   }
-  taaPrevBasis = [
-    camera.forwardX, camera.forwardY, camera.forwardZ, tanHalfFov,
-    camera.rightX, camera.rightY, camera.rightZ, currentTanX,
-    camera.upX, camera.upY, camera.upZ,
-  ];
-  taaPrevCam = [camera.x, camera.y, camera.z];
+  taaPrevBasis[0] = camera.forwardX; taaPrevBasis[1] = camera.forwardY; taaPrevBasis[2] = camera.forwardZ;
+  taaPrevBasis[3] = tanHalfFov;
+  taaPrevBasis[4] = camera.rightX; taaPrevBasis[5] = camera.rightY; taaPrevBasis[6] = camera.rightZ;
+  taaPrevBasis[7] = currentTanX;
+  taaPrevBasis[8] = camera.upX; taaPrevBasis[9] = camera.upY; taaPrevBasis[10] = camera.upZ;
+  taaPrevCam[0] = camera.x; taaPrevCam[1] = camera.y; taaPrevCam[2] = camera.z;
+  taaHasPrev = true;
 }
 
 /**
@@ -482,6 +496,8 @@ function mapInkStrength() {
     * smoothstep(0.12, 0.42, abs(camera.z) / distance) * crowding;
 }
 
+const nearPlanePole = new Float64Array(3);
+
 /** Shrink the near plane when the camera is closer than 64 km to a surface. */
 function updateNearPlane() {
   let gap = Infinity;
@@ -493,7 +509,7 @@ function updateNearPlane() {
   // ring fragments are met long before the globe: keep them in front of the
   // near plane down to ~2 km
   const saturn = BODY[SATURN_INDEX];
-  if (saturn) gap = min(gap, max(distanceToRing(saturn, bodyPole(saturn), camera.x, camera.y, camera.z), 3e-4));
+  if (saturn) gap = min(gap, max(distanceToRing(saturn, bodyPoleTo(nearPlanePole, saturn), camera.x, camera.y, camera.z), 3e-4));
   const target = clamp(gap * 0.3, 1e-6, NEAR_MAX);
   NEAR = target >= NEAR_MAX ? NEAR_MAX : 2 ** Math.floor(Math.log2(target));
 }
@@ -572,7 +588,9 @@ function updateFrameUniforms() {
   // True angular radius of the Sun at the focused body's heliocentric
   // distance, used for umbra/penumbra and ring shadows. Keep it independent
   // from the enlarged display disc so eclipses remain physically resolvable.
-  const trueSunDistanceKm = max((freeView && proximityBodyState().nearIdx >= 0 ? BODY[proximityBodyState().nearIdx].rAU : BODY[focus].rAU) || 1, 0.01) * AU_KM;
+  const systemIndex = activeSystemFocus();
+  const nearIdx = freeView ? proximityBodyState().nearIdx : -1;
+  const trueSunDistanceKm = max((nearIdx >= 0 ? BODY[nearIdx].rAU : BODY[focus].rAU) || 1, 0.01) * AU_KM;
   uniforms[30] = atan(SUN_RADIUS_TRUE * EARTH_RADIUS_KM / trueSunDistanceKm);
   uniforms[31] = qualityLevel > 1 ? 4 : max(4, round(4 * perfDetail));
 
@@ -594,7 +612,7 @@ function updateFrameUniforms() {
   uniforms[41] = camY;
   uniforms[42] = camZ;
   uniforms[43] = (isDebugPassEnabled('noshadow') ? 1 : 0) + (isDebugPassEnabled('nocloud') ? 2 : 0) + (photoMode ? 8 : 0) + (orbits && !isDebugPassEnabled('noorbit') ? 16 : 0);
-  const dofBody = activeSystemFocus() >= 0 ? BODY[activeSystemFocus()] : BODY[proximityBodyState().nearIdx >= 0 ? proximityBodyState().nearIdx : focus];
+  const dofBody = systemIndex >= 0 ? BODY[systemIndex] : BODY[nearIdx >= 0 ? nearIdx : focus];
   uniforms[64] = hypot(camera.x - dofBody.pos[0], camera.y - dofBody.pos[1], camera.z - dofBody.pos[2]);
   uniforms[65] = 0.02;
   uniforms[66] = ((photoMode || dofMode) && !isDebugPassEnabled('nohiz')) ? 1 : 0;
@@ -627,6 +645,6 @@ function updateFrameUniforms() {
   gpuQueue.writeBuffer(casterBuffer, 0, casterFloats);
   gpuQueue.writeBuffer(markerBuffer, 0, markerFloats);
 
-  updateMoonOrbitGeometry();
-  updateOrbitInk();
+  updateMoonOrbitGeometry(systemIndex);
+  updateOrbitInk(systemIndex);
 }

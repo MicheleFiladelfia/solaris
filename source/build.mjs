@@ -1,12 +1,15 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
+import { minifyWgslLiterals } from './wgsl-minify.mjs';
 
 // Bundles src/*.js into one self-contained ../index.html.
 //   npm run build            minified
 //   npm run build:readable   unminified (debug)
+//   node build.mjs --out=FILE  write FILE instead (the tests build this way)
 //
 // The source files share one scope on purpose: that is what lets the shipped
 // artifact be a single classic <script> with no module loader, so it also
@@ -80,7 +83,8 @@ const FILES = [
   'main.js',          // boot + frame loop
 ];
 const readable = process.argv.includes('--readable');
-const out = 'index.html';
+const outArg = process.argv.find((arg) => arg.startsWith('--out='));
+const out = outArg ? path.resolve(outArg.slice(6)) : path.join(here, '..', 'index.html');
 
 let js = FILES.map((f) => readFileSync(path.join(here, 'src', f), 'utf8')).join('\n');
 const tpl = readFileSync(path.join(here, 'template.html'), 'utf8');
@@ -90,16 +94,40 @@ let html;
 if (readable) {
   html = tpl.replace('/*SCRIPT*/', () => wrap(js));
 } else {
-  const minWgsl = (s) => s.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ').replace(/ ?([{}()\[\];,:=+\-*\/<>&|!%@^~?]) ?/g, '$1').trim();
-  js = js.replace(/\/\*wgsl\*\/`([^`]*)`/g, (_, w) => '`' + minWgsl(w) + '`');
+  js = minifyWgslLiterals(js);
   const code = transformSync(wrap(js), { minify: true, target: 'es2022', legalComments: 'none' }).code.trim();
   const css = (_, s) => '<style>' + transformSync(s, { loader: 'css', minify: true }).code.trim();
   html = tpl.replace(/<style>([^]*?)(?=<\/style>)/, css).replace(/>\s+</g, '><').replace('/*SCRIPT*/', () => code).replace(/<script>\s+/, '<script>').replace(/\s+<\/script>/, '</script>');
 }
 
 // The page is distributed on its own, so it carries the licence texts itself.
+// They follow the encoding declaration, which must sit in the first 1024 bytes.
 const text = (file) => readFileSync(path.join(here, '..', file), 'utf8').trim();
-html = html.replace(/^<!doctype html>\s*/i, (doctype) => `${doctype.trim()}\n<!--\nSolaris\n\n${text('LICENSE')}\n\n${text('THIRD_PARTY_NOTICES.md')}\n-->\n`);
-writeFileSync(path.join(here, '..', out), html);
+const charset = '<meta charset="utf-8">';
+if (!html.includes(charset)) throw new Error(`template.html lacks ${charset}`);
+html = html.replace(charset, () => `${charset}\n<!--\nSolaris\n\n${text('LICENSE')}\n\n${text('THIRD_PARTY_NOTICES.md')}\n-->\n`);
+// Content-Security-Policy: the page runs its one inline script and applies
+// its one stylesheet, both named by hash, and loads only the data: favicon.
+// Anything else, such as markup injected by a bug, runs no script. The
+// browser hashes the text as parsed, where CR LF has become LF.
+const inlineText = (tag) => {
+  const found = [...html.matchAll(new RegExp(`<${tag}>([^]*?)</${tag}>`, 'g'))];
+  if (found.length !== 1) throw new Error(`expected one <${tag}>, found ${found.length}`);
+  return found[0][1];
+};
+const sha256 = (text) => `'sha256-${createHash('sha256').update(text.replace(/\r\n?/g, '\n'), 'utf8').digest('base64')}'`;
+const policy = [
+  "default-src 'none'",
+  `script-src ${sha256(inlineText('script'))}`,
+  `style-src ${sha256(inlineText('style'))}`,
+  'img-src data:',
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+const cspPlaceholder = 'content="/*CSP*/"';
+if (html.split(cspPlaceholder).length !== 2) throw new Error('template.html needs one Content-Security-Policy placeholder');
+html = html.replace(cspPlaceholder, () => `content="${policy}"`);
+
+writeFileSync(out, html);
 const gz = gzipSync(Buffer.from(html), { level: 9 }).length;
-console.log(`${out}: ${(html.length / 1024).toFixed(1)} kB${readable ? ' (readable)' : ''}, ${(gz / 1024).toFixed(1)} kB gzipped`);
+console.log(`${path.basename(out)}: ${(html.length / 1024).toFixed(1)} kB${readable ? ' (readable)' : ''}, ${(gz / 1024).toFixed(1)} kB gzipped`);

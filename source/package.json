@@ -2,7 +2,11 @@
   "name": "solaris",
   "version": "1.0.0",
   "private": true,
-  "description": "An ultrarealistic solar system rendered with WebGPU, procedural, in one HTML file",
+  "description": "A real-time solar system in one HTML file, computed from orbital theory and drawn with WebGPU",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MicheleFiladelfia/solaris.git"
+  },
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -13,7 +17,8 @@
     "build:readable": "node build.mjs --readable",
     "check": "node ../tools/check.mjs",
     "test": "node --test test/*.test.mjs",
-    "shoot": "node ../tools/shoot.mjs"
+    "shoot": "node ../tools/shoot.mjs",
+    "wgsl": "node ../tools/wgsl.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

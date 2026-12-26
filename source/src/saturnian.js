@@ -581,17 +581,18 @@ Qs.prototype.iapetus = function () {
 const SATURN_MOON_IDS = ['mimas', 'enceladus', 'tethys', 'dione', 'rhea', 'titan', 'iapetus'];
 const SATURN_MOON_SKY_INDEX = [0, 1, 2, 3, 4, 5, 7]; // Hyperion is not tracked
 
-function saturnianParentOffsets(days) {
+const saturnSkyScratch = new Float64Array(3);
+function saturnianParentOffsets(days, out = new Float64Array(SATURN_MOON_IDS.length * 3)) {
   const earth = vsop87Position('earth', days);
   const saturn = vsop87Position('saturn', days);
   if (!earth || !saturn) return null;
   const sky = positions(2451545.0 + days);
   const radiusKm = 60268;
   const saturnPole = parentPoleEcliptic('saturn');
-  const out = new Float64Array(SATURN_MOON_IDS.length * 3);
   for (let i = 0; i < SATURN_MOON_IDS.length; i++) {
     const s = sky[SATURN_MOON_SKY_INDEX[i]];
-    const offset = skyPlaneToEcliptic([s.x, s.y, s.z], earth, saturn, saturnPole, new Float64Array(3));
+    saturnSkyScratch[0] = s.x; saturnSkyScratch[1] = s.y; saturnSkyScratch[2] = s.z;
+    const offset = skyPlaneToEcliptic(saturnSkyScratch, earth, saturn, saturnPole, skyOffsetScratch);
     out[i * 3] = offset[0] * radiusKm;
     out[i * 3 + 1] = offset[1] * radiusKm;
     out[i * 3 + 2] = offset[2] * radiusKm;

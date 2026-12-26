@@ -1,9 +1,10 @@
 // ============================================================================
 // lunar.js — truncated ELP2000-82B / Meeus lunar theory.
 // Returns the geocentric ecliptic position of the Moon in kilometres. The
-// 40 largest periodic terms reduce the old mean-element eclipse error from
-// several degrees to a few arcminutes, enough for the eclipse bookmarks to
-// actually place the umbra on the Earth.
+// first 42 longitude, 30 latitude and 30 distance terms of the Meeus tables
+// reduce the old mean-element eclipse error from several degrees to a few
+// arcminutes, enough for the eclipse bookmarks to actually place the umbra on
+// the Earth.
 // ============================================================================
 
 // [D, M, M', F, coefficient] for longitude (1e-6 deg).
@@ -89,8 +90,23 @@ function solarEclipseAxis(earthPos, moonPos, earthRadius, moonRadius, sunRadius)
   };
 }
 
+/** Sum of one table of [D, M, M', F, coefficient] rows, `wave` being sin or cos. */
+function lunarSeries(terms, wave, D, M, Mp, F, E, E2) {
+  let sum = 0;
+  for (let i = 0; i < terms.length; i++) {
+    const row = terms[i];
+    const m = row[1];
+    // Meeus ch. 47: terms in M (the Sun's anomaly) shrink with Earth's
+    // eccentricity, by E when |M| = 1 and by E^2 when |M| = 2.
+    const mFactor = m === 0 ? 1 : m === 1 || m === -1 ? E : E2;
+    sum += row[4] * mFactor * wave((row[0] * D + m * M + row[2] * Mp + row[3] * F) * DEG);
+  }
+  return sum;
+}
+
 /** Longitude/latitude/distance of the Moon, geocentric, at J2000+days. */
-function lunarGeocentricPosition(days) {  const T = days / 36525;
+function lunarGeocentricPosition(days) {
+  const T = days / 36525;
   const T2 = T * T;
   const T3 = T2 * T;
   const T4 = T3 * T;
@@ -105,26 +121,14 @@ function lunarGeocentricPosition(days) {  const T = days / 36525;
   const E = 1 - 0.002516 * T - 0.0000074 * T2;
   const E2 = E * E;
 
-  const angular = (term, d, m, mp, f) => {
-    const mFactor = m === 0 ? 1 : m === 1 ? E : E2;
-    return term * mFactor * sin((d * D + m * M + mp * Mp + f * F) * DEG);
-  };
-  const angularCos = (term, d, m, mp, f) => {
-    const mFactor = m === 0 ? 1 : m === 1 ? E : E2;
-    return term * mFactor * cos((d * D + m * M + mp * Mp + f * F) * DEG);
-  };
-
-  let sumL = 0;
-  for (const [d, m, mp, f, term] of LUNAR_LONGITUDE_TERMS) sumL += angular(term, d, m, mp, f);
+  let sumL = lunarSeries(LUNAR_LONGITUDE_TERMS, sin, D, M, Mp, F, E, E2);
   sumL += 3958 * sin(A1 * DEG) + 1962 * sin((Lp - F) * DEG) + 318 * sin(A2 * DEG);
 
-  let sumB = 0;
-  for (const [d, m, mp, f, term] of LUNAR_LATITUDE_TERMS) sumB += angular(term, d, m, mp, f);
+  let sumB = lunarSeries(LUNAR_LATITUDE_TERMS, sin, D, M, Mp, F, E, E2);
   sumB += -2235 * sin(Lp * DEG) + 382 * sin(A3 * DEG) + 175 * sin((A1 - F) * DEG)
     + 175 * sin((A1 + F) * DEG) + 127 * sin((Lp - Mp) * DEG) - 115 * sin((Lp + Mp) * DEG);
 
-  let sumR = 0;
-  for (const [d, m, mp, f, term] of LUNAR_DISTANCE_TERMS) sumR += angularCos(term, d, m, mp, f);
+  const sumR = lunarSeries(LUNAR_DISTANCE_TERMS, cos, D, M, Mp, F, E, E2);
 
   const longitude = (Lp + sumL / 1e6) * DEG;
   const latitude = (sumB / 1e6) * DEG;

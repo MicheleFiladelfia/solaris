@@ -46,13 +46,13 @@ function encodeSkyAndStars(pass) {
 function encodeBodiesAndRings(pass) {
   pass.setBindGroup(0, sceneBindGroup);
   if (!isDebugPassEnabled('nobody')) {
-    const pipes = [bodyPipeline, bodyEarthPipeline, bodyGiantPipeline];
     let runStart = 0;
     let current = null;
     for (let i = 0; i < drawCounts.opaque; i++) {
       const kind = opaquePipeKind[i];
       const bodyIndex = opaqueIndices[i];
-      const pipeline = sceneVariant(kind, BODY[bodyIndex], BODY[bodyIndex].R / max(bodyDistances[bodyIndex], 1e-6), pipes[kind]);
+      const fallback = kind === 0 ? bodyPipeline : kind === 1 ? bodyEarthPipeline : bodyGiantPipeline;
+      const pipeline = sceneVariant(kind, BODY[bodyIndex], BODY[bodyIndex].R / max(bodyDistances[bodyIndex], 1e-6), fallback);
       if (pipeline !== current) {
         if (current) pass.draw(4, i - runStart, 0, runStart);
         pass.setPipeline(pipeline);
@@ -246,7 +246,7 @@ function encodeRingCull(encoder) {
   const pass = encoder.beginComputePass();
   pass.setPipeline(ringCullPipeline);
   for (const group of ringGroups) {
-    gpuQueue.writeBuffer(group.indirectBuffer, 4, group.indirectValues.subarray(1, 2));
+    gpuQueue.writeBuffer(group.indirectBuffer, 4, group.indirectValues, 1, 1);
     pass.setBindGroup(0, group.cullBindGroup);
     pass.setBindGroup(1, hiZCullBindGroup);
     pass.dispatchWorkgroups(Math.ceil(group.count / 64));
@@ -257,8 +257,8 @@ function encodeRingCull(encoder) {
 /** GPU frustum culling for belt/Kuiper instances into indirect draw buffers. */
 function encodeBeltCull(encoder) {
   if (!beltCullPipeline || isDebugPassEnabled('nobelt')) return;
-  gpuQueue.writeBuffer(beltIndirectBuffer, 4, beltIndirectValues.subarray(1, 2));
-  gpuQueue.writeBuffer(kuiperIndirectBuffer, 4, kuiperIndirectValues.subarray(1, 2));
+  gpuQueue.writeBuffer(beltIndirectBuffer, 4, beltIndirectValues, 1, 1);
+  gpuQueue.writeBuffer(kuiperIndirectBuffer, 4, kuiperIndirectValues, 1, 1);
   const pass = encoder.beginComputePass();
   pass.setPipeline(beltCullPipeline);
   pass.setBindGroup(0, beltCullBindGroup);
@@ -384,14 +384,22 @@ function encodeBloomChain(encoder) {
   }
 }
 
+// The pass to the swap chain, rebuilt in place every frame.
+const canvasAttachment = clearAttachment(null);
+const canvasTimestampWrites = { querySet: null, endOfPassWriteIndex: 3 };
+const canvasPass = { colorAttachments: [canvasAttachment], timestampWrites: undefined };
+
+/** Descriptor of a pass that clears and draws the current canvas texture. */
+function canvasPassDescriptor() {
+  canvasAttachment.view = gpuContext.getCurrentTexture().createView();
+  canvasTimestampWrites.querySet = timestampQuerySet;
+  canvasPass.timestampWrites = timestampQuerySet ? canvasTimestampWrites : undefined;
+  return canvasPass;
+}
+
 /** Final ACES/composite pass to the swap chain. */
 function encodeComposite(encoder) {
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
-    timestampWrites: timestampQuerySet
-      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
-      : undefined,
-  });
+  const pass = encoder.beginRenderPass(canvasPassDescriptor());
   pass.setPipeline(postPipeline);
   pass.setBindGroup(0, postBindGroup);
   pass.draw(3);
@@ -408,12 +416,7 @@ function encodeNoPostPass(encoder) {
       { binding: 1, resource: blitSampler },
     ],
   });
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [clearAttachment(gpuContext.getCurrentTexture().createView())],
-    timestampWrites: timestampQuerySet
-      ? { querySet: timestampQuerySet, endOfPassWriteIndex: 3 }
-      : undefined,
-  });
+  const pass = encoder.beginRenderPass(canvasPassDescriptor());
   pass.setPipeline(copyPipeline);
   pass.setBindGroup(0, bindGroup);
   pass.draw(3);
@@ -435,7 +438,7 @@ function renderFrame() {
 
   if (isDebugPassEnabled('face')) {
     encodeSkyFacePreview(encoder);
-    gpuQueue.submit([encoder.finish()]);
+    submitEncoder(encoder);
     return;
   }
 
@@ -457,7 +460,7 @@ function renderFrame() {
   if (isDebugPassEnabled('nopost')) {
     encodeNoPostPass(encoder);
     resolveFrameTimestamp(encoder, timestampSlot);
-    gpuQueue.submit([encoder.finish()]);
+    submitEncoder(encoder);
     readGpuTimestamp(timestampSlot);
     return;
   }
@@ -465,7 +468,7 @@ function renderFrame() {
   if (!isDebugPassEnabled('nobloom') && !(native60Mode && perfDetail < 0.45)) encodeBloomChain(encoder);
   encodeComposite(encoder);
   resolveFrameTimestamp(encoder, timestampSlot);
-  gpuQueue.submit([encoder.finish()]);
+  submitEncoder(encoder);
   readGpuTimestamp(timestampSlot);
   mapHistogram();
   targetsHoldFrame = true;

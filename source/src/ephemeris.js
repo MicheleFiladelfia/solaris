@@ -104,12 +104,14 @@ function updateCometState(body, elements, days, distanceAU) {
  * Returns Charon when present, so the Pluto–Charon barycenter can be fixed up
  * after both bodies have moved.
  */
+const galileanScratch = new Float64Array(4 * 3);
+const saturnianScratch = new Float64Array(7 * 3);
 function updateMoonBodies(days) {
   let charon = null;
   // each system is seen as it was when its light left (lightDelay, days)
   const lunar = lunarGeocentricPosition(days - lightDelay[EARTH_INDEX]);
-  const galileanOffsets = galileanParentOffsets(days - lightDelay[JUPITER_INDEX]);
-  const saturnianOffsets = saturnianParentOffsets(days - lightDelay[SATURN_INDEX]);
+  const galileanOffsets = galileanParentOffsets(days - lightDelay[JUPITER_INDEX], galileanScratch);
+  const saturnianOffsets = saturnianParentOffsets(days - lightDelay[SATURN_INDEX], saturnianScratch);
 
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
@@ -215,27 +217,23 @@ function positionProbeInLowEarthOrbit(body, probe, parent, days) {
 /** Sun-Earth L2 probes: L2 point plus the rotating-frame halo offset. */
 function positionProbeAtLagrangePoint(body, probe, parent) {
   const parentDistance = hypot(parent.pos[0], parent.pos[1], parent.pos[2]) || 1;
-  const direction = [
-    parent.pos[0] / parentDistance,
-    parent.pos[1] / parentDistance,
-    parent.pos[2] / parentDistance,
-  ];
+  const dx = parent.pos[0] / parentDistance;
+  const dy = parent.pos[1] / parentDistance;
+  const dz = parent.pos[2] / parentDistance;
   // Rebuild in a local frame whose first axis is the anti-sun direction.
-  const zx = direction[2];
-  const zh = [-direction[0] * zx, -direction[1] * zx, 1 - direction[2] * zx];
-  const zn = hypot(zh[0], zh[1], zh[2]) || 1;
-  zh[0] /= zn; zh[1] /= zn; zh[2] /= zn;
-  const y = [
-    zh[1] * direction[2] - zh[2] * direction[1],
-    zh[2] * direction[0] - zh[0] * direction[2],
-    zh[0] * direction[1] - zh[1] * direction[0],
-  ];
+  const zx = dz;
+  let hx = -dx * zx, hy = -dy * zx, hz = 1 - dz * zx;
+  const zn = hypot(hx, hy, hz) || 1;
+  hx /= zn; hy /= zn; hz /= zn;
+  const yx = hy * dz - hz * dy;
+  const yy = hz * dx - hx * dz;
+  const yz = hx * dy - hy * dx;
   const off = probe.l2Offset;
   const along = probe.l2Distance + off[0];
   const kmToR = KM_TO_EARTH_RADII;
-  body.pos[0] = parent.pos[0] + (direction[0] * along + y[0] * off[1] + zh[0] * off[2]) * kmToR;
-  body.pos[1] = parent.pos[1] + (direction[1] * along + y[1] * off[1] + zh[1] * off[2]) * kmToR;
-  body.pos[2] = parent.pos[2] + (direction[2] * along + y[2] * off[1] + zh[2] * off[2]) * kmToR;
+  body.pos[0] = parent.pos[0] + (dx * along + yx * off[1] + hx * off[2]) * kmToR;
+  body.pos[1] = parent.pos[1] + (dy * along + yy * off[1] + hy * off[2]) * kmToR;
+  body.pos[2] = parent.pos[2] + (dz * along + yz * off[1] + hz * off[2]) * kmToR;
   body.rAU = parent.rAU + probe.l2Distance / AU_KM;
   body.flux = 1.0 / max(body.rAU * body.rAU, 1e-6);
 }
@@ -369,7 +367,7 @@ function updateBodyOrientations(simDays) {
       // Precession: the IAU pole of date drifts ~0.6 deg per century, so in
       // 1800 Polaris sat almost 2 deg from the celestial pole.
       const centuries = days / JULIAN_CENTURY_DAYS;
-      body.pole = iauPoleToEcliptic(-0.641 * centuries, 90 - 0.557 * centuries);
+      body.pole = iauPoleToEcliptic(-0.641 * centuries, 90 - 0.557 * centuries, earthPole);
       spin = earthRotationAngle(days);
     }
     else if (body.w0 != null && body.wdot != null) {
@@ -382,6 +380,7 @@ function updateBodyOrientations(simDays) {
 }
 
 const lunarPole = [0, 0, 1];
+const earthPole = [0, 0, 1];
 
 // ---------------------------------------------------------------------------
 // Light-time. We see a world where it was when its light left it: Jupiter

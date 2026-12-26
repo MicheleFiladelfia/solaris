@@ -199,10 +199,10 @@ function applyViewUrlSettings() {
 /** Restore a shared camera pose; returns true when the link carried one. */
 function applyViewUrlCamera() {
   if (headlessMode) return false;
-  const offset = (queryParams.get('cam') || '').split(',').map(Number);
-  const angles = (queryParams.get('look') || '').split(',').map(Number);
-  if (offset.length !== 3 || !offset.every(Number.isFinite)) return false;
   const body = BODY[focus];
+  const offset = parseLinkOffset(queryParams.get('cam'), body.R);
+  const angles = (queryParams.get('look') || '').split(',').map(Number);
+  if (!offset) return false;
   camera.x = body.pos[0] + offset[0] * body.R;
   camera.y = body.pos[1] + offset[1] * body.R;
   camera.z = body.pos[2] + offset[2] * body.R;

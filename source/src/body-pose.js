@@ -34,6 +34,11 @@ const solidRadius = (body) => (body.axes ? min(body.axes[0], body.axes[1], body.
 
 /** Third column of the row-major body rotation = the body's IAU pole. */
 const bodyPole = (body) => [body.mat[2], body.mat[5], body.mat[8]];
+/** bodyPole() into `out`, for the frame loop. */
+function bodyPoleTo(out, body) {
+  out[0] = body.mat[2]; out[1] = body.mat[5]; out[2] = body.mat[8];
+  return out;
+}
 
 /**
  * Orthonormal basis used to place the camera: `sunwardInPlane` is the Sun

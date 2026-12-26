@@ -2,7 +2,10 @@
 // layer. The browser bundle is a single script, so the test evaluates the pure
 // source files in a VM and exercises the same functions the renderer uses.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -16,7 +19,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
+  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, lunarSeries, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, parseLinkOffset, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -27,6 +30,22 @@ const context = vm.createContext({
 });
 vm.runInContext(code, context);
 const m = context.__m;
+
+let builtPageText = null;
+/** The page as build.mjs makes it from the current sources (index.html may not be rebuilt yet). */
+function builtPage() {
+  if (builtPageText === null) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'solaris-'));
+    try {
+      const file = path.join(dir, 'index.html');
+      execFileSync(process.execPath, [path.resolve(here, '../build.mjs'), `--out=${file}`], { stdio: 'pipe' });
+      builtPageText = readFileSync(file, 'utf8');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return builtPageText;
+}
 
 const w2b = (M, v) => [
   M[0] * v[0] + M[3] * v[1] + M[6] * v[2],
@@ -180,6 +199,17 @@ test('Besselian path table matches the NASA 2026 and 2027 limits/widths', () => 
     assert.ok(Math.abs(duration.longitude - reference.lon) < 1.5, `greatest-duration longitude ${duration.longitude}`);
     assert.ok(Math.abs(duration.duration - reference.duration) < 20, `greatest-duration duration ${duration.duration}`);
   }
+});
+
+test('lunar terms in the Sun\'s anomaly scale by E for M = +-1 and E squared for M = +-2', () => {
+  // Meeus, Astronomical Algorithms, ch. 47: one term at a time, with a wave of 1
+  const E = 0.99, E2 = E * E;
+  const at = (mm) => m.lunarSeries([[0, mm, 0, 0, 1]], () => 1, 0, 0, 0, 0, E, E2);
+  assert.equal(at(0), 1);
+  assert.equal(at(1), E);
+  assert.equal(at(-1), E);
+  assert.equal(at(2), E2);
+  assert.equal(at(-2), E2);
 });
 
 test('Moon distance stays in the real perigee/apogee band', () => {
@@ -780,6 +810,50 @@ test('parseDateQuery parses YYYY-MM-DD, ISO timestamps, rejects invalid, and cla
   assert.equal(m.parseDateQuery('1600-01-01'), m.SIM_MIN);
 });
 
+test('real time keeps step with the wall clock across slow frames and hidden tabs', () => {
+  const realTime = 1 / 86400;
+  // a quarter-second frame (4 fps) and an hour in a background tab
+  assert.equal(m.simulationStepDays(0.25, realTime), 0.25 / 86400);
+  assert.equal(m.simulationStepDays(3600, realTime), 3600 / 86400);
+  assert.equal(m.simulationStepDays(3600, -realTime), -3600 / 86400);
+  // a fast clock still moves at most a tenth of a second of its rate per frame
+  assert.equal(m.simulationStepDays(3600, 365.25), 0.1 * 365.25);
+  assert.equal(m.simulationStepDays(0.05, 40), 0.05 * 40);
+  for (const seconds of [0, -1, NaN]) assert.equal(m.simulationStepDays(seconds, realTime), 0);
+  assert.equal(m.simulationStepDays(1, 0), 0);
+});
+
+test('parseDateQuery reads a link the same way in every time zone', () => {
+  const at = (iso) => (Date.parse(iso) - m.EPOCH) / 864e5;
+  // a time without a zone is UTC, like the clock on screen, never local time
+  assert.equal(m.parseDateQuery('2026-08-12T17:47'), at('2026-08-12T17:47:00Z'));
+  assert.equal(m.parseDateQuery('2026-08-12 17:47:30'), at('2026-08-12T17:47:30Z'));
+  // an offset counts; a '+' typed in a link arrives as a space
+  assert.equal(m.parseDateQuery('2026-08-12T17:47:00+02:00'), at('2026-08-12T15:47:00Z'));
+  assert.equal(m.parseDateQuery('2026-08-12T17:47:00 02:00'), at('2026-08-12T15:47:00Z'));
+  assert.equal(m.parseDateQuery('2026-08-12T17:47:00-0500'), at('2026-08-12T22:47:00Z'));
+  assert.equal(m.parseDateQuery('2026'), at('2026-01-01T12:00:00Z'));
+  assert.equal(m.parseDateQuery('2024-02-29'), at('2024-02-29T12:00:00Z'));
+  // dates that do not exist, and formats each browser guesses differently
+  for (const bad of ['2026-02-29', '2100-02-29', '2026-04-31', '2026-13-01', '2026-08-12T25:00Z', '12', '2026-8-12', 'Aug 12 2026']) {
+    assert.equal(m.parseDateQuery(bad), null, bad);
+  }
+});
+
+test('parseLinkOffset accepts a shared camera offset and rejects malformed or overflowing ones', () => {
+  const plain = (v) => (v ? Array.from(v) : v);
+  assert.deepEqual(plain(m.parseLinkOffset('1.5,-2,0.25', 9.4)), [1.5, -2, 0.25]);
+  assert.deepEqual(plain(m.parseLinkOffset(' 3 , 0, 4', 1)), [3, 0, 4]);
+  for (const bad of [null, '', '1,2', '1,2,3,4', '1,,3', '1, ,3', 'a,b,c', '1,NaN,3', 'Infinity,0,0', '1e400,0,0', '0,0,0', ',,']) {
+    assert.equal(m.parseLinkOffset(bad, 9.4), null, String(bad));
+  }
+  // finite, but far enough to overflow the world position (and float32 on the GPU)
+  assert.equal(m.parseLinkOffset('1e300,0,0', 9.4), null);
+  assert.equal(m.parseLinkOffset('2e9,0,0', 1), null);
+  // a camera a thousand AU out is still a valid view
+  assert.ok(m.parseLinkOffset(`${1000 * m.AU_IN_EARTH_RADII},0,0`, 1));
+});
+
 test('template exposes skip link, live status, shortcuts and coarse-pointer targets', () => {
   const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
   assert.match(html, /class="skip" href="#hud"/);
@@ -791,11 +865,52 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
   assert.match(html, /min-height:44px/);
   assert.match(html, /id="hud" tabindex="-1"/);
   assert.match(html, /id="dtour"/);
+  // the loading bar has a name from the first frame on
+  assert.match(html, /id="b" role="progressbar" aria-label="Loading"/);
+  // until the boot hands them out, the panels behind the loading screen are inert
+  for (const id of ['u', 'hud', 'tip', 'map', 'pick', 'evp', 'card', 'photobar', 'touch', 'lab']) {
+    assert.match(html, new RegExp(`id="${id}"[^>]*\\sinert[\\s>]`), id);
+  }
+  // the buttons that say they open a dialog open one, and name it
+  assert.match(html, /id="pick" class="pop" role="dialog"/);
+  assert.match(html, /id="evp" class="pop" role="dialog"/);
+  assert.match(html, /id="fo"[^>]*aria-controls="pick"/);
+  assert.match(html, /id="bev"[^>]*aria-controls="evp"/);
+  assert.match(html, /id="map"[^>]*role="button"/);
+  // a fatal error is a modal alert, with the focus on its first action
+  assert.match(html, /id="w" role="alertdialog" aria-modal="true" aria-labelledby="wt" aria-describedby="wm wh"/);
+  assert.match(functionSource('dom.js', 'showFatalError'), /reloadBtn\.focus\(\)/);
+  assert.match(functionSource('panels.js', 'openPopover'), /\$\('evl'\)\.querySelector\('button'\)\?\.focus\(\)/);
+  // the letterbox bars slide: not with reduced motion
+  assert.match(html, /@media \(prefers-reduced-motion:reduce\)\{[^@]*\.lbx[^@]*\{transition:none\}/);
+});
+
+test('HUD text keeps a 4.5:1 contrast on the black of the view', () => {
+  const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
+  const luminance = (hex) => {
+    const channel = (i) => {
+      const c = parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
+  };
+  const dim = (hex, alpha) => '#' + [0, 1, 2].map((i) => Math.round(parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) * alpha).toString(16).padStart(2, '0')).join('');
+  const onBlack = (hex) => (luminance(hex) + 0.05) / 0.05;
+  // every six-digit text colour of the stylesheet, on black
+  const colours = [...html.matchAll(/[{;]color:(#[0-9a-f]{6})\b/g)].map((m) => m[1]).filter((c) => c !== '#000000' && c !== '#08090c');
+  assert.ok(colours.length > 20);
+  for (const colour of colours) assert.ok(onBlack(colour) >= 4.5, `${colour}: ${onBlack(colour).toFixed(2)}`);
+  // the tour speed buttons rest at the opacity of their group, over the letterbox
+  const rest = Number(/body\.tour #tourspeed\{opacity:([.\d]+)/.exec(html)[1]);
+  const colour = /#tourspeed button\{[^}]*;color:(#[0-9a-f]{6})/.exec(html)[1];
+  assert.ok(onBlack(dim(colour, rest)) >= 4.5, `tour speed ${onBlack(dim(colour, rest)).toFixed(2)}`);
 });
 
 test('the published page carries its licences, share image and platform-safe hints', () => {
-  const html = readFileSync(path.resolve(here, '../../index.html'), 'utf8');
-  assert.match(html, /^<!doctype html>\n<!--\nSolaris/);
+  const html = builtPage();
+  // the encoding is declared in the first 1024 bytes, then come the licences
+  assert.match(html, /^<!doctype html><html lang="en"><head><meta charset="utf-8">\n<!--\nSolaris/);
+  assert.ok(html.indexOf('<meta charset="utf-8">') < 1024 - 22);
   for (const holder of ['Michele Filadelfia', 'Sonia Keys', 'Commenthol']) assert.ok(html.includes(holder), holder);
   // pages.yml rewrites exactly these two into absolute addresses
   assert.equal(html.split('content="assets/preview.jpg"').length - 1, 2);
@@ -804,6 +919,64 @@ test('the published page carries its licences, share image and platform-safe hin
   // Ctrl+W closes the tab outside macOS, so the hint must name Alt there
   assert.match(m.I18N.en.hint, /<b>Alt<\/b> fast/);
   assert.match(m.I18N.en.keys[0][1], /<b>Alt<\/b> fast/);
+});
+
+test('the Content-Security-Policy names the page script and style, also after deploy', () => {
+  const html = builtPage();
+  const policyOf = (page) => /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(page)?.[1];
+  const directives = (page) => Object.fromEntries(policyOf(page).split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+  const only = (page, tag) => {
+    const found = [...page.matchAll(new RegExp(`<${tag}>([^]*?)</${tag}>`, 'g'))];
+    assert.equal(found.length, 1, tag);
+    return found[0][1];
+  };
+  const hash = (text) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
+  const check = (page) => {
+    const csp = directives(page);
+    assert.deepEqual(csp['default-src'], ["'none'"]);
+    assert.deepEqual(csp['script-src'], [hash(only(page, 'script'))]);
+    assert.deepEqual(csp['style-src'], [hash(only(page, 'style'))]);
+    assert.deepEqual(csp['img-src'], ['data:']); // the favicon
+    assert.doesNotMatch(policyOf(page), /unsafe|\*/);
+    // the policy only governs what follows it
+    const at = page.indexOf('http-equiv="Content-Security-Policy"');
+    for (const tag of ['<link', '<style>', '<script>', '<body']) assert.ok(at < page.indexOf(tag), tag);
+  };
+  check(html);
+  assert.ok(!html.includes('/*CSP*/'));
+  assert.doesNotMatch(html, /\r/);
+
+  // pages.yml rewrites the head with these two sed expressions; run them here
+  // so that a rewrite that reached the script or the style breaks this test
+  const workflow = readFileSync(path.resolve(here, '../../.github/workflows/pages.yml'), 'utf8');
+  const seds = [...workflow.matchAll(/-e "s\|(.+?)\|(.+?)\|(g?)"/g)];
+  assert.equal(seds.length, 2);
+  const base = 'https://example.github.io/solaris';
+  let deployed = html;
+  for (const [, pattern, replacement, flags] of seds) {
+    const unshell = (t) => t.replace(/\\"/g, '"').replace(/\$\{BASE_URL%\/\}/g, base);
+    const search = unshell(pattern);
+    assert.ok(html.includes(search), search);
+    deployed = deployed.replace(flags ? new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g') : search, (match) => unshell(replacement).replace(/&/g, match));
+  }
+  assert.notEqual(deployed, html);
+  assert.ok(deployed.includes(`<link rel="canonical" href="${base}/">`));
+  check(deployed);
+
+  // nothing in the markup that the policy would block
+  const markup = html.replace(/<script>[^]*?<\/script>/, '').replace(/<style>[^]*?<\/style>/, '').replace(/<!--[^]*?-->/, '');
+  assert.doesNotMatch(markup, /\son[a-z]+\s*=/i, 'inline event handler');
+  assert.doesNotMatch(markup, /\sstyle\s*=/i, 'style attribute');
+  assert.doesNotMatch(markup, /<(script|style|iframe|object|embed|img|audio|video|source)\b[^>]*\b(src|href|data)=/i);
+  // nor in the code: no eval, no fetches, workers or modules, no inline styles
+  // through attributes (element.style is CSSOM and stays allowed)
+  const forbidden = /\beval\s*\(|new\s+Function\b|new\s+(Shared)?Worker\b|\bfetch\s*\(|\bimport\s*\(|importScripts|XMLHttpRequest|WebSocket|EventSource|sendBeacon|addModule|WebAssembly|setAttribute\(\s*['"]style|\.cssText|(setTimeout|setInterval)\(\s*['"`]|new\s+Image\b|createElement\(\s*['"](script|style|link|img|iframe)|insertAdjacentHTML|outerHTML|document\.write|srcdoc|javascript:/;
+  for (const file of readdirSync(src).filter((f) => f.endsWith('.js'))) {
+    assert.doesNotMatch(readFileSync(path.join(src, file), 'utf8'), forbidden, file);
+  }
+  // innerHTML only ever receives dictionary strings, whose only markup is <b>
+  const tags = JSON.stringify(m.I18N).match(/<[^>]*>/g) || [];
+  assert.ok(tags.every((tag) => tag === '<b>' || tag === '</b>'), tags.join(' '));
 });
 
 test('English dictionary covers every speed and tooltip', () => {
@@ -1698,7 +1871,7 @@ test('Uni 88-float layout, split body pipelines, and W_GLOW lossless guards stay
   assert.match(pipelines, /bodyEarthPipeline = generic\(1\)/);
   assert.match(pipelines, /bodyGiantPipeline = generic\(2\)/);
   assert.match(instances, /opaquePipeKind/);
-  assert.match(renderer, /pipes\s*=\s*\[bodyPipeline,\s*bodyEarthPipeline,\s*bodyGiantPipeline\]/);
+  assert.match(renderer, /kind === 0 \? bodyPipeline : kind === 1 \? bodyEarthPipeline : bodyGiantPipeline/);
 
   const glow = bodies.slice(bodies.indexOf('const W_GLOW ='));
   assert.match(glow, /skipAtmo/);
@@ -2148,7 +2321,7 @@ test('a HUD that is faded out cannot be pressed', () => {
   const run = (state) => {
     const elements = {};
     const $ = (id) => (elements[id] ||= { inert: false });
-    const context = vm.createContext({ $, mapCanvas: $('map'), bodyElement: {}, menuOpen: false, photoMode: false, tour: null, freeView: false, minimapVisible: true, ...state });
+    const context = vm.createContext({ $, mapCanvas: $('map'), bodyElement: {}, deviceDead: false, menuOpen: false, photoMode: false, tour: null, freeView: false, minimapVisible: true, ...state });
     const hidden = /const hudHidden = [^\n]+/.exec(readFileSync(path.join(src, 'app-state.js'), 'utf8'))[0];
     vm.runInContext(`${hidden}\n${functionSource('menu.js', 'applyBodyClass')}\napplyBodyClass();`, context);
     return { elements, className: context.bodyElement.className };
@@ -2218,6 +2391,7 @@ test('a shared link keeps the roll of the camera', () => {
     vm.runInNewContext(`${functionSource('actions.js', 'applyViewUrlCamera')}\napplyViewUrlCamera()`, {
       camera, queryParams, freeView, headlessMode: false, focus: 0, BODY: [{ pos: [0, 0, 0], R: 6 }], lastFocusPosition: [], PI: Math.PI, DEG: Math.PI / 180, cos: Math.cos,
       clamp: (v, a, b) => Math.min(b, Math.max(a, v)), pushCameraOutOfBodies() {}, computeExposureTarget: () => 1,
+      parseLinkOffset: m.parseLinkOffset,
     });
     return camera;
   };

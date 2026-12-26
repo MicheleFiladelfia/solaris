@@ -249,16 +249,19 @@ let gpuDrainMs = 0; // smoothed
 let gpuBehind = 0; // samples in a row of the tour with more than 2.5 refreshes of backlog
 let gpuProbeBusy = false;
 let gpuProbeFrame = 0;
+let gpuProbeSubmitted = 0;
+function gpuProbeDrained() {
+  const took = performance.now() - gpuProbeSubmitted;
+  gpuDrainMs += (took - gpuDrainMs) * 0.1;
+  gpuBehind = tour && took > displayPeriod * 2500 ? gpuBehind + 1 : 0;
+  gpuProbeBusy = false;
+}
+function gpuProbeFailed() { gpuProbeBusy = false; }
 function probeGpuBacklog() {
   if (headlessMode || gpuProbeBusy || gpuProbeFrame++ % 8) return;
   gpuProbeBusy = true;
-  const submitted = performance.now();
-  gpuQueue.onSubmittedWorkDone().then(() => {
-    const took = performance.now() - submitted;
-    gpuDrainMs += (took - gpuDrainMs) * 0.1;
-    gpuBehind = tour && took > displayPeriod * 2500 ? gpuBehind + 1 : 0;
-    gpuProbeBusy = false;
-  }).catch(() => { gpuProbeBusy = false; });
+  gpuProbeSubmitted = performance.now();
+  gpuQueue.onSubmittedWorkDone().then(gpuProbeDrained).catch(gpuProbeFailed);
 }
 
 /**
@@ -339,7 +342,9 @@ function updateAdaptiveResolution(dt) {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  if (frameLoopHeld) return;
+  // A lost device draws nothing; the HUD refresh would also undo the inert
+  // state of the fatal-error screen.
+  if (frameLoopHeld || deviceDead) return;
 
   if (!lastFrameTime) lastFrameTime = now;
   let dt = (now - lastFrameTime) / 1000;
@@ -348,6 +353,7 @@ function frame(now) {
   // still picture is better than one that stutters while they compile.
   if (tour?.preparing || (tourWarming && compilesStall && menuOpen)) return;
   trackFramePacing(dt);
+  const frameSeconds = max(dt, 0);
   if (dt > 0.1) dt = 0.1;
   if (dt < 0) dt = 0;
 
@@ -357,7 +363,7 @@ function frame(now) {
   }
   if (tour) advanceTourClock(dt);
   else if (!headlessMode && simulationSpeed) {
-    const unclamped = clock.simDays + dt * simulationSpeed;
+    const unclamped = clock.simDays + simulationStepDays(frameSeconds, simulationSpeed);
     clock.simDays = clampSimulationDays(unclamped);
     // The ephemerides are valid from 1800 to 2100: stop at the edge instead of
     // silently freezing the clock at a year-per-second rate.

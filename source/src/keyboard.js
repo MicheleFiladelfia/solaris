@@ -25,6 +25,7 @@ function toggleInfoCard() {
 
 function toggleCinematicOrbit() {
   stopTour();
+  eventLook = -1; // the orbit faces the focused world, not an event's target
   if (!cinematicOrbitTime && freeView) {
     const sysIdx = activeSystemFocus();
     if (sysIdx >= 0) focus = sysIdx;
@@ -337,7 +338,8 @@ function isTextInput(target) {
 
 function bindGlobalKeyboard() {
   addEventListener('keydown', (event) => {
-    if (loadProgress < 1) return;
+    // a lost device leaves nothing to command: keys must not bring the HUD back over its message
+    if (loadProgress < 1 || deviceDead) return;
 
     if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
       event.preventDefault();
