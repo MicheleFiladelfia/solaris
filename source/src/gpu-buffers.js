@@ -87,10 +87,10 @@ function writeVelocityBody(data, index, body) {
   data[offset + 13] = body.mat[7];
   data[offset + 14] = body.mat[8];
   data[offset + 15] = body.phase;
-  const axes = body.axes || [body.R, body.R, body.pol || body.R];
-  data[offset + 16] = axes[0];
-  data[offset + 17] = axes[1];
-  data[offset + 18] = axes[2];
+  const axes = body.axes;
+  data[offset + 16] = axes ? axes[0] : body.R;
+  data[offset + 17] = axes ? axes[1] : body.R;
+  data[offset + 18] = axes ? axes[2] : body.pol || body.R;
   data[offset + 19] = body.kind;
 }
 

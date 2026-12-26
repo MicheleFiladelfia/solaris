@@ -139,6 +139,8 @@ function uploadOpaqueBodies(camX, camY, camZ) {
   return count;
 }
 
+const ringPoleScratch = new Float64Array(3);
+
 /** Each ring group receives its body slot, particle count, and period. */
 function uploadRingParticleUniforms() {
   for (const group of ringGroups) {
@@ -148,7 +150,7 @@ function uploadRingParticleUniforms() {
     ringParticleParams[1] = ((clock.simDays % 0.25) + 0.25) % 0.25;
     const body = BODY[group.bodyIndex];
     if (body.id === 'saturn') {
-      const pole = bodyPole(body);
+      const pole = bodyPoleTo(ringPoleScratch, body);
       // the widest cascade of W_RINGNEAR reaches ~0.06 planet radii
       group.near = distanceToRing(body, pole, camera.x, camera.y, camera.z) < body.R * 0.08;
     } else {
@@ -175,6 +177,7 @@ function ringOccludes(body) {
  * Glow and ring passes are drawn far-to-near so additive blending is stable.
  * Occluding rings form one contiguous run ahead of the tenuous ones, so the
  * renderer can give each run its own depth behaviour with a single draw each.
+ * Writes the glow, ring and thick-ring counts into `drawCounts`.
  */
 function collectGlowAndRingBodies() {
   let glowCount = 0;
@@ -198,7 +201,9 @@ function collectGlowAndRingBodies() {
     if (!body.probe && body.ring && !ringOccludes(body)) ringIndices[ringCount++] = drawOrder[k];
   }
 
-  return { glowCount, ringCount, thickRingCount };
+  drawCounts.glow = glowCount;
+  drawCounts.ring = ringCount;
+  drawCounts.thickRing = thickRingCount;
 }
 
 const MARKER_COLORS = {
@@ -206,10 +211,15 @@ const MARKER_COLORS = {
   jupiter: [0.96, 0.76, 0.52], saturn: [1.0, 0.86, 0.54], uranus: [0.52, 0.90, 0.94], neptune: [0.38, 0.56, 1.0],
 };
 
+const PROBE_MARKER_COLOR = [0.38, 0.90, 1.0];
+const COMET_MARKER_COLOR = [0.65, 0.88, 1.0];
+const MINOR_MARKER_COLOR = [0.70, 0.69, 0.66];
+
+/** Marker colour of a body (a shared array: read it, never write it). */
 function markerColorFor(body) {
-  if (body.probe) return [0.38, 0.90, 1.0];
-  if (body.comet) return [0.65, 0.88, 1.0];
-  return MARKER_COLORS[body.id] || [0.70, 0.69, 0.66];
+  if (body.probe) return PROBE_MARKER_COLOR;
+  if (body.comet) return COMET_MARKER_COLOR;
+  return MARKER_COLORS[body.id] || MINOR_MARKER_COLOR;
 }
 
 // ---------------------------------------------------------------------------
@@ -453,7 +463,9 @@ function fillSceneBuffers() {
   const opaqueCount = uploadOpaqueBodies(camX, camY, camZ);
   uploadRingParticleUniforms();
 
-  const { glowCount, ringCount, thickRingCount } = collectGlowAndRingBodies();
+  collectGlowAndRingBodies();
+  const glowCount = drawCounts.glow;
+  const ringCount = drawCounts.ring;
   for (let k = 0; k < glowCount; k++) {
     writeBodyRecord((opaqueCount + k) * 32, BODY[glowIndices[k]], -1, camX, camY, camZ);
   }
@@ -462,9 +474,6 @@ function fillSceneBuffers() {
   }
 
   drawCounts.opaque = opaqueCount;
-  drawCounts.glow = glowCount;
-  drawCounts.ring = ringCount;
-  drawCounts.thickRing = thickRingCount;
 
   uploadMarkers(camX, camY, camZ);
   uploadPlanetPoints();

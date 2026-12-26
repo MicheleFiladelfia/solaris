@@ -331,8 +331,9 @@ function travelLift(index) {
 }
 
 /** Height of a point above a body's ring plane (Infinity outside the annulus). */
+const ringAltitudePole = new Float64Array(3);
 function ringAltitude(body, x, y, z) {
-  return heightOverRing(body, bodyPole(body), x, y, z);
+  return heightOverRing(body, bodyPoleTo(ringAltitudePole, body), x, y, z);
 }
 
 /** Jump to a spot just above the sunlit face of Saturn's B ring. */
@@ -544,7 +545,11 @@ function orbitCameraBy(dx, dy) {
   camera.velocityX = camera.velocityY = camera.velocityZ = 0;
 }
 
-/** Distance to the nearest surface (clamped at zero) and that body's radius. */
+/**
+ * Distance to the nearest surface (clamped at zero) and that body's radius,
+ * in one shared object that the next call overwrites.
+ */
+const nearestSurfaceState = { distance: 0, radius: 1 };
 function nearestSurface() {
   let nearest = 1e12;
   let radius = 1;
@@ -559,7 +564,9 @@ function nearestSurface() {
     const height = ringAltitude(body, camera.x, camera.y, camera.z);
     if (height < nearest) { nearest = height; radius = body.R * 0.0002; }
   }
-  return { distance: max(nearest, 0), radius };
+  nearestSurfaceState.distance = max(nearest, 0);
+  nearestSurfaceState.radius = radius;
+  return nearestSurfaceState;
 }
 
 /** Set yaw/pitch/roll from a forward and an up vector (any orientation). */
