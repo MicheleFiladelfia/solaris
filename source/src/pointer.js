@@ -183,14 +183,19 @@ function bindWheel() {
     if (menuOpen || travel || activePopover) return;
     // Scrolling a panel (info card, lists, toolbar) must not move the camera.
     if (event.target?.closest?.('#card,#pick,#evp,#hud,#tip,#i')) return;
+    // Shift is the descent key, and most systems turn Shift+wheel into a
+    // sideways scroll. Any other sideways scroll (a trackpad swipe) is not a
+    // zoom: it must not end the tour or narrow the field of view.
+    const deltaY = event.deltaY || (event.shiftKey ? event.deltaX : 0);
+    if (!deltaY) return;
     stopTour();
     if (event.altKey) {
-      setFov(fovDegrees * (event.deltaY > 0 ? 1.12 : 0.89));
+      setFov(fovDegrees * (deltaY > 0 ? 1.12 : 0.89));
       updateHud();
       return;
     }
     // line-based wheels (deltaMode 1) report ~3 units a notch, pixels ~100
-    const pixels = event.deltaY * (event.deltaMode === 1 ? 33 : 1);
+    const pixels = deltaY * (event.deltaMode === 1 ? 33 : 1);
     // eased in over a few frames, toward the point under the cursor
     if (document.pointerLockElement === canvas) queueZoom(-pixels * (pinch ? 0.010 : 0.0012));
     else {

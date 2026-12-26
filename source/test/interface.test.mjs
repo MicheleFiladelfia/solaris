@@ -53,3 +53,34 @@ test('the same key does reach photo mode on a working device', () => {
   assert.equal(run('calls.join()'), 'photo');
   assert.equal(run('bodyElement.className'), 'g photo');
 });
+
+const WHEEL = `
+  let menuOpen = false, travel = null, activePopover = null, tour = { speed: 1 }, fovDegrees = 50;
+  const listeners = {};
+  const addEventListener = (type, handler) => { listeners[type] = handler; };
+  const document = { pointerLockElement: null };
+  const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
+  const zooms = [];
+  const stopTour = () => { tour = null; };
+  const setFov = (degrees) => { fovDegrees = degrees; };
+  const updateHud = () => {};
+  const queueZoom = (fraction) => zooms.push(fraction);
+  const { max, hypot, abs } = Math;
+`;
+
+test('a sideways scroll neither zooms nor ends the tour; Shift+wheel still zooms', () => {
+  const run = load(['pointer.js'], WHEEL);
+  run('bindWheel()');
+  const wheel = (fields) => run(`listeners.wheel({ deltaX: 0, deltaY: 0, deltaMode: 0, clientX: 400, clientY: 300,
+    target: { closest: () => null }, preventDefault() {}, ...${JSON.stringify(fields)} })`);
+  wheel({ deltaX: 40 });
+  wheel({ deltaX: 40, altKey: true });
+  assert.equal(run('zooms.length'), 0);
+  assert.equal(run('fovDegrees'), 50);
+  assert.ok(run('tour'), 'the tour goes on');
+  // Shift+wheel arrives as a sideways scroll on most systems
+  wheel({ deltaX: 100, shiftKey: true });
+  assert.equal(run('zooms.length'), 1);
+  assert.ok(run('zooms[0]') < 0, 'wheel down moves away');
+  assert.equal(run('tour'), null);
+});
