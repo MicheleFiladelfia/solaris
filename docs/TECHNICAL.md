@@ -69,9 +69,11 @@ docs/
   TECHNICAL.md         This document
   CONTROLS.md          Every key and link parameter
 assets/                Showcase renders and Open Graph preview image
-.github/workflows/     CI (tests + staleness check) and GitHub Pages deploy
+.github/workflows/     CI (tests, staleness check, WGSL check) and GitHub Pages deploy
+.github/dependabot.yml Monthly updates of the actions and esbuild
 source/
   build.mjs            Concatenates src/*.js in dependency order into index.html
+  wgsl-minify.mjs      WGSL minifier shared by the build and tools/wgsl.mjs
   package.json         Build, test, check and screenshot scripts
   template.html        HTML shell, UI styles, and HUD markup
   src/
@@ -144,6 +146,9 @@ source/
     main.js            Boot sequence + frame loop only
   test/
     regression.test.mjs  Pure math, ephemeris, i18n, and distribution tests
+    audio.test.mjs       Mute and fades against a model of a Web Audio parameter
+    interface.test.mjs   Keyboard, menu, wheel and lost-device behaviour with stand-ins for the page
+    frame-alloc.test.mjs Scan of the frame-loop functions for allocations
     docs.test.mjs        Counts, file maps, link parameters, ?dbg= switches and keys in the docs
 tools/
   land.mjs             Rebuilds source/src/landmap.js from tools/data/land.geojson
@@ -152,6 +157,7 @@ tools/
   bench.mjs            GPU frame times and images of two builds, side by side
   chrome.mjs           Finds Chrome or Chromium on macOS, Windows and Linux
   shoot.mjs            Headless Chrome CDP screenshot harness for WebGPU verification
+  wgsl.mjs             Validates every WGSL module and per-world variant with naga
   data/                Inputs of land.mjs and stars.mjs: Natural Earth GeoJSON, BSC5 binary
 ```
 
