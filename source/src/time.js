@@ -1,8 +1,9 @@
 // ============================================================================
 // time.js — simulation clock, safe date conversion, and user-facing formatting.
-// The UI clock is intentionally clamped to 1800–2100: the JPL approximate
-// elements are only valid near that range, and the clamp keeps every Date
-// arithmetic operation finite even under extreme time acceleration.
+// The UI clock is intentionally clamped to 1800–2100: the truncated VSOP87D
+// series and the JPL approximate elements are only valid near that range, and
+// the clamp keeps every Date arithmetic operation finite even under extreme
+// time acceleration.
 // ============================================================================
 
 const EPOCH = Date.UTC(2000, 0, 1, 12); // J2000.0, in milliseconds

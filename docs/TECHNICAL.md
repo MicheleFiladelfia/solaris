@@ -60,10 +60,14 @@ and emits a classic `<script>`, so the shipped artifact stays a single file that
 also works when opened directly from disk (no module loader, no CORS fetch).
 
 ```text
-index.html             Self-contained production build
+index.html             Self-contained production build (generated)
+README.md              Overview, controls, build
+AGENTS.md              How to work on the code: rules, map, traps
 LICENSE                MIT license
 THIRD_PARTY_NOTICES.md Licences of adapted code and data sources
-docs/                  This document
+docs/
+  TECHNICAL.md         This document
+  CONTROLS.md          Every key and link parameter
 assets/                Showcase renders and Open Graph preview image
 .github/workflows/     CI (tests + staleness check) and GitHub Pages deploy
 source/
@@ -147,6 +151,7 @@ tools/
   bench.mjs            GPU frame times and images of two builds, side by side
   chrome.mjs           Finds Chrome or Chromium on macOS, Windows and Linux
   shoot.mjs            Headless Chrome CDP screenshot harness for WebGPU verification
+  data/                Inputs of land.mjs and stars.mjs: Natural Earth GeoJSON, BSC5 binary
 ```
 
 ### Architecture conventions
@@ -166,8 +171,8 @@ Poses can carry an optional fifth entry that jumps the clock, so a shot can show
 
 - The eight major planets use truncated **VSOP87D** series, accurate to the arcsecond level for **1800–2100**; the UI clamps the clock to that range. Pluto, dwarf planets and asteroids still use JPL approximate elements and are extrapolations; Halley uses its 1986 osculating elements with the mean anomaly anchored to its real perihelion dates (1835–2134). The interstellar objects follow pure two-body hyperbolae from their osculating elements (no non-gravitational forces). The Moon uses a truncated ELP2000 series; the Galilean/Saturnian/Uranian/Neptunian moons are reference-checked at J2000, but their long-term secular evolution is mean-element based.
 - Spacecraft tracks are deliberately simplified/illustrative. The irregular moons follow osculating JPL elements (2026), so their positions drift away from that epoch.
-- Eclipses, planet shadows and planetshine are analytic: ellipsoid casters with an exact solar-disc overlap (umbra, antumbra, penumbra) for ring shadows and body shadows; the ring slab uses a runtime doubling/adding LUT for a plane-parallel layer, so light scattered sideways from one ring to the next is not modelled. Ring boulders seen from close up are far larger than the real metre-sized particles. The lunar theory is truncated (40/30/30 terms); the Besselian-equivalent predictor and path table are validated on 2026/2027 local circumstances, but not to second precision for arbitrary dates.
-- The Moon uses a truncated ELP2000-82B/Meeus series (the largest 40/30/30 longitude/latitude/distance terms): its elongation is good to roughly an arcminute, enough for the eclipse bookmarks to line up, but it is not an eclipse-grade ephemeris. The Galilean/Saturnian moons use the low-accuracy Meeus satellite series (adequate for visual positions, not for eclipse prediction); the irregular moons and spacecraft are illustrative.
+- Eclipses, planet shadows and planetshine are analytic: ellipsoid casters with an exact solar-disc overlap (umbra, antumbra, penumbra) for ring shadows and body shadows; the ring slab uses a runtime doubling/adding LUT for a plane-parallel layer, so light scattered sideways from one ring to the next is not modelled. Ring boulders seen from close up are far larger than the real metre-sized particles. The lunar theory is truncated (42/30/30 terms); the Besselian-equivalent predictor and path table are validated on 2026/2027 local circumstances, but not to second precision for arbitrary dates.
+- The Moon uses a truncated ELP2000-82B/Meeus series (the first 42/30/30 longitude/latitude/distance terms of the Meeus tables): its elongation is good to roughly an arcminute, enough for the eclipse bookmarks to line up, but it is not an eclipse-grade ephemeris. The Galilean/Saturnian moons use the low-accuracy Meeus satellite series (adequate for visual positions, not for eclipse prediction); the irregular moons and spacecraft are illustrative.
 - The asteroid belt is a 26k-instance visualisation. Belt grains are physically far too faint to see from an overview, so the dots of the system map (shown with orbits on, looking down on the plane) are navigation ink, not light. Only the tracked asteroids are actual bodies. Spacecraft are placeholders drawn as markers.
 - Heliocentric distances are radially compressed by default; use `V`/`?scale=true` for 1:1 scale. The true-scale mode uses real distances but the same camera-relative float32 pipeline. The galaxy cubemap is deliberately low-resolution and the stars are separate PSF sprites.
 - Earth's land mask is Natural Earth 1:110m, so coastlines are approximate at extreme close range; the night-lights and cloud decks are procedural approximations rather than Black Marble/weather data.

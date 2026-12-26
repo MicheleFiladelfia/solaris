@@ -1,9 +1,10 @@
 // ============================================================================
 // lunar.js — truncated ELP2000-82B / Meeus lunar theory.
 // Returns the geocentric ecliptic position of the Moon in kilometres. The
-// 40 largest periodic terms reduce the old mean-element eclipse error from
-// several degrees to a few arcminutes, enough for the eclipse bookmarks to
-// actually place the umbra on the Earth.
+// first 42 longitude, 30 latitude and 30 distance terms of the Meeus tables
+// reduce the old mean-element eclipse error from several degrees to a few
+// arcminutes, enough for the eclipse bookmarks to actually place the umbra on
+// the Earth.
 // ============================================================================
 
 // [D, M, M', F, coefficient] for longitude (1e-6 deg).
