@@ -169,9 +169,18 @@ fn zodiacalLight(dir: vec3f, jitter: f32) -> f32 {
 }
 @fragment fn fs(in: O) -> @location(0) vec4f {
   let dir = normalize(U.fwd.xyz + U.rgt.xyz * (in.ndc.x * U.rgt.w) + U.upv.xyz * (in.ndc.y * U.fwd.w));
+  // sampled before any branch: the derivatives need uniform control flow
+  let galaxySky = textureSample(tSky, sSky, dir).rgb;
+  // Behind the world that fills the view nothing of the sky can show: U.occl
+  // lies a pixel or two inside its disc, where the surface is opaque, so the
+  // zodiacal light and the outer context are skipped there.
+  if (U.occl.w > 0.0) {
+    let tc = dot(U.occl.xyz, dir);
+    if (tc > 0.0 && dot(U.occl.xyz, U.occl.xyz) - tc * tc < U.occl.w * U.occl.w) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  }
   let jitter = hash13(vec3f(in.p.xy, 7.0));
   let zod = zodiacalLight(dir, 0.5);
-  return vec4f((textureSample(tSky, sSky, dir).rgb + vec3f(0.98, 0.90, 0.78) * zod + outerContext(dir, jitter)) * U.misc2.y, 1.0);
+  return vec4f((galaxySky + vec3f(0.98, 0.90, 0.78) * zod + outerContext(dir, jitter)) * U.misc2.y, 1.0);
 }
 `;
 

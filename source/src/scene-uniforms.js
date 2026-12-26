@@ -531,6 +531,8 @@ function writeOccluderUniform(uniforms, height) {
     if (radius <= 0 || distance <= radius) continue;
     if (radius / distance > bestSine) { bestSine = radius / distance; best = i; bestRadius = radius; }
   }
+  // the sky and the stars are skipped behind it: not when the worlds are hidden
+  if (isDebugPassEnabled('nobody')) best = -1;
   uniforms[88] = best < 0 ? 0 : BODY[best].pos[0] - camera.x;
   uniforms[89] = best < 0 ? 0 : BODY[best].pos[1] - camera.y;
   uniforms[90] = best < 0 ? 0 : BODY[best].pos[2] - camera.z;
