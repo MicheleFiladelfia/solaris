@@ -197,10 +197,10 @@ struct Star { p: vec4f, c: vec4f };
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> ST: array<Star>;
 struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) spikes: f32, @location(3) rpx: f32 };
-// Standard deviation of the core in screen pixels (full width at half maximum 1.2 px).
-const STAR_SIGMA = 0.5;
+// Standard deviation of the core in screen pixels (full width at half maximum 1 px).
+const STAR_SIGMA = 0.42;
 // Light of a star of flux 1 summed over all its pixels, in pixel units.
-const STAR_ENERGY = 1.6;
+const STAR_ENERGY = 1.4;
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> O {
   var o: O;
   let s = ST[ii];
