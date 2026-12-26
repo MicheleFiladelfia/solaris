@@ -2178,7 +2178,7 @@ test('a HUD that is faded out cannot be pressed', () => {
   const run = (state) => {
     const elements = {};
     const $ = (id) => (elements[id] ||= { inert: false });
-    const context = vm.createContext({ $, mapCanvas: $('map'), bodyElement: {}, menuOpen: false, photoMode: false, tour: null, freeView: false, minimapVisible: true, ...state });
+    const context = vm.createContext({ $, mapCanvas: $('map'), bodyElement: {}, deviceDead: false, menuOpen: false, photoMode: false, tour: null, freeView: false, minimapVisible: true, ...state });
     const hidden = /const hudHidden = [^\n]+/.exec(readFileSync(path.join(src, 'app-state.js'), 'utf8'))[0];
     vm.runInContext(`${hidden}\n${functionSource('menu.js', 'applyBodyClass')}\napplyBodyClass();`, context);
     return { elements, className: context.bodyElement.className };

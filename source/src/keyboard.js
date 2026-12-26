@@ -337,7 +337,8 @@ function isTextInput(target) {
 
 function bindGlobalKeyboard() {
   addEventListener('keydown', (event) => {
-    if (loadProgress < 1) return;
+    // a lost device leaves nothing to command: keys must not bring the HUD back over its message
+    if (loadProgress < 1 || deviceDead) return;
 
     if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
       event.preventDefault();

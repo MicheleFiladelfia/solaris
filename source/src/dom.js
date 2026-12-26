@@ -61,7 +61,8 @@ function showToast(message, durationMs = 2200) {
 /** Show a fatal startup error and make every interactive panel inert. */
 function showFatalError(message, options = {}) {
   bodyElement.className = 'e';
-  for (const id of ['u', 'lab', 'hud', 'tip', 'photobar', 'map', 'pick', 'evp', 'card', 'touch']) {
+  // the canvas too: a click beside the message would capture the mouse
+  for (const id of ['c', 'u', 'lab', 'hud', 'tip', 'photobar', 'map', 'pick', 'evp', 'card', 'touch']) {
     if ($(id)) $(id).inert = true;
   }
   $('l').inert = true;

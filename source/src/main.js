@@ -339,7 +339,9 @@ function updateAdaptiveResolution(dt) {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  if (frameLoopHeld) return;
+  // A lost device draws nothing; the HUD refresh would also undo the inert
+  // state of the fatal-error screen.
+  if (frameLoopHeld || deviceDead) return;
 
   if (!lastFrameTime) lastFrameTime = now;
   let dt = (now - lastFrameTime) / 1000;
