@@ -28,22 +28,19 @@ function orbitSampleContext(elements, centuries = 0) {
   };
 }
 
-/** One point on the osculating ellipse, in AU (ecliptic frame). */
-function orbitPoint(context, trueAnomaly) {
-  const { a, e } = context;
-  const radius = a * (1 - e * e) / (1 + e * cos(trueAnomaly));
+/** One point on the osculating ellipse, in AU (ecliptic frame), written to out[offset..offset+2]. */
+function orbitPointTo(context, trueAnomaly, out, offset) {
+  const e = context.e;
+  const radius = context.a * (1 - e * e) / (1 + e * cos(trueAnomaly));
   const argumentOfLatitude = trueAnomaly + context.argumentOfPerihelion;
   const cu = cos(argumentOfLatitude);
   const su = sin(argumentOfLatitude);
-
-  return [
-    radius * (context.cosNode * cu - context.sinNode * su * context.cosInclination),
-    radius * (context.sinNode * cu + context.cosNode * su * context.cosInclination),
-    radius * (su * context.sinInclination),
-  ];
+  out[offset] = radius * (context.cosNode * cu - context.sinNode * su * context.cosInclination);
+  out[offset + 1] = radius * (context.sinNode * cu + context.cosNode * su * context.cosInclination);
+  out[offset + 2] = radius * (su * context.sinInclination);
 }
 
-/** Inverse of orbitPoint: the true anomaly of a point given in AU. */
+/** Inverse of orbitPointTo: the true anomaly of a point given in AU. */
 function orbitTrueAnomaly(context, x, y, z) {
   const xn = x * context.cosNode + y * context.sinNode;
   const yn = (y * context.cosNode - x * context.sinNode) * context.cosInclination + z * context.sinInclination;
@@ -71,19 +68,65 @@ function closeSampledLoop(points, last, stride) {
 const HELIOCENTRIC_PATH_FLOATS = (PLANETS.length + DWARFS.length + ASTEROIDS.length) * ORBIT_N * 4;
 
 /**
+ * VSOP87 is evaluated on every VSOP_KNOT_STEP-th sample only, and the samples
+ * in between come from a Catmull-Rom spline of its longitude, latitude and
+ * radius, which are smooth functions of time. Against VSOP87 at every sample
+ * the line moves by less than a sixth of the sagitta of one of its own
+ * segments, so it is the same line; it costs an eighth of the time, and the
+ * rebuild runs at boot, on the scale switch and when time slows down again.
+ */
+const VSOP_KNOT_STEP = 8;
+const VSOP_KNOTS = ORBIT_SEG / VSOP_KNOT_STEP;
+const vsopKnots = new Float64Array((VSOP_KNOTS + 3) * 3);
+
+/** VSOP87 path of `planet` over one period centred on epochDays, into raw (x, y, z triples). */
+function sampleVsopPath(planet, epochDays, periodDays, raw) {
+  for (let k = -1; k <= VSOP_KNOTS + 1; k++) {
+    const day = epochDays + (k * VSOP_KNOT_STEP / ORBIT_SEG - 0.5) * periodDays;
+    const p = vsop87Position(planet.id, day, null);
+    const o = (k + 1) * 3;
+    // unwrap the longitude so that the spline never crosses a 2 pi jump
+    let longitude = p.longitude;
+    if (k > -1) longitude += TAU * Math.round((vsopKnots[o - 3] - longitude) / TAU);
+    vsopKnots[o] = longitude;
+    vsopKnots[o + 1] = p.latitude;
+    vsopKnots[o + 2] = p.radius;
+  }
+  for (let sample = 0; sample < ORBIT_N; sample++) {
+    const i = min(Math.floor(sample / VSOP_KNOT_STEP), VSOP_KNOTS - 1);
+    const f = sample / VSOP_KNOT_STEP - i;
+    const o = i * 3;
+    const longitude = catmullRom(vsopKnots[o], vsopKnots[o + 3], vsopKnots[o + 6], vsopKnots[o + 9], f);
+    const latitude = catmullRom(vsopKnots[o + 1], vsopKnots[o + 4], vsopKnots[o + 7], vsopKnots[o + 10], f);
+    const radius = catmullRom(vsopKnots[o + 2], vsopKnots[o + 5], vsopKnots[o + 8], vsopKnots[o + 11], f);
+    const cosB = cos(latitude);
+    raw[sample * 3] = radius * cosB * cos(longitude);
+    raw[sample * 3 + 1] = radius * cosB * sin(longitude);
+    raw[sample * 3 + 2] = radius * sin(latitude);
+  }
+}
+
+/** Uniform Catmull-Rom spline between p1 (f = 0) and p2 (f = 1). */
+function catmullRom(p0, p1, p2, p3, f) {
+  return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+}
+
+/**
  * Sample every heliocentric orbit into a packed Float32Array of vec4f
  * (x, y, z, 1). ORBIT_N points per body; the last point closes the loop.
+ * `out` may be the previous result, which is overwritten.
  */
-function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
-  const bodies = [...PLANETS, ...DWARFS, ...ASTEROIDS];
-  const packed = new Float32Array(HELIOCENTRIC_PATH_FLOATS);
+function buildHeliocentricOrbitPaths(epochDays = 0, fast = false, out = null) {
+  const packed = out && out.length === HELIOCENTRIC_PATH_FLOATS ? out : new Float32Array(HELIOCENTRIC_PATH_FLOATS);
   const centuries = epochDays / JULIAN_CENTURY_DAYS;
+  const raw = orbitRawScratch;
+  let orbitIndex = 0;
 
-  bodies.forEach((planet, orbitIndex) => {
+  for (const list of [PLANETS, DWARFS, ASTEROIDS]) for (const planet of list) {
     const context = orbitSampleContext(planet.el, centuries);
     const base = orbitIndex * ORBIT_N * 4;
     // `fast` (very high time rates) skips the VSOP sampling: the osculating
-    // ellipse is visually identical and ~50x cheaper to rebuild every second.
+    // ellipse is visually identical and far cheaper to rebuild every second.
     const usesVsop = !fast && !!VSOP87_DATA[planet.id];
     const periodDays = 365.25 * pow(planet.el[0], 1.5);
     const unbound = planet.el[1] >= 1;
@@ -93,23 +136,16 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
     const reach = unbound ? 60 + 0.035 * (Math.abs(epochDays - planet.el[3]) + (fast ? 7300 : 3650)) : 0;
     const nuMax = unbound ? Math.acos(clamp((planet.el[0] * (1 + planet.el[1]) / reach - 1) / planet.el[1], -1, 1)) : 0;
     orbitPathSpacing[orbitIndex] = usesVsop ? null : { context, nuMax };
-    const samplePoint = new Float64Array(3);
-    const raw = orbitRawScratch;
 
-    for (let sample = 0; sample < ORBIT_N; sample++) {
-      if (usesVsop) {
-        // The VSOP path is sampled over one orbital period centred on the
-        // current epoch, so the line follows the real secular motion and the
-        // planet sits exactly on it (in the middle of the window).
-        vsop87Position(planet.id, epochDays + (sample / ORBIT_SEG - 0.5) * periodDays, samplePoint);
-        raw[sample * 3] = samplePoint[0]; raw[sample * 3 + 1] = samplePoint[1]; raw[sample * 3 + 2] = samplePoint[2];
-      } else if (unbound) {
-        const [x, y, z] = orbitPoint(context, (sample / ORBIT_SEG * 2 - 1) * nuMax);
-        raw[sample * 3] = x; raw[sample * 3 + 1] = y; raw[sample * 3 + 2] = z;
-      } else {
-        const [x, y, z] = orbitPoint(context, (sample === ORBIT_SEG ? 0 : sample / ORBIT_SEG) * TAU);
-        raw[sample * 3] = x; raw[sample * 3 + 1] = y; raw[sample * 3 + 2] = z;
-      }
+    if (usesVsop) {
+      // The VSOP path is sampled over one orbital period centred on the
+      // current epoch, so the line follows the real secular motion and the
+      // planet sits exactly on it (in the middle of the window).
+      sampleVsopPath(planet, epochDays, periodDays, raw);
+    } else if (unbound) {
+      for (let sample = 0; sample < ORBIT_N; sample++) orbitPointTo(context, (sample / ORBIT_SEG * 2 - 1) * nuMax, raw, sample * 3);
+    } else {
+      for (let sample = 0; sample < ORBIT_N; sample++) orbitPointTo(context, (sample === ORBIT_SEG ? 0 : sample / ORBIT_SEG) * TAU, raw, sample * 3);
     }
     // A real orbit never closes exactly (perturbations, and the Kepler period
     // is not the true one): spread the mismatch along the path, zero at the
@@ -119,7 +155,7 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
 
     for (let sample = 0; sample < ORBIT_N; sample++) {
       const x = raw[sample * 3], y = raw[sample * 3 + 1], z = raw[sample * 3 + 2];
-      const length = hypot(x, y, z) || 1;
+      const length = sqrt(x * x + y * y + z * z) || 1;
       const displayScale = compressHeliocentricRadius(length) / length;
       const offset = base + sample * 4;
       packed[offset] = x * displayScale;
@@ -127,7 +163,8 @@ function buildHeliocentricOrbitPaths(epochDays = 0, fast = false) {
       packed[offset + 2] = z * displayScale;
       packed[offset + 3] = 1;
     }
-  });
+    orbitIndex++;
+  }
 
   return packed;
 }

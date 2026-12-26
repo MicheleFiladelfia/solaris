@@ -38,7 +38,7 @@ function refreshOrbitEpochIfNeeded() {
   if (!stale && !(orbitPathsFast && !fast)) return;
   orbitEpochDays = clock.simDays;
   orbitPathsFast = fast;
-  orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays, fast);
+  orbitPathData = buildHeliocentricOrbitPaths(orbitEpochDays, fast, orbitPathData);
   gpuQueue.writeBuffer(orbitPathBuffer, 0, orbitPathData);
 }
 

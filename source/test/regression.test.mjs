@@ -19,7 +19,7 @@ const pureSources = [
 ];
 const code = [
   ...pureSources.map((file) => readFileSync(path.join(src, file), 'utf8')),
-  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, lunarSeries, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, parseLinkOffset, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
+  `globalThis.__m = { ATMO, JUPITER_JETS, JUPITER_TINT, BODY, HELIOS, buildBodies, updateWorld, buildMoonOrbitPaths, anchorPath, keplerPathFraction, MOON_N, MOON_SEG, flightSpeed, iauMeridianOffset, lockedRotationMatrix, pathFraction, PLANETS, DWARFS, ASTEROIDS, MOONS, PROBES, EVENTS, I18N, earthRotationAngle, heliocentricPosition, vsop87Position, galileanParentOffsets, saturnianParentOffsets, bodyRotationMatrix, iauPoleToEcliptic, EPOCH, DEG, PI, clampSimulationDays, timestampToSimulationDay, parseDateQuery, simulationStepDays, formatDate, formatTime, solveKepler, moonOrbitOffset, lunarGeocentricPosition, lunarSeries, solarEclipseAxis, eclipseLocal, findGreatestEclipse, eclipseContacts, eclipsePathTable, findGreatestDuration, orbitRotationMatrix, identityMatrix3, SIM_MIN, SIM_MAX, AU_IN_EARTH_RADII, orbitalSpeedKmS, formatLightTime, sunVisibilityFraction, buildHeliocentricOrbitPaths, compressHeliocentricRadius, buildBelt, mainBeltDensity, beltSwarmDensity, buildStars, buildRingParticles, buildSaturnRingLut, buildSaturnRingMipChain, floatToHalf, buildRingDoublingLut, ringSheetPresence, SATURN_GAPS_KM, SATURN_RINGLETS_KM, SATURN_RADIUS_KM, SHOT_POSES, ORBIT_N, ORBIT_SEG, RING_OCCLUSION_OPACITY, histogramEV, toneMapperIndex, parseLinkOffset, mipChainLevels, mipChainSize, hiZLevelCount, AU_KM, stateToElements, elementsPosition, l2ProbePosition, apparentMagnitude, markerVisibility, ringLineTransmission, sunThroughRing, anchoredMeanLongitude, solarLongitudeJ2000, meteorShowerActivity, lunarPhase, planetSeason, globalDustStorm, solarActivity, datedWeather, flybyCruisePosition, distanceToRing };`,
 ].join('\n');
 // shots.js installs its headless API on `window`; the tests only need the pure tables.
 const context = vm.createContext({
@@ -527,6 +527,35 @@ test('heliocentric orbit paths are closed, epoch-aware, and sample every catalog
 
   const future = m.buildHeliocentricOrbitPaths(36525);
   assert.notDeepEqual(Array.from(paths.slice(0, 8)), Array.from(future.slice(0, 8)));
+});
+
+test('the planet paths follow VSOP87 between the samples where it is evaluated', () => {
+  // VSOP87 runs on a fraction of the samples; the spline in between must stay
+  // well inside the sagitta of one segment of the drawn polyline.
+  const epoch = 9500;
+  const paths = m.buildHeliocentricOrbitPaths(epoch);
+  const seg = m.ORBIT_SEG;
+  const p = new Float64Array(3), first = new Float64Array(3), last = new Float64Array(3);
+  m.PLANETS.forEach((planet, index) => {
+    if (planet.id === 'pluto') return;
+    const period = 365.25 * planet.el[0] ** 1.5;
+    const day = (s) => epoch + (s / seg - 0.5) * period;
+    m.vsop87Position(planet.id, day(0), first);
+    m.vsop87Position(planet.id, day(seg), last);
+    let worst = 0;
+    for (let s = 0; s <= seg; s += 3) {
+      m.vsop87Position(planet.id, day(s), p);
+      // the same closing of the loop as buildHeliocentricOrbitPaths
+      for (let a = 0; a < 3; a++) p[a] -= (last[a] - first[a]) * (s / seg - 0.5);
+      const r = Math.hypot(p[0], p[1], p[2]);
+      const k = m.compressHeliocentricRadius(r) / r;
+      const o = (index * m.ORBIT_N + s) * 4;
+      const miss = Math.hypot(paths[o] - p[0] * k, paths[o + 1] - p[1] * k, paths[o + 2] - p[2] * k);
+      const sagitta = r * k * (1 - Math.cos(Math.PI / seg));
+      worst = Math.max(worst, miss / sagitta);
+    }
+    assert.ok(worst < 0.5, `${planet.id} path leaves VSOP87 by ${worst.toFixed(2)} segment sagittas`);
+  });
 });
 
 test('the Voyagers pass each planet on the encounter day', () => {
