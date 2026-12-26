@@ -461,13 +461,14 @@ fn sunChromosphere(pb: vec3f, rb: vec3f, x: f32, behind: f32, fp: f32) -> f32 {
     // term): their ridges stand as needles. A slow warp along the limb leans
     // whole bushes of them by up to 20 degrees.
     let along = cross(axis, d);
-    let lean = along * ((vnoise(d * 140.0) - 0.5) * 900.0 * up + time * 0.3);
+    let lean = along * (vnoise(d * 140.0) - 0.5) * 900.0 * up;
     let q = d * (1300.0 + 100.0 * up) + lean;
     let ridge = clamp01(1.0 - abs(vnoise(q) + 0.5 * vnoise(q * 2.03 + 11.0) - 0.75) * 5.0);
     // unresolved threads average out
     let strand = mix(0.16, sqr(ridge * ridge), clamp01(1.4 - fp * 1300.0));
-    // each thread ends at its own height
-    let top = 0.003 + 0.011 * vnoise(q * 0.5 + 29.0);
+    // each thread ends at its own height; the pattern of the tops rises, so
+    // jets shoot up and others fall back (time-lapsed like the granules)
+    let top = 0.003 + 0.011 * vnoise(q * 0.5 + 29.0 - d * time * 0.4);
     forest = strand * smoothstep(top, top * 0.7, up) * exp(-up / 0.006) * 4.0;
   }
   let scale = max(0.004, fp * 0.5);
