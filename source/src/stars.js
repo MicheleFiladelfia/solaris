@@ -461,6 +461,21 @@ function buildStars(count, seed, epochDays = 0) {
     pushStar(catalogStarDirection(k, years, direction), catalog.mag[k], catalog.bv[k]);
   }
 
+  // Dark clouds of the baked sky also thin out the faint field behind them
+  // (most of these 7th-9th magnitude stars are farther than the clouds).
+  const { table: deepSky, count: deepSkyCount } = deepSkyTable();
+  const namedExtinction = (x, y, z) => {
+    let av = 0;
+    for (let i = 0; i < deepSkyCount; i++) {
+      const r = i * 16;
+      if (deepSky[r + 3] < 0.5 || x * deepSky[r] + y * deepSky[r + 1] + z * deepSky[r + 2] < deepSky[r + 11]) continue;
+      const u = x * deepSky[r + 4] + y * deepSky[r + 5] + z * deepSky[r + 6];
+      const v = x * deepSky[r + 8] + y * deepSky[r + 9] + z * deepSky[r + 10];
+      av += deepSky[r + 12] * 1.0857 * exp(-0.5 * (u * u + v * v));
+    }
+    return av;
+  };
+
   while (written < count) {
     const latitude = sampleGalacticLatitude(random);
     let longitude = random() * TAU;
@@ -480,6 +495,7 @@ function buildStars(count, seed, epochDays = 0) {
     // star counts grow ~4x per magnitude: most of the field sits near 9
     let magnitude = 9.0 + Math.log10(max(random(), 1e-6)) / 0.6;
     if (magnitude < 6.7) magnitude = 6.7 + random() * 0.6;
+    magnitude += 0.85 * namedExtinction(gx, gy, gz);
     const bv = sampleSpectralClass(random);
     pushStar([dx / length, dy / length, dz / length], magnitude, bv);
   }
