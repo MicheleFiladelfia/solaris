@@ -19,8 +19,10 @@ let pixelBudget = PIXEL_BUDGET;
 let msaaTexture;
 let depthTexture;
 let sceneTexture;
-/** Core bloom of the HDR emitters, half size and finer levels for photos. */
+/** Core bloom of the HDR emitters: half and quarter size, finer levels for photos. */
 let bloomTextures = [];
+/** The core as the composite reads it: its level plus the next one. */
+let bloomCoreTexture = null;
 /** Veiling-glare pyramid, half to 1/64 of the render size and more for photos. */
 let veilTextures = [];
 /** Its upsample chain: veilUpTextures[i] holds level i plus every wider level. */
@@ -83,7 +85,7 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
     usage: TEXTURE_USAGE.RENDER_ATTACHMENT | (headlessMode ? TEXTURE_USAGE.COPY_SRC : 0),
   });
 
-  const oldTextures = [msaaTexture, depthTexture, sceneTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ssaoTexture, ...bloomTextures, ...veilTextures, ...veilUpTextures];
+  const oldTextures = [msaaTexture, depthTexture, sceneTexture, taaReadTexture, taaWriteTexture, velocityTexture, depthResolveTexture, hiZTexture, ssaoTexture, bloomCoreTexture, ...bloomTextures, ...veilTextures, ...veilUpTextures];
 
   msaaTexture = AA > 1
     ? createRenderTexture(renderWidth, renderHeight, HDR_FORMAT, TEXTURE_USAGE.RENDER_ATTACHMENT, { samples: AA })
@@ -126,7 +128,8 @@ function resizeRenderer(force, forcedWidth = 0, forcedHeight = 0) {
   for (let i = 0; i < bloomLevels; i++) {
     const w = max(1, renderWidth >> (i + 1));
     const h = max(1, renderHeight >> (i + 1));
-    if (i <= bloomBase) bloomTextures.push(createRenderTexture(w, h, HDR_FORMAT, bloomUsage));
+    if (i <= bloomBase + 1) bloomTextures.push(createRenderTexture(w, h, HDR_FORMAT, bloomUsage));
+    if (i === bloomBase) bloomCoreTexture = createRenderTexture(w, h, HDR_FORMAT, bloomUsage);
     veilTextures.push(createRenderTexture(w, h, HDR_FORMAT, bloomUsage));
     // the widest level is its own sum, and the chain stops above the core
     veilUpTextures.push(i > bloomBase && i < bloomLevels - 1 ? createRenderTexture(w, h, HDR_FORMAT, bloomUsage) : null);
@@ -207,10 +210,10 @@ function bloomStep(pipeline, target, entries) {
   });
 }
 
-/** Compute bloom: prefilter, both pyramids and the veil's upsample chain. */
+/** Compute bloom: prefilter, both pyramids and their upsample chains. */
 function buildBloomDescriptors() {
   bloomSteps = [];
-  if (!bloomPrefilterCompute || !bloomDownCompute || !bloomUpCompute) return;
+  if (!bloomPrefilterCompute || !bloomDownCompute || !bloomUpCompute || !bloomCoreUpCompute) return;
   bloomStep(bloomPrefilterCompute, bloomTextures[0], [
     { binding: 0, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
     { binding: 1, resource: bloomTextures[0].createView() },
@@ -234,6 +237,12 @@ function buildBloomDescriptors() {
       { binding: 3, resource: blitSampler },
     ]);
   }
+  bloomStep(bloomCoreUpCompute, bloomCoreTexture, [
+    { binding: 0, resource: bloomTextures[bloomBase + 1].createView() },
+    { binding: 1, resource: bloomTextures[bloomBase].createView() },
+    { binding: 2, resource: bloomCoreTexture.createView() },
+    { binding: 3, resource: blitSampler },
+  ]);
 }
 
 /** Compute bind group for the MSAA depth resolve used by photo DOF. */
@@ -323,7 +332,7 @@ function buildPostDescriptor() {
       { binding: 0, resource: { buffer: uniformBuffer } },
       { binding: 1, resource: blitSampler },
       { binding: 2, resource: (taaMode ? taaReadTexture : sceneTexture).createView() },
-      { binding: 3, resource: bloomTextures[bloomBase].createView() },
+      { binding: 3, resource: bloomCoreTexture.createView() },
       { binding: 7, resource: veilWideTexture().createView() },
       { binding: 4, resource: velocityTexture.createView() },
       { binding: 5, resource: depthResolveTexture.createView() },

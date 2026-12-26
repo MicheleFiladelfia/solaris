@@ -292,10 +292,10 @@ fn fxaa(uv: vec2f) -> vec3f {
     }
   }
   let bl2 = textureSampleLevel(tBloom2, sSrc, uv, 0.0).rgb;
-  // The veil takes 2 % of the light and spreads it over the five octaves of
+  // The veil takes 3 % of the light and spreads it over the five octaves of
   // the wide sum, which hold equal energy: the 1/r^2 tail. The core adds the
   // tight halo of the HDR emitters.
-  col = mix(col, bl2 * 0.2, 0.02) + bl * 0.05;
+  col = mix(col, bl2 * 0.2, 0.03) + bl * 0.05;
   let sunUV = U.misc3.xy;
   // misc3.z holds the CPU sphere occlusion; the GPU depth test of the disc
   // (U.sunv.w) also catches boulders and irregular shapes.
@@ -601,7 +601,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let d = split(textureSampleLevel(tSrc, sSrc, uv + t * vec2f(1.0, 1.0), 0.0).rgb);
   textureStore(tDst, vec2i(id.xy), vec4f((a.core + b.core + c.core + d.core) * 0.25, 1.0));
   // The emitters also feed the veil, so their halo has the same wide tail.
-  let veil = a.veil + b.veil + c.veil + d.veil + (a.core + b.core + c.core + d.core) * 1.5;
+  let veil = a.veil + b.veil + c.veil + d.veil + a.core + b.core + c.core + d.core;
   textureStore(tVeil, vec2i(id.xy), vec4f(veil * 0.25, 1.0));
 }
 `;
@@ -628,16 +628,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(tDst, vec2i(id.xy), vec4f(c, 1.0));
 }
 `;
-// One step of the veil's upsample chain: this level plus the tent-filtered sum
-// of all the wider ones.
+// One step of an upsample chain: this level plus the tent-filtered sum of the
+// wider ones. The veil adds its octaves with equal energy; the core adds its
+// next level at the weight the old two-level bloom gave it.
 const W_BLOOM_UP_C = /*wgsl*/`
 @group(0) @binding(0) var tCoarse: texture_2d<f32>;
 @group(0) @binding(1) var tLevel: texture_2d<f32>;
 @group(0) @binding(2) var tDst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var sSrc: sampler;
 fn tap(uv: vec2f) -> vec3f { return textureSampleLevel(tCoarse, sSrc, uv, 0.0).rgb; }
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
+fn up(id: vec2u, weight: f32) {
   let dims = textureDimensions(tDst);
   if (id.x >= dims.x || id.y >= dims.y) { return; }
   let t = 1.0 / vec2f(textureDimensions(tCoarse));
@@ -646,6 +646,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   c += (tap(uv + vec2f(-t.x, 0.0)) + tap(uv + vec2f(t.x, 0.0)) + tap(uv + vec2f(0.0, -t.y)) + tap(uv + vec2f(0.0, t.y))) * 2.0;
   c += tap(uv - t) + tap(uv + t) + tap(uv + vec2f(t.x, -t.y)) + tap(uv + vec2f(-t.x, t.y));
   let own = textureLoad(tLevel, vec2i(id.xy), 0).rgb;
-  textureStore(tDst, vec2i(id.xy), vec4f(own + c * 0.0625, 1.0));
+  textureStore(tDst, vec2i(id.xy), vec4f(own + c * (0.0625 * weight), 1.0));
 }
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) { up(id.xy, 1.0); }
+@compute @workgroup_size(8, 8)
+fn mainCore(@builtin(global_invocation_id) id: vec3u) { up(id.xy, 0.64); }
 `;
