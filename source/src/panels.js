@@ -33,7 +33,12 @@ function openPopover(id) {
     buildPicker($('pks').value);
     setTimeout(() => { if (activePopover === 'pick') $('pks').focus(); }, 20);
   }
-  if (activePopover === 'evp') buildEvents();
+  if (activePopover === 'evp') {
+    buildEvents();
+    // opened from the keyboard (a click takes the focus off the button), the
+    // focus moves into the list, as it moves to the search field of the picker
+    if (document.activeElement === $('bev')) $('evl').querySelector('button')?.focus();
+  }
   if (!activePopover) { popoverReturnFocus?.focus?.(); popoverReturnFocus = null; }
 
   const setExpanded = (elementId, expanded) => $(elementId)?.setAttribute('aria-expanded', String(!!expanded));

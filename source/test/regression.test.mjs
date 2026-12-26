@@ -854,6 +854,22 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
   assert.match(html, /min-height:44px/);
   assert.match(html, /id="hud" tabindex="-1"/);
   assert.match(html, /id="dtour"/);
+  // the loading bar has a name from the first frame on
+  assert.match(html, /id="b" role="progressbar" aria-label="Loading"/);
+  // until the boot hands them out, the panels behind the loading screen are inert
+  for (const id of ['u', 'hud', 'tip', 'map', 'pick', 'evp', 'card', 'photobar', 'touch', 'lab']) {
+    assert.match(html, new RegExp(`id="${id}"[^>]*\\sinert[\\s>]`), id);
+  }
+  // the buttons that say they open a dialog open one, and name it
+  assert.match(html, /id="pick" class="pop" role="dialog"/);
+  assert.match(html, /id="evp" class="pop" role="dialog"/);
+  assert.match(html, /id="fo"[^>]*aria-controls="pick"/);
+  assert.match(html, /id="bev"[^>]*aria-controls="evp"/);
+  assert.match(html, /id="map"[^>]*role="button"/);
+  // a fatal error is a modal alert, with the focus on its first action
+  assert.match(html, /id="w" role="alertdialog" aria-modal="true" aria-labelledby="wt" aria-describedby="wm wh"/);
+  assert.match(functionSource('dom.js', 'showFatalError'), /reloadBtn\.focus\(\)/);
+  assert.match(functionSource('panels.js', 'openPopover'), /\$\('evl'\)\.querySelector\('button'\)\?\.focus\(\)/);
 });
 
 test('the published page carries its licences, share image and platform-safe hints', () => {

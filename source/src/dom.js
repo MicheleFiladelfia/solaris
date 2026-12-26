@@ -81,6 +81,8 @@ function showFatalError(message, options = {}) {
     lowBtn.hidden = true;
   }
   $('w').className = 'on';
+  // the rest of the page is inert now: the keyboard starts on the first action
+  reloadBtn.focus();
 }
 
 /** Abort boot when WebGPU is unavailable; the wrapper reports the message. */
