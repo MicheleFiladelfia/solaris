@@ -2624,3 +2624,28 @@ test('comet tails are summed along their length, not read at the nearest point',
     assert.ok(Math.abs(ripple - 1) < 0.02, `bead at ${u.toFixed(2)}: ${ripple.toFixed(3)}`);
   }
 });
+
+test('the sea mirrors the Sun with the measured slopes, Fresnel factor and air', () => {
+  const earth = wgslBetween('shader-bodies.js', 'const W_BODY_EARTH =', 'const W_BODY_GIANT =');
+  // Cox and Munk (1954): mean square slope 0.003 + 5.12e-3 W, W the wind in m/s
+  const [, a, b] = /s\.rough = ([\d.]+) \+ ([\d.]+) \* wind;/.exec(earth).map(Number);
+  assert.equal(a, 0.003);
+  assert.equal(b, 0.00512);
+  // the mean wind over the oceans is about 7 m/s
+  assert.match(earth, /var wind = 7\.0 - /);
+  // normal-incidence reflectance of water, n = 1.34
+  const f0 = Number(/let fres = ([\d.]+) \+ ([\d.]+) \* pow/.exec(earth)[1]);
+  assert.ok(Math.abs(f0 - ((1.34 - 1) / (1.34 + 1)) ** 2) < 2e-4);
+  const [, f0b, rest] = /let fres = ([\d.]+) \+ ([\d.]+) \* pow/.exec(earth).map(Number);
+  assert.ok(Math.abs(f0b + rest - 1) < 1e-9, 'Schlick reaches 1 at grazing incidence');
+  // vertical optical depth: Rayleigh (0.0088 lambda^-4.05, lambda in um) plus a
+  // little maritime aerosol, at 650, 550 and 450 nm
+  const tau = /exp\(-vec3f\(([\d.]+), ([\d.]+), ([\d.]+)\) \* airmass\)/.exec(earth).slice(1).map(Number);
+  [0.65, 0.55, 0.45].forEach((um, i) => {
+    const aerosol = tau[i] - 0.0088 * um ** -4.05;
+    assert.ok(aerosol >= 0 && aerosol < 0.03, `${um} um: ${tau[i]}`);
+  });
+  // grazing airmass of a shell of scale height 8.5 km: sqrt(pi R / 2 H)
+  const graze = Number(/1\.0 \/ sqrt\(nv \* nv \+ ([\d.]+)\)/.exec(earth)[1]);
+  assert.ok(Math.abs(1 / Math.sqrt(graze) - Math.sqrt(Math.PI * 6371 / (2 * 8.5))) < 1.0);
+});

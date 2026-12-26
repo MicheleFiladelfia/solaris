@@ -344,6 +344,12 @@ fn landCoastCubic(uv: vec2f, lod: f32) -> f32 {
   let d = textureSampleLevel(tLand, sLand, p1, l).r;
   return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
 }
+// Smith's Lambda for Beckmann slopes of mean square s2, rational fit of
+// Walter et al. (2007): the share of facets hidden from a direction of cosine mu.
+fn smithBeckmann(mu: f32, s2: f32) -> f32 {
+  let a = mu / sqrt(max(s2 * (1.0 - mu * mu), 1e-8));
+  return select(0.0, (1.0 - 1.259 * a + 0.396 * a * a) / (3.535 * a + 2.181 * a * a), a < 1.6);
+}
 fn earthRegionPoint(p: vec3f, fp: f32) -> vec2f {
   let gp = normalize(p + (vec3f(fbmL(p * 7.0 + 21.0, 3, fp * 7.0), fbmL(p * 7.0 + 47.0, 3, fp * 7.0), fbmL(p * 7.0 + 73.0, 3, fp * 7.0)) - 0.5) * 0.16);
   return vec2f(asin(clamp(gp.z, -1.0, 1.0)), atan2(gp.y, gp.x));
@@ -449,6 +455,8 @@ fn earthWeather(q: vec3f) -> Weather {
 }
 // Sunward slope of the cloud tops, for their self-shading in fs().
 var<private> cloudSlope: f32 = 0.0;
+// Fraction of the sunlight that the clouds take from the ground, for the glint.
+var<private> groundShadow: f32 = 0.0;
 struct Clouds { cloud: f32, wisp: f32, cn3: f32, cn4: f32, cn5: f32, shadow: f32 };
 fn earthClouds(p: vec3f, vObj: vec3f, sunObj: vec3f, lat: f32, lon: f32, land: f32, winterN: f32, fp: f32, oct: i32) -> Clouds {
   var sky: Clouds;
@@ -611,6 +619,15 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     n3 = fbmLF(F2.z, 1, p * 85.0 + 3.7, max(oct - 2, 2), fp * 85.0);
   }
   var sea = vec3f(0.0);
+  // Surface wind over the sea (m/s), which sets the width of the Sun's glint:
+  // about 7 on average, calm in the doldrums and under the subtropical highs,
+  // 10-12 in the westerlies (scatterometer climatology, e.g. Risien and
+  // Chelton 2008). Weather makes it patchy over a few hundred km, and the calm
+  // patches mirror the Sun.
+  let itczLat = 0.09 - 0.08 * winterN;
+  var wind = 7.0 - 3.5 * exp(-sqr((lat - itczLat) / 0.10)) - 1.5 * exp(-sqr((alat - 0.52) / 0.12))
+    + 4.0 * exp(-sqr((alat - 0.95) / 0.22));
+  var gust = (n2 * 0.6 + n * 0.4 - 0.5) * 2.4;
   if (land < 1.0 && !nightOnly) {
     let shelfMod = shelfDist * (0.65 + 0.7 * n);
     let shallow = 1.0 - smoothstep(0.02, 0.34, shelfMod);
@@ -627,6 +644,8 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
       let oceantex = fbmL(p * vec3f(260.0, 260.0, 190.0) + 17.0, 3, fp * 260.0);
       let seawave = ridged(p * vec3f(620.0, 620.0, 340.0) + 5.0, 2, fp * 620.0);
       sea *= mix(1.0, 0.90 + 0.14 * oceantex + 0.10 * seawave, seaTex);
+      // close up, slicks and gusts streak the glint over a few tens of km
+      gust += (oceantex - 0.5) * 1.6 * seaTex;
     }
   }
   var ground = vec3f(0.0);
@@ -697,6 +716,9 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     ground = mix(ground, vec3f(0.80, 0.83, 0.88) * (0.92 + 0.12 * n3), max(greenland, antarctica));
   }
   s.spec = (1.0 - land) * (1.0 - seaIce);
+  // mean square slope of the sea (Cox and Munk 1954): 0.003 + 5.12e-3 W
+  wind *= clamp(1.0 + gust, 0.25, 1.9);
+  s.rough = 0.003 + 0.00512 * wind;
   // Lights that show on the night side: where there are none, or where the
   // clouds cannot veil them, the night side needs no clouds at all.
   let popLat = smoothstep(1.25, 0.95, alat);
@@ -807,6 +829,7 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   let cn4 = sky.cn4;
   let cn5 = sky.cn5;
   let cloudShadow = sky.shadow;
+  groundShadow = cloudShadow;
   s.alb = mix(sea, ground, land) * (1.0 - cloudShadow * 0.44) * (1.0 - s.cloud * 0.14);
   // The G channel is only distance from the coast; real mountains are in the
   // highland table, so plains and deserts stay nearly flat.
@@ -966,15 +989,30 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
     let twiE = smoothstep(-0.04, 0.08, ndl) * (1.0 - smoothstep(0.08, 0.34, ndl)) * shade;
     col *= mix(vec3f(1.0), vec3f(1.16, 0.80, 0.54), twiE * 0.42);
     if (s.spec > 0.0) {
+      // Sun glint of a wind-roughened sea: the Gaussian slope distribution of
+      // Cox and Munk (1954), water's Fresnel factor (n = 1.34) at each facet,
+      // and Smith masking of the slopes. The radiance factor pi f mu0, with
+      // f = F P / (4 mu0 mu cos^4 b) and P = exp(-tan^2 b / s2) / (pi s2),
+      // brightens toward grazing angles, where the glint stretches and blazes.
       let V = -rd;
-      let H = normalize(L + V);
-      let nh = clamp(dot(n, H), 0.0, 1.0);
-      let nv = clamp(dot(n, V), 0.0, 1.0);
-      let fres = 0.02 + 0.98 * pow(max(1.0 - nv, 1e-6), 5.0);
-      let spec = (pow(max(nh, 1e-6), 18.0) * 0.040 + pow(max(nh, 1e-6), 80.0) * 0.14 + pow(max(nh, 1e-6), 320.0) * 0.22)
-        * (0.30 + 0.70 * fres);
-      col += vec3f(1.0, 0.95, 0.86) * spec * s.spec * b.s.x * shade
-        * smoothstep(-0.02, 0.10, ndl) * (1.0 - s.cloud * 0.92);
+      let Hm = normalize(L + V);
+      let nh = clamp(dot(n, Hm), 0.02, 1.0);
+      let nv = clamp(dot(n, V), 1e-3, 1.0);
+      let nl = clamp(ndl, 1e-3, 1.0);
+      let s2 = max(s.rough, 0.004);
+      let c2 = nh * nh;
+      let slopes = exp(-(1.0 - c2) / (c2 * s2)) / (c2 * c2);
+      let fres = 0.0211 + 0.9789 * pow(1.0 - clamp(dot(L, Hm), 0.0, 1.0), 5.0);
+      let masking = 1.0 / (1.0 + smithBeckmann(nv, s2) + smithBeckmann(nl, s2));
+      let glint = fres * slopes * masking / (4.0 * s2 * nv);
+      // Both slant paths cross the air: Rayleigh (Bucholtz 1995) plus a little
+      // maritime aerosol, with the airmass of a spherical shell (its grazing
+      // limit is sqrt(pi R / 2 H), H = 8.5 km). The glint near the horizon
+      // turns gold, as at sunset.
+      let airmass = 1.0 / sqrt(nv * nv + 0.00085) + 1.0 / sqrt(nl * nl + 0.00085);
+      let trans = exp(-vec3f(0.06, 0.11, 0.24) * airmass);
+      col += trans * glint * s.spec * b.s.x * shade * smoothstep(-0.02, 0.10, ndl)
+        * (1.0 - s.cloud * 0.92) * (1.0 - groundShadow * 0.80);
     }
     if (s.cloud > 0.0) {
       let cloudTerm = smoothstep(-0.10, 0.22, ndl);
