@@ -304,7 +304,9 @@ fn sunRays(d: vec3f, r: f32, cyc: f32, fp: f32) -> f32 {
   let q = vec3f(h * foot, sign(d.z) * sqrt(max(1.0 - foot * foot, 0.0)));
   let broad = fbmL(q * 11.0 + vec3f(0.0, r * 0.18, U.misc.x * 0.004), 2, fp * 11.0);
   let fine = fbmL(q * 46.0 + vec3f(r * 0.22, 7.0, U.misc.x * 0.006), 4, fp * 46.0);
-  let plume = smoothstep(0.50, 0.72, fbmL(q * 27.0 + 3.0, 2, fp * 27.0)) * polar;
+  // plumes stand only in the polar holes: skip their noise elsewhere
+  var plume = 0.0;
+  if (polar > 0.0) { plume = smoothstep(0.50, 0.72, fbmL(q * 27.0 + 3.0, 2, fp * 27.0)) * polar; }
   return (0.30 + 1.40 * smoothstep(0.24, 0.76, broad)) * (0.40 + 1.20 * smoothstep(0.28, 0.72, fine)) + plume * 0.85;
 }
 // Brightness of the corona along a ray: pb closest point to the centre and rb
