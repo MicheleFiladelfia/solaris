@@ -62,10 +62,12 @@ function galileanSkyPositions(jde) {
   return [xy(u1 + c1, r1), xy(u2 + c2, r2), xy(u3 + c3, r3), xy(u4 + c4, r4)];
 }
 
-/** Ecliptic pole of a planet, or the ecliptic north pole as a fallback. */
+/** Ecliptic pole of a planet, or the ecliptic north pole as a fallback (cached, read-only). */
+const parentPoles = {};
 function parentPoleEcliptic(id) {
+  if (parentPoles[id]) return parentPoles[id];
   const planet = typeof PLANETS !== 'undefined' ? PLANETS.find((item) => item.id === id) : null;
-  return planet && planet.pole ? iauPoleToEcliptic(planet.pole[0], planet.pole[1]) : [0, 0, 1];
+  return (parentPoles[id] = planet && planet.pole ? iauPoleToEcliptic(planet.pole[0], planet.pole[1]) : [0, 0, 1]);
 }
 
 /**
@@ -91,7 +93,7 @@ function skyPlaneToEcliptic(sky, earth, planet, pole, out) {
   const ex = vy * nz - vz * ny;
   const ey = vz * nx - vx * nz;
   const ez = vx * ny - vy * nx;
-  const [x, y, z] = sky;
+  const x = sky[0], y = sky[1], z = sky[2];
   out[0] = x * ex + y * nx + z * vx;
   out[1] = x * ey + y * ny + z * vy;
   out[2] = x * ez + y * nz + z * vz;
@@ -102,16 +104,16 @@ function skyPlaneToEcliptic(sky, earth, planet, pole, out) {
  * Parent-relative ecliptic offsets for the four Galilean moons, in km.
  * The caller supplies the parent position only for the display conversion.
  */
-function galileanParentOffsets(days) {
+const skyOffsetScratch = new Float64Array(3);
+function galileanParentOffsets(days, out = new Float64Array(4 * 3)) {
   const earthPos = vsop87Position('earth', days);
   const jupiterPos = vsop87Position('jupiter', days);
   if (!earthPos || !jupiterPos) return null;
   const sky = galileanSkyPositions(2451545.0 + days);
   const jupiterRadiusKm = 71492;
   const jupiterPole = parentPoleEcliptic('jupiter');
-  const out = new Float64Array(4 * 3);
   for (let i = 0; i < 4; i++) {
-    const offset = skyPlaneToEcliptic(sky[i], earthPos, jupiterPos, jupiterPole, new Float64Array(3));
+    const offset = skyPlaneToEcliptic(sky[i], earthPos, jupiterPos, jupiterPole, skyOffsetScratch);
     out[i * 3] = offset[0] * jupiterRadiusKm;
     out[i * 3 + 1] = offset[1] * jupiterRadiusKm;
     out[i * 3 + 2] = offset[2] * jupiterRadiusKm;

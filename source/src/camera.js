@@ -513,7 +513,8 @@ function orbitCameraBy(dx, dy) {
   }
   const body = BODY[targetIdx];
   const pole = bodyPole(body);
-  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const basis = eqBasis(pole, eqBasisScratch);
+  const ax = basis[0], ay = basis[1], az = basis[2], bx = basis[3], by = basis[4], bz = basis[5];
   const ox = camera.x - body.pos[0];
   const oy = camera.y - body.pos[1];
   const oz = camera.z - body.pos[2];

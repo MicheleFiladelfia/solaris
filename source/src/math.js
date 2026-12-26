@@ -121,7 +121,7 @@ function distanceToRing(body, pole, x, y, z) {
 }
 
 /** Convert an IAU equatorial pole (RA/Dec degrees) to an ecliptic unit vector. */
-function iauPoleToEcliptic(raDeg, decDeg) {
+function iauPoleToEcliptic(raDeg, decDeg, out = [0, 0, 0]) {
   const ra = raDeg * DEG;
   const dec = decDeg * DEG;
   const cosObliquity = cos(-EPS);
@@ -129,15 +129,19 @@ function iauPoleToEcliptic(raDeg, decDeg) {
   const x = cos(dec) * cos(ra);
   const y = cos(dec) * sin(ra);
   const z = sin(dec);
-  return [x, cosObliquity * y - sinObliquity * z, sinObliquity * y + cosObliquity * z];
+  out[0] = x;
+  out[1] = cosObliquity * y - sinObliquity * z;
+  out[2] = sinObliquity * y + cosObliquity * z;
+  return out;
 }
 
 /**
- * Build two unit vectors perpendicular to `pole`.
- * Returns [ax, ay, az, bx, by, bz] (row-major rows, not columns).
+ * Build two unit vectors perpendicular to `pole` into `out`:
+ * [ax, ay, az, bx, by, bz] (row-major rows, not columns).
  */
-function eqBasis(pole) {
-  const [px, py, pz] = pole;
+const eqBasisScratch = new Float64Array(6);
+function eqBasis(pole, out) {
+  const px = pole[0], py = pole[1], pz = pole[2];
   let ax, ay, az;
   if (hypot(px, py) < 1e-6) {
     ax = 1; ay = 0; az = 0;
@@ -148,12 +152,15 @@ function eqBasis(pole) {
   const bx = py * az - pz * ay;
   const by = pz * ax - px * az;
   const bz = px * ay - py * ax;
-  return [ax, ay, az, bx, by, bz];
+  out[0] = ax; out[1] = ay; out[2] = az;
+  out[3] = bx; out[4] = by; out[5] = bz;
+  return out;
 }
 
 /** Body -> world rotation (row-major) from IAU pole + sidereal spin angle. */
 function bodyRotationMatrix(pole, spin, out) {
-  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const basis = eqBasis(pole, eqBasisScratch);
+  const ax = basis[0], ay = basis[1], az = basis[2], bx = basis[3], by = basis[4], bz = basis[5];
   const cs = cos(spin);
   const ss = sin(spin);
   out[0] = ax * cs + bx * ss; out[1] = -ax * ss + bx * cs; out[2] = pole[0];
@@ -168,7 +175,8 @@ function bodyRotationMatrix(pole, spin, out) {
  * on the ecliptic. This is the angle between the two, to be added to W.
  */
 function iauMeridianOffset(pole, raDeg) {
-  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const basis = eqBasis(pole, eqBasisScratch);
+  const ax = basis[0], ay = basis[1], az = basis[2], bx = basis[3], by = basis[4], bz = basis[5];
   const node = iauPoleToEcliptic(raDeg + 90, 0);
   return Math.atan2(node[0] * bx + node[1] * by + node[2] * bz, node[0] * ax + node[1] * ay + node[2] * az);
 }
@@ -192,7 +200,8 @@ function lockedRotationMatrix(pole, towardParent, out) {
 
 /** Moon orbit plane -> world rotation (row-major), relative to the parent equator. */
 function orbitRotationMatrix(pole, inc, node, out) {
-  const [ax, ay, az, bx, by, bz] = eqBasis(pole);
+  const basis = eqBasis(pole, eqBasisScratch);
+  const ax = basis[0], ay = basis[1], az = basis[2], bx = basis[3], by = basis[4], bz = basis[5];
   const cn = cos(node), sn = sin(node);
   const ci = cos(inc), si = sin(inc);
   const ux = ax * cn + bx * sn, uy = ay * cn + by * sn, uz = az * cn + bz * sn;
