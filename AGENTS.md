@@ -34,7 +34,7 @@ node ../tools/bench.mjs --a old.html --b new.html --poses marsclose,earthclose -
 5. The repository is public: no local paths, email addresses, credentials or personal notes. Nothing may depend on the machine it was written on: no GPU or computer names, no measured times in docs or comments, no constants tuned to one GPU or display. What depends on speed is measured at runtime, on the viewer's machine.
 6. Stay deterministic: `createRandom(seed)`, never `Math.random()`, for belts, stars and rings. The simulation runs on `clock.simDays`, never on `performance.now()`.
 7. Cite a source for every physical constant, and cover changes to physical data with an accuracy test.
-8. Nothing is allocated in the frame loop: no buffers, textures, `map`, `filter` or `console.log`.
+8. Nothing is allocated in the frame loop: no buffers, textures, `map`, `filter` or `console.log`. `test/frame-alloc.test.mjs` scans the functions that run every frame: list a new one there.
 9. Fix every WGSL error and warning that `createShaderModule` logs.
 10. Commits are small and in the imperative: `fix(belt): ...`, `perf(post): ...`, `docs: ...`. Commit `f4f4aa8` is the rollback baseline: keep it in the history.
 
