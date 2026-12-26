@@ -96,14 +96,17 @@ function lunarSeries(terms, wave, D, M, Mp, F, E, E2) {
   for (let i = 0; i < terms.length; i++) {
     const row = terms[i];
     const m = row[1];
-    const mFactor = m === 0 ? 1 : m === 1 ? E : E2;
+    // Meeus ch. 47: terms in M (the Sun's anomaly) shrink with Earth's
+    // eccentricity, by E when |M| = 1 and by E^2 when |M| = 2.
+    const mFactor = m === 0 ? 1 : m === 1 || m === -1 ? E : E2;
     sum += row[4] * mFactor * wave((row[0] * D + m * M + row[2] * Mp + row[3] * F) * DEG);
   }
   return sum;
 }
 
 /** Longitude/latitude/distance of the Moon, geocentric, at J2000+days. */
-function lunarGeocentricPosition(days) {  const T = days / 36525;
+function lunarGeocentricPosition(days) {
+  const T = days / 36525;
   const T2 = T * T;
   const T3 = T2 * T;
   const T4 = T3 * T;
