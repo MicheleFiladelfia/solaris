@@ -409,9 +409,9 @@ initFieldBakeTextures();
 initGpuBindings();
 
 await setLoadingProgress(T('loadingShaders'), 0.34, 400);
-initGpuPipelines();
+// The pipelines compile while the clock, the orbits and the world are set up.
+const pipelinesBuilt = initGpuPipelines();
 initSurfaceBakePipeline();
-bakeSkyCubemap();
 
 // Start at real time (or ?date= / fixed day for deterministic screenshots), then
 // place the camera on a lit three-quarter view of the focused world.
@@ -429,6 +429,8 @@ exposure = exposureTarget = computeExposureTarget();
 applyViewUrlSettings();
 const sharedView = applyViewUrlCamera();
 
+await pipelinesBuilt;
+bakeSkyCubemap();
 initLabels();
 initMinimapInteraction();
 initInput();

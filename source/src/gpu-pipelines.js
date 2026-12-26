@@ -151,42 +151,43 @@ function initScenePipelines() {
   const bodyModules = [W_BODY, W_BODY_EARTH, W_BODY_GIANT].map((code) => createShaderModule(code));
   const glowModule = createShaderModule(W_GLOW);
   sceneVariantModules = [...bodyModules, glowModule];
-  const generic = (index) => device.createRenderPipeline(scenePipelineDescriptor(sceneVariantModules[index], 'vs', 'fs', SCENE_VARIANT_OPTIONS[index]));
-  bodyPipeline = generic(0);
-  bodyEarthPipeline = generic(1);
-  bodyGiantPipeline = generic(2);
-  glowPipeline = generic(GLOW_VARIANT);
-  ringPipeline = createScenePipeline(W_RING, 'vs', 'fs', {
+  const generic = (index, assign) => buildRenderPipeline(
+    scenePipelineDescriptor(sceneVariantModules[index], 'vs', 'fs', SCENE_VARIANT_OPTIONS[index]), assign);
+  generic(0, (pipeline) => { bodyPipeline = pipeline; });
+  generic(1, (pipeline) => { bodyEarthPipeline = pipeline; });
+  generic(2, (pipeline) => { bodyGiantPipeline = pipeline; });
+  generic(GLOW_VARIANT, (pipeline) => { glowPipeline = pipeline; });
+  buildRenderPipeline(scenePipelineDescriptor(createShaderModule(W_RING), 'vs', 'fs', {
     topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
-  });
+  }), (pipeline) => { ringPipeline = pipeline; });
   // Tenuous rings stay depth-tested against the planet but write no depth: an
   // almost transparent sheet must not occlude the atmosphere glow drawn after.
-  thinRingPipeline = createScenePipeline(W_RING, 'vs', 'fs', {
+  buildRenderPipeline(scenePipelineDescriptor(createShaderModule(W_RING), 'vs', 'fs', {
     topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND, noWrite: true,
-  });
+  }), (pipeline) => { thinRingPipeline = pipeline; });
 
-  skyPipeline = createFullscreenPipeline(createShaderModule(W_SKY), {
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_SKY), {
     layout: skyPipelineLayout, depth: 'always', ms: 1,
-  });
-  starPipeline = createFullscreenPipeline(createShaderModule(W_STARS), {
+  }), (pipeline) => { skyPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_STARS), {
     layout: starPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'always', ms: 1,
-  });
-  ringNearFarPipeline = createScenePipeline(W_RINGNEAR, 'vsFar', 'fsFar', {
+  }), (pipeline) => { starPipeline = pipeline; });
+  buildRenderPipeline(scenePipelineDescriptor(createShaderModule(W_RINGNEAR), 'vsFar', 'fsFar', {
     layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND, noWrite: true,
-  });
-  ringNearPipeline = createScenePipeline(W_RINGNEAR, 'vs', 'fs', {
+  }), (pipeline) => { ringNearFarPipeline = pipeline; });
+  buildRenderPipeline(scenePipelineDescriptor(createShaderModule(W_RINGNEAR), 'vs', 'fs', {
     layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
-  });
-  ringParticlePipeline = createScenePipeline(W_RINGPART, 'vs', 'fs', {
+  }), (pipeline) => { ringNearPipeline = pipeline; });
+  buildRenderPipeline(scenePipelineDescriptor(createShaderModule(W_RINGPART), 'vs', 'fs', {
     layout: ringParticlePipelineLayout, topology: 'triangle-strip', blend: ADDITIVE_BLEND, noWrite: true,
-  });
-  ringCullPipeline = device.createComputePipeline({
+  }), (pipeline) => { ringParticlePipeline = pipeline; });
+  buildComputePipeline({
     layout: ringCullPipelineLayout,
     compute: { module: createShaderModule(W_RINGPART_CULL), entryPoint: 'main' },
-  });
-  velocityPipeline = createFullscreenPipeline(createShaderModule(W_VELOCITY), {
+  }, (pipeline) => { ringCullPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_VELOCITY), {
     layout: velocityPipelineLayout, topology: 'triangle-strip', ms: 0,
-  });
+  }), (pipeline) => { velocityPipeline = pipeline; });
 }
 
 /** One bind group + per-body uniform for every ringed planet. */
@@ -265,12 +266,12 @@ function initRingParticleGroups() {
 
 /** Orbit polylines. */
 function initOrbitPipeline() {
-  orbitPipeline = createFullscreenPipeline(createShaderModule(W_ORBIT), {
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_ORBIT), {
     layout: orbitPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-list', depth: 'greater', ms: 1,
-  });
-  orbitVelocityPipeline = createFullscreenPipeline(createShaderModule(W_ORBIT_VELOCITY), {
+  }), (pipeline) => { orbitPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_ORBIT_VELOCITY), {
     layout: orbitPipelineLayout, topology: 'line-strip', ms: 0,
-  });
+  }), (pipeline) => { orbitVelocityPipeline = pipeline; });
 }
 
 /** Sky bake + mip generation. The land mask needs U-wrapped filtering at the antimeridian. */
@@ -281,16 +282,16 @@ function initSkyAndMipPipelines() {
     magFilter: 'linear', minFilter: 'linear',
     addressModeU: 'repeat', addressModeV: 'clamp-to-edge',
   });
-  skyBakeComputePipeline = device.createComputePipeline({
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_SKYBAKE_COMPUTE), entryPoint: 'main' },
-  });
-  skyMipComputePipeline = device.createComputePipeline({
+  }, (pipeline) => { skyBakeComputePipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_SKY_MIP_COMPUTE), entryPoint: 'main' },
-  });
-  mipPipeline = createFullscreenPipeline(mipShader);
-  landMipPipeline = createFullscreenPipeline(mipShader, { fmt: 'rgba8unorm' });
+  }, (pipeline) => { skyMipComputePipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(mipShader), (pipeline) => { mipPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(mipShader, { fmt: 'rgba8unorm' }), (pipeline) => { landMipPipeline = pipeline; });
 }
 
 /** HDR bloom chain + final composite. */
@@ -300,75 +301,78 @@ function initPostPipelines() {
     magFilter: 'linear', minFilter: 'linear',
     addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
   });
-  prefilterPipeline = createFullscreenPipeline(createShaderModule(W_PRE));
-  downsamplePipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown' });
-  upsamplePipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsUp', blend: ADDITIVE_BLEND });
-  postPipeline = createFullscreenPipeline(createShaderModule(W_POST), { fmt: canvasFormat });
-  taaPipeline = createFullscreenPipeline(createShaderModule(W_TAA), { layout: taaPipelineLayout });
-  depthResolvePipeline = device.createComputePipeline({
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_PRE)), (pipeline) => { prefilterPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(blitShaderModule, { fs: 'fsDown' }), (pipeline) => { downsamplePipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(blitShaderModule, { fs: 'fsUp', blend: ADDITIVE_BLEND }), (pipeline) => { upsamplePipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_POST), { fmt: canvasFormat }), (pipeline) => { postPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_TAA), { layout: taaPipelineLayout }), (pipeline) => { taaPipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_DEPTH_RESOLVE), entryPoint: 'main' },
-  });
-  depthResolve1xPipeline = device.createComputePipeline({
+  }, (pipeline) => { depthResolvePipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_DEPTH_RESOLVE_1X), entryPoint: 'main' },
-  });
-  ssaoPipeline = device.createComputePipeline({
+  }, (pipeline) => { depthResolve1xPipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_SSAO), entryPoint: 'main' },
-  });
-  bloomPrefilterCompute = device.createComputePipeline({
+  }, (pipeline) => { ssaoPipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_BLOOM_PREFILTER_C), entryPoint: 'main' },
-  });
-  bloomDownCompute = device.createComputePipeline({
+  }, (pipeline) => { bloomPrefilterCompute = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_BLOOM_DOWN_C), entryPoint: 'main' },
-  });
-  histogramPipeline = device.createComputePipeline({
+  }, (pipeline) => { bloomDownCompute = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_HISTOGRAM), entryPoint: 'main' },
-  });
-  sunVisPipeline = device.createComputePipeline({
+  }, (pipeline) => { histogramPipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_SUNVIS), entryPoint: 'main' },
-  });
-  hiZPipeline = device.createComputePipeline({
+  }, (pipeline) => { sunVisPipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_HIZ_BUILD), entryPoint: 'main' },
-  });
-  noopPipeline = device.createComputePipeline({
+  }, (pipeline) => { hiZPipeline = pipeline; });
+  buildComputePipeline({
     layout: 'auto',
     compute: { module: createShaderModule(W_NOOP), entryPoint: 'main' },
-  });
-  copyPipeline = createFullscreenPipeline(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat });
-  dissolvePipeline = createFullscreenPipeline(createShaderModule(W_DISSOLVE), { fmt: canvasFormat, blend: PREMULTIPLIED_BLEND });
+  }, (pipeline) => { noopPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(blitShaderModule, { fs: 'fsDown', fmt: canvasFormat }), (pipeline) => { copyPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_DISSOLVE), { fmt: canvasFormat, blend: PREMULTIPLIED_BLEND }), (pipeline) => { dissolvePipeline = pipeline; });
 }
 
 /** GPU-solved asteroid belts and screen-space markers. */
 function initBeltPipelines() {
-  beltPipeline = createFullscreenPipeline(createShaderModule(W_BELT), {
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_BELT), {
     layout: beltPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'greater', ms: 1,
-  });
-  markerPipeline = createFullscreenPipeline(createShaderModule(W_MARK), {
+  }), (pipeline) => { beltPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_MARK), {
     layout: beltPipelineLayout, blend: ADDITIVE_BLEND, topology: 'triangle-strip', depth: 'greater', ms: 1,
-  });
-  beltVelocityPipeline = createFullscreenPipeline(createShaderModule(W_BELT_VELOCITY), {
+  }), (pipeline) => { markerPipeline = pipeline; });
+  buildRenderPipeline(fullscreenPipelineDescriptor(createShaderModule(W_BELT_VELOCITY), {
     layout: beltPipelineLayout, topology: 'triangle-strip', ms: 0,
-  });
-  beltCullPipeline = device.createComputePipeline({
+  }), (pipeline) => { beltVelocityPipeline = pipeline; });
+  buildComputePipeline({
     layout: beltCullPipelineLayout,
     compute: { module: createShaderModule(W_BELT_CULL), entryPoint: 'main' },
-  });
-  beltNearFarPipeline = createScenePipeline(W_BELTNEAR, 'vsFar', 'fsFar', {
+  }, (pipeline) => { beltCullPipeline = pipeline; });
+  buildRenderPipeline(scenePipelineDescriptor(createShaderModule(W_BELTNEAR), 'vsFar', 'fsFar', {
     layout: beltNearPipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND, noWrite: true,
-  });
-  beltNearPipeline = createScenePipeline(W_BELTNEAR, 'vs', 'fs', {
+  }), (pipeline) => { beltNearFarPipeline = pipeline; });
+  buildRenderPipeline(scenePipelineDescriptor(createShaderModule(W_BELTNEAR), 'vs', 'fs', {
     layout: beltNearPipelineLayout, topology: 'triangle-strip', blend: PREMULTIPLIED_BLEND,
-  });
+  }), (pipeline) => { beltNearPipeline = pipeline; });
 }
 
-/** Compile all pipelines. Call after initGpuBindings(). */
+/**
+ * Compile all pipelines. Call after initGpuBindings(); the pipelines exist
+ * once the returned promise has resolved.
+ */
 function initGpuPipelines() {
   initScenePipelines();
   initRingParticleGroups();
@@ -376,4 +380,5 @@ function initGpuPipelines() {
   initSkyAndMipPipelines();
   initPostPipelines();
   initBeltPipelines();
+  return bootPipelinesBuilt();
 }

@@ -189,9 +189,9 @@ function scenePipelineDescriptor(module, vertexEntry, fragmentEntry, options = {
   };
 }
 
-/** Build a fullscreen (or line/triangle) pipeline using an automatic layout. */
-function createFullscreenPipeline(shaderModule, options = {}) {
-  return device.createRenderPipeline({
+/** Descriptor of a fullscreen (or line/triangle) pipeline, with an automatic layout by default. */
+function fullscreenPipelineDescriptor(shaderModule, options = {}) {
+  return {
     layout: options.layout || 'auto',
     vertex: { module: shaderModule, entryPoint: 'vs' },
     fragment: {
@@ -204,5 +204,33 @@ function createFullscreenPipeline(shaderModule, options = {}) {
       ? { format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: options.depth }
       : undefined,
     multisample: options.ms ? { count: AA } : undefined,
-  });
+  };
+}
+
+/** Build a fullscreen (or line/triangle) pipeline using an automatic layout. */
+function createFullscreenPipeline(shaderModule, options = {}) {
+  return device.createRenderPipeline(fullscreenPipelineDescriptor(shaderModule, options));
+}
+
+/**
+ * Pipelines of the boot, built asynchronously. A synchronous pipeline is
+ * compiled in the order of the calls, one after the other, and the first frame
+ * waits for all of them; asynchronous ones may be compiled side by side on
+ * other threads (Chrome does) while the page goes on with the world. Each
+ * resolved pipeline is handed to `assign`; bootPipelinesBuilt() waits for all.
+ * A pipeline that fails is built again synchronously, which reports the error
+ * as before.
+ */
+const bootPipelines = [];
+function buildRenderPipeline(descriptor, assign) {
+  bootPipelines.push(device.createRenderPipelineAsync(descriptor)
+    .catch(() => device.createRenderPipeline(descriptor)).then(assign));
+}
+function buildComputePipeline(descriptor, assign) {
+  bootPipelines.push(device.createComputePipelineAsync(descriptor)
+    .catch(() => device.createComputePipeline(descriptor)).then(assign));
+}
+async function bootPipelinesBuilt() {
+  await Promise.all(bootPipelines);
+  bootPipelines.length = 0;
 }

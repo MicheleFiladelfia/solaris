@@ -1344,7 +1344,7 @@ test('bug-fix and W_BELTNEAR shader/pipeline regressions stay intact', () => {
 
   const pipelinesSrc = readFileSync(path.join(src, 'gpu-pipelines.js'), 'utf8');
   assert.match(pipelinesSrc, /body\.ring\[2\] < 0\.04/);
-  assert.match(pipelinesSrc, /beltNearPipeline = createScenePipeline\(W_BELTNEAR/);
+  assert.match(pipelinesSrc, /createShaderModule\(W_BELTNEAR\), 'vs', 'fs'[^;]*beltNearPipeline = pipeline/);
 
   const sceneShader = readFileSync(path.join(src, 'shader-scene.js'), 'utf8');
   assert.match(sceneShader, /let ro = w2bv\(m0, m1, m2, U\.origin\.xyz - C\[base\]\.xyz\) \/ axes;/);
@@ -1735,8 +1735,8 @@ test('persistent ring & belt boulder cascades eliminate inner deletion, depth po
   assert.match(instances, /distanceToRing\(body, pole/);
 
   const pipelines = readFileSync(path.join(src, 'gpu-pipelines.js'), 'utf8');
-  assert.match(pipelines, /ringNearFarPipeline = createScenePipeline\(W_RINGNEAR, 'vsFar', 'fsFar'/);
-  assert.match(pipelines, /beltNearFarPipeline = createScenePipeline\(W_BELTNEAR, 'vsFar', 'fsFar'/);
+  assert.match(pipelines, /createShaderModule\(W_RINGNEAR\), 'vsFar', 'fsFar'[^;]*ringNearFarPipeline = pipeline/);
+  assert.match(pipelines, /createShaderModule\(W_BELTNEAR\), 'vsFar', 'fsFar'[^;]*beltNearFarPipeline = pipeline/);
 
   const renderer = readFileSync(path.join(src, 'renderer.js'), 'utf8');
   assert.match(renderer, /setPipeline\(ringNearFarPipeline\)[\s\S]*setPipeline\(ringNearPipeline\)/);
@@ -1897,8 +1897,8 @@ test('Uni 88-float layout, split body pipelines, and W_GLOW lossless guards stay
   assert.match(lib, /fn shadowCastMasked\(/);
 
   assert.match(pipelines, /\[W_BODY, W_BODY_EARTH, W_BODY_GIANT\]\.map/);
-  assert.match(pipelines, /bodyEarthPipeline = generic\(1\)/);
-  assert.match(pipelines, /bodyGiantPipeline = generic\(2\)/);
+  assert.match(pipelines, /generic\(1, \(pipeline\) => \{ bodyEarthPipeline = pipeline; \}\)/);
+  assert.match(pipelines, /generic\(2, \(pipeline\) => \{ bodyGiantPipeline = pipeline; \}\)/);
   assert.match(instances, /opaquePipeKind/);
   assert.match(renderer, /kind === 0 \? bodyPipeline : kind === 1 \? bodyEarthPipeline : bodyGiantPipeline/);
 

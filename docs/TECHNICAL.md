@@ -165,7 +165,7 @@ tools/
 
 - **One file = one responsibility.** If a file needs the word "and" to describe it, it is probably two files.
 - **Pure first.** `math.js`, `time.js`, `kepler.js`, `events.js`, `i18n.js`, `orbits.js`, `belts.js`, `stars.js`, and `rings.js` have no DOM or WebGPU dependencies, so they can be regression-tested in a VM.
-- **GPU resources are explicit.** Buffers, textures, bindings, pipelines, and the sky bake each have an `init*`/`bake*` entry point called by `main.js`.
+- **GPU resources are explicit.** Buffers, textures, bindings, pipelines, and the sky bake each have an `init*`/`bake*` entry point called by `main.js`. The pipelines of the boot are created asynchronously (`buildRenderPipeline`, `buildComputePipeline`), so the browser may compile them side by side while the world is set up; `initGpuPipelines()` returns the promise that resolves once all of them exist.
 - **The frame loop is an orchestrator.** `main.js` only sequences modules; the work lives in `camera.js`, `scene-*.js`, `renderer.js`, and `hud.js`.
 - **Shared mutable state is centralized.** Camera pose, view flags, time controls, and exposure live in `app-state.js`; everything else receives or reads it explicitly.
 - **Names describe intent.** Units appear in the name (`AU_KM`, `KM_TO_EARTH_RADII`), booleans read as predicates, and functions start with a verb.
