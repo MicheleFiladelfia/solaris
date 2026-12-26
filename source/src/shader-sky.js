@@ -28,9 +28,11 @@ fn faceDir(uv: vec2f, face: u32) -> vec3f {
 // plane; a thin disc of scale length 2.6 and height 0.30, a thick disc of
 // 2.0 and 0.9; a boxy bar (the G2 model of Dwek et al. 1995, ApJ 445, 716:
 // 1.58 x 0.62 x 0.43 kpc) at 27 deg to the Sun-centre line, near end at
-// l > 0; dust of scale length 0.28 and height 0.0157 solar radii (Drimmel &
-// Spergel 2001, ApJ 556, 181), 1.5 mag of V extinction per kpc near the Sun,
-// reddening each channel by the Cardelli law; four logarithmic arms of pitch
+// l > 0, carrying a third of the light, about its share of the stellar mass;
+// dust 134 pc thick (Drimmel & Spergel 2001, ApJ 556, 181) with a scale
+// length of 3.2 kpc and 1.0 mag of V extinction per kpc near the Sun, which
+// gives the ~30 mag measured towards the centre (Rieke & Lebofsky 1985, ApJ
+// 288, 618), reddening each channel by the Cardelli law; four logarithmic arms of pitch
 // 12.8 deg (Vallee 2008, AJ 135, 1301), the Sagittarius arm crossing the
 // line to the centre 1.3 kpc inside the Sun, holding young stars, dust and
 // ionised gas. Light from the nearest few hundred parsecs is left out: those
@@ -46,8 +48,8 @@ const BAR_COS = 0.8910065; // 27 deg
 const BAR_SIN = 0.4539905;
 const ARM_TAN = 0.2272; // tan(12.8 deg)
 const ARM_PHASE = -3.0389; // 4 ln(6.9 / 8.2) / tan(12.8 deg)
-const DUST_KAPPA = 1.381; // V optical depth per kpc at the Sun (1.5 mag)
-const LOS_RADIANCE = 0.006; // display radiance of the integral (S10_RADIANCE scale)
+const DUST_KAPPA = 0.921; // V optical depth per kpc at the Sun (1.0 mag)
+const LOS_RADIANCE = 0.0055; // display radiance of the integral (S10_RADIANCE scale)
 fn galaxy(dir: vec3f) -> vec3f {
   let g = vec3f(dot(sk.g0.xyz, dir), dot(sk.g1.xyz, dir), dot(sk.g2.xyz, dir));
   let kext = st.head[0].xyz;
@@ -113,10 +115,10 @@ fn galaxy(dir: vec3f) -> vec3f {
     let ba = -p.x * BAR_COS + p.y * BAR_SIN;
     let bc = p.x * BAR_SIN + p.y * BAR_COS;
     let rs2 = sqrt(sqr(sqr(ba / 1.58) + sqr(bc / 0.62)) + sqr(sqr(p.z / 0.43)));
-    let bulge = 100.0 * exp(-0.5 * rs2);
+    let bulge = 30.0 * exp(-0.5 * rs2);
     let clump = mix(1.0, clouds, smoothstep(0.3, 2.0, s));
     let young = 0.25 * thin * (0.2 + 1.2 * arm) * exp(az * (1.0 / 0.30 - 1.0 / 0.10));
-    let dust = exp(-(R - R_SUN) / 2.3 - az / 0.134) * (0.5 + 1.2 * arm) * (1.0 - exp(-sqr(R / 2.5)));
+    let dust = exp(-(R - R_SUN) / 3.2 - az / 0.134) * (0.5 + 1.2 * arm) * (1.0 - exp(-sqr(R / 2.5)));
     var dtau = DUST_KAPPA * dust * mix(nearPatch, farPatch, smoothstep(0.15, 0.8, s)) * ds;
     for (var m = 0; m < nDark; m++) {
       if (darkKpc[m] >= sPrev && darkKpc[m] < sNext) { dtau += darkTau[m]; }
