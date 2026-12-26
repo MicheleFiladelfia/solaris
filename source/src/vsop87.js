@@ -6,17 +6,42 @@
 
 const VSOP87_MILLENNIA_DAYS = 365250;
 
-/** Evaluate one VSOP series (L, B or R) in its native units. */
+/**
+ * The tables as flat [a, b, c, a, b, c, ...] arrays, one per power of tau
+ * (null where a table has none), packed once at load: destructuring the
+ * nested term arrays allocated on every term of every frame.
+ */
+function packVsop87Series(series) {
+  const packed = [];
+  for (let n = 0; n < 6; n++) {
+    const terms = series[String(n)];
+    if (!terms) { packed.push(null); continue; }
+    const flat = new Float64Array(terms.length * 3);
+    for (let i = 0; i < terms.length; i++) {
+      flat[i * 3] = terms[i][0];
+      flat[i * 3 + 1] = terms[i][1];
+      flat[i * 3 + 2] = terms[i][2];
+    }
+    packed.push(flat);
+  }
+  return packed;
+}
+const VSOP87_PACKED = {};
+for (const id in VSOP87_DATA) {
+  const data = VSOP87_DATA[id];
+  VSOP87_PACKED[id] = { L: packVsop87Series(data.L), B: packVsop87Series(data.B), R: packVsop87Series(data.R) };
+}
+
+/** Evaluate one packed VSOP series (L, B or R) in its native units. */
 function vsop87Series(series, tau) {
   let sum = 0;
   let power = 1;
   for (let n = 0; n < 6; n++) {
-    const terms = series[String(n)];
+    const terms = series[n];
     if (!terms) continue;
     let termSum = 0;
-    for (let i = 0; i < terms.length; i++) {
-      const [a, b, c] = terms[i];
-      termSum += a * cos(b + c * tau);
+    for (let i = 0; i < terms.length; i += 3) {
+      termSum += terms[i] * cos(terms[i + 1] + terms[i + 2] * tau);
     }
     sum += termSum * power;
     power *= tau;
@@ -30,7 +55,7 @@ function vsop87Series(series, tau) {
  * (dwarfs, asteroids, Halley), which keep their JPL osculating elements.
  */
 function vsop87Position(planetId, days, out) {
-  const data = VSOP87_DATA[planetId];
+  const data = VSOP87_PACKED[planetId];
   if (!data) return null;
   const tau = days / VSOP87_MILLENNIA_DAYS;
   const longitude = vsop87Series(data.L, tau);
