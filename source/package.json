@@ -17,7 +17,8 @@
     "build:readable": "node build.mjs --readable",
     "check": "node ../tools/check.mjs",
     "test": "node --test test/*.test.mjs",
-    "shoot": "node ../tools/shoot.mjs"
+    "shoot": "node ../tools/shoot.mjs",
+    "wgsl": "node ../tools/wgsl.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"
