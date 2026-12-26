@@ -172,9 +172,13 @@ fn sunPhotosphere(p: vec3f, viewB: vec3f, mu: f32, fp: f32) -> vec3f {
     let lane = smoothstep(-0.02 - blur * 0.3, 0.40 + blur, gap);
     let dome = 0.90 + 0.34 * c.z - 0.20 * c.x * c.x;
     var gran = mix(0.30, dome, lane) - 0.72;
-    let wF = clamp(1.0 - fpe * 9000.0, 0.0, 1.0);
+    // the finest structure vanishes toward the limb before the granules do
+    let wF = clamp(1.0 - fpe * 9000.0, 0.0, 1.0) * smoothstep(0.08, 0.45, mu);
     if (wF > 0.0) { gran += fbmC(p * 2600.0 + vec3f(time * 0.2, 3.0, 9.0), 4, fpe * 2600.0) * 0.26 * wF; }
-    light += gran * wG;
+    // Toward the limb the ray grazes higher layers, where hot and cool plasma
+    // differ less, and the near granules hide the lanes behind them: the rms
+    // contrast falls steeply from the centre (Sanchez Cuberes et al. 2000).
+    light += gran * wG * (0.2 + 0.8 * mu);
   }
   // mesogranules, and what is left of the granulation once it is unresolved
   light += fbmC(p * 95.0 + vec3f(time * 0.02), 4, fpe * 95.0) * 0.085;
