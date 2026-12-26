@@ -4,14 +4,13 @@
 // ============================================================================
 
 /**
- * Solve Kepler's equation E - e·sin(E) = M.
- * Returns [eccentric anomaly, true anomaly].
+ * Solve Kepler's equation E - e·sin(E) = M for the eccentric anomaly.
  *
  * Newton alone diverges for high eccentricities (Halley, e≈0.967) when the
  * normalized mean anomaly is near ±π. For e ≥ 0.8 we therefore bracket the
  * monotone residual and bisect first, then polish with Newton.
  */
-function solveKepler(meanAnomaly, eccentricity) {
+function eccentricAnomaly(meanAnomaly, eccentricity) {
   const M = ((meanAnomaly + PI) % TAU + TAU) % TAU - PI;
   let E;
 
@@ -37,12 +36,25 @@ function solveKepler(meanAnomaly, eccentricity) {
       if (abs(delta) < 1e-12) break;
     }
   }
+  return E;
+}
 
-  const trueAnomaly = 2 * atan2(
+/** True anomaly of an eccentric anomaly. */
+function trueAnomalyOf(E, eccentricity) {
+  return 2 * atan2(
     sqrt(1 + eccentricity) * sin(E / 2),
     sqrt(1 - eccentricity) * cos(E / 2),
   );
-  return [E, trueAnomaly];
+}
+
+/**
+ * Kepler's equation, returning [eccentric anomaly, true anomaly]. The frame
+ * loop calls eccentricAnomaly() and trueAnomalyOf() instead, which allocate
+ * nothing.
+ */
+function solveKepler(meanAnomaly, eccentricity) {
+  const E = eccentricAnomaly(meanAnomaly, eccentricity);
+  return [E, trueAnomalyOf(E, eccentricity)];
 }
 
 /**
@@ -60,7 +72,7 @@ function heliocentricPosition(elements, T, out) {
   const ascendingNode = (elements[5] + elements[11] * T) * DEG;
 
   const argumentOfPerihelion = longitudeOfPerihelion - ascendingNode;
-  const [, trueAnomaly] = solveKepler(L - longitudeOfPerihelion, e);
+  const trueAnomaly = trueAnomalyOf(eccentricAnomaly(L - longitudeOfPerihelion, e), e);
 
   const r = a * (1 - e * e) / (1 + e * cos(trueAnomaly));
   const argumentOfLatitude = trueAnomaly + argumentOfPerihelion;
@@ -117,9 +129,9 @@ function hyperbolicPosition(elements, days, out) {
  */
 function moonOrbitOffset(orbit, parentPole, days, plane, out) {
   const meanAnomaly = orbit.phase + TAU * days / orbit.P;
-  const [, trueAnomaly] = orbit.e > 1e-4
-    ? solveKepler(meanAnomaly, orbit.e)
-    : [meanAnomaly, meanAnomaly];
+  const trueAnomaly = orbit.e > 1e-4
+    ? trueAnomalyOf(eccentricAnomaly(meanAnomaly, orbit.e), orbit.e)
+    : meanAnomaly;
   const radius = orbit.a * (1 - orbit.e * orbit.e) / (1 + orbit.e * cos(trueAnomaly));
   const node = orbit.node + (orbit.nodeRate || 0) * days;
   const argumentOfPerihelion = (orbit.w || 0) + (orbit.wRate || 0) * days;
@@ -203,7 +215,7 @@ function stateToElements(r, v, mu) {
 /** Position (km, ecliptic J2000) of a Keplerian element set after dt days. */
 function elementsPosition(elements, dtDays) {
   const M = elements.M + TAU * dtDays / max(elements.P, 1e-9);
-  const [E] = solveKepler(M, elements.e);
+  const E = eccentricAnomaly(M, elements.e);
   const nu = 2 * atan2(
     sqrt(1 + elements.e) * sin(E / 2),
     sqrt(1 - elements.e) * cos(E / 2),

@@ -88,34 +88,26 @@ function positions(jde, earth, saturn) {
   // code used solar.trueVSOP87 (Sun as seen from Earth); using Earth's
   // heliocentric vector directly flipped the Saturn-Earth baseline and put
   // every Saturnian moon tens of degrees off.
-  const earthPos = vsop87Position('earth', jde - 2451545.0);
+  const earthPos = earth || vsop87Position('earth', jde - 2451545.0);
   const s = atan2(-earthPos.y, -earthPos.x);
   const β = atan2(-earthPos.z, hypot(earthPos.x, earthPos.y));
   const R = earthPos.radius;
   const [ss, cs] = sincos(s);
   const sβ = sin(β);
-  let Δ = 9.0;
-  let x;
-  let y;
-  let z = 0;
-  let _jde;
 
-  const f = function () {
-    // Geometric, not apparent: see the note in moon-ephemeris.js. Using the
-    // retarded epoch shifts the inner moons by their orbital motion during the
-    // 80-min Saturn-Earth light time and fails the JPL reference vectors.
-    _jde = jde
-    const sat = vsop87Position('saturn', _jde - 2451545.0);
-    const { longitude: l, latitude: b, radius: range } = sat;
-    const [sl, cl] = sincos(l)
-    const [sb, cb] = sincos(b)
-    x = range * cb * cl + R * cs
-    y = range * cb * sl + R * ss
-    z = range * sb + R * sβ
-    Δ = Math.sqrt(x * x + y * y + z * z)
-  }
-  f()
-  f()
+  // Geometric, not apparent: see the note in moon-ephemeris.js. Using the
+  // retarded epoch shifts the inner moons by their orbital motion during the
+  // 80-min Saturn-Earth light time and fails the JPL reference vectors. (The
+  // original iterates on the light time; without it one pass is exact.)
+  const _jde = jde
+  const sat = saturn || vsop87Position('saturn', _jde - 2451545.0);
+  const { longitude: l, latitude: b, radius: range } = sat;
+  const [sl, cl] = sincos(l)
+  const [sb, cb] = sincos(b)
+  const x = range * cb * cl + R * cs
+  const y = range * cb * sl + R * ss
+  const z = range * sb + R * sβ
+  const Δ = Math.sqrt(x * x + y * y + z * z)
 
   let λ0 = Math.atan2(y, x);
   let β0 = Math.atan(z / Math.hypot(x, y));
@@ -586,7 +578,8 @@ function saturnianParentOffsets(days, out = new Float64Array(SATURN_MOON_IDS.len
   const earth = vsop87Position('earth', days);
   const saturn = vsop87Position('saturn', days);
   if (!earth || !saturn) return null;
-  const sky = positions(2451545.0 + days);
+  // the same two VSOP87 positions serve the satellite frame and the sky plane
+  const sky = positions(2451545.0 + days, earth, saturn);
   const radiusKm = 60268;
   const saturnPole = parentPoleEcliptic('saturn');
   for (let i = 0; i < SATURN_MOON_IDS.length; i++) {

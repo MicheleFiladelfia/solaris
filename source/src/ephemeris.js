@@ -22,8 +22,12 @@ function updateSunRadius() {
   BODY[0].R = BODY[0].pol = (trueScale ? SUN_RADIUS_TRUE : SUN_RADIUS_DISPLAY) * sunRadiusScale;
 }
 
-/** Heliocentric planets, dwarf planets, asteroids, and Halley. */
-function updateHeliocentricBodies(days) {
+/**
+ * Heliocentric planets, dwarf planets, asteroids, and Halley. With
+ * `positionsOnly` only `au` and `pos` are written: what the light-time pass
+ * needs.
+ */
+function updateHeliocentricBodies(days, positionsOnly = false) {
   for (let i = 1; i < BODY.length; i++) {
     const body = BODY[i];
     if (!body.el) continue;
@@ -48,6 +52,7 @@ function updateHeliocentricBodies(days) {
     body.pos[0] = tmpPosition[0] / eclipticRadius * displayRadius;
     body.pos[1] = tmpPosition[1] / eclipticRadius * displayRadius;
     body.pos[2] = tmpPosition[2] / eclipticRadius * displayRadius;
+    if (positionsOnly) continue;
     body.rAU = distanceAU;
     if (body.comet) updateCometState(body, elements, bodyDays, distanceAU);
     if (body.id === 'mars') body.dust = max(marsDustFactor(tmpPosition), globalDustStorm(bodyDays));
@@ -452,6 +457,40 @@ function lightObserverMoved(cam) {
 }
 
 /**
+ * The positions without light time, from which the delays are measured. They
+ * depend on the day alone, so a camera that moves while the clock stands
+ * still (paused, or a frame without a new day) reuses them.
+ */
+const undelayedAU = new Float64Array(128 * 3); // MAX_BODIES
+const undelayedPos = new Float64Array(128 * 3);
+let undelayedDay = NaN;
+let undelayedTrueScale = false;
+function placeUndelayedBodies(days) {
+  if (days === undelayedDay && trueScale === undelayedTrueScale) {
+    for (let i = 1; i < BODY.length; i++) {
+      const body = BODY[i];
+      if (!body.el || !body.au) continue;
+      for (let a = 0; a < 3; a++) {
+        body.au[a] = undelayedAU[i * 3 + a];
+        body.pos[a] = undelayedPos[i * 3 + a];
+      }
+    }
+    return;
+  }
+  updateHeliocentricBodies(days, true);
+  for (let i = 1; i < BODY.length; i++) {
+    const body = BODY[i];
+    if (!body.el) continue;
+    for (let a = 0; a < 3; a++) {
+      undelayedAU[i * 3 + a] = body.au[a];
+      undelayedPos[i * 3 + a] = body.pos[a];
+    }
+  }
+  undelayedDay = days;
+  undelayedTrueScale = trueScale;
+}
+
+/**
  * Advance the whole system to a simulation day (days since J2000). With an
  * observer, each system is shown light-time corrected for that position.
  */
@@ -460,11 +499,11 @@ function updateWorld(days, observer = null) {
   resolveSystemIndices();
   updateSunRadius();
   lightDelay.fill(0);
-  updateHeliocentricBodies(days);
   if (observer && lightTimeOn) {
+    placeUndelayedBodies(days);
     updateLightDelays(observer);
-    updateHeliocentricBodies(days);
   }
+  updateHeliocentricBodies(days);
 
   const charon = updateMoonBodies(days);
   if (charon) applyPlutoCharonBarycenter(charon);
