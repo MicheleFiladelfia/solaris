@@ -870,6 +870,29 @@ test('template exposes skip link, live status, shortcuts and coarse-pointer targ
   assert.match(html, /id="w" role="alertdialog" aria-modal="true" aria-labelledby="wt" aria-describedby="wm wh"/);
   assert.match(functionSource('dom.js', 'showFatalError'), /reloadBtn\.focus\(\)/);
   assert.match(functionSource('panels.js', 'openPopover'), /\$\('evl'\)\.querySelector\('button'\)\?\.focus\(\)/);
+  // the letterbox bars slide: not with reduced motion
+  assert.match(html, /@media \(prefers-reduced-motion:reduce\)\{[^@]*\.lbx[^@]*\{transition:none\}/);
+});
+
+test('HUD text keeps a 4.5:1 contrast on the black of the view', () => {
+  const html = readFileSync(path.resolve(here, '../template.html'), 'utf8');
+  const luminance = (hex) => {
+    const channel = (i) => {
+      const c = parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
+  };
+  const dim = (hex, alpha) => '#' + [0, 1, 2].map((i) => Math.round(parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) * alpha).toString(16).padStart(2, '0')).join('');
+  const onBlack = (hex) => (luminance(hex) + 0.05) / 0.05;
+  // every six-digit text colour of the stylesheet, on black
+  const colours = [...html.matchAll(/[{;]color:(#[0-9a-f]{6})\b/g)].map((m) => m[1]).filter((c) => c !== '#000000' && c !== '#08090c');
+  assert.ok(colours.length > 20);
+  for (const colour of colours) assert.ok(onBlack(colour) >= 4.5, `${colour}: ${onBlack(colour).toFixed(2)}`);
+  // the tour speed buttons rest at the opacity of their group, over the letterbox
+  const rest = Number(/body\.tour #tourspeed\{opacity:([.\d]+)/.exec(html)[1]);
+  const colour = /#tourspeed button\{[^}]*;color:(#[0-9a-f]{6})/.exec(html)[1];
+  assert.ok(onBlack(dim(colour, rest)) >= 4.5, `tour speed ${onBlack(dim(colour, rest)).toFixed(2)}`);
 });
 
 test('the published page carries its licences, share image and platform-safe hints', () => {
