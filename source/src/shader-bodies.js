@@ -317,6 +317,33 @@ fn rayCrater(p: vec3f, c: vec3f, radius: f32, reach: f32, seed: f32, fp: f32) ->
 
 const W_BODY_EARTH = W_BODY_COMMON + W_METEOR_TABLE + W_EARTH_TABLES + /*wgsl*/`
 // Geography is looked up at a warped position, for ragged region edges.
+// Coast distance (R of the land texture) with a cubic B-spline over 4x4 texels,
+// from four bilinear taps (Sigg and Hadwiger, GPU Gems 2, ch. 20). The bilinear
+// zero line of a distance field made from a raster runs along the texel
+// staircase, which a close view magnifies into rows of saw teeth.
+fn landCoastCubic(uv: vec2f, lod: f32) -> f32 {
+  let lvl = i32(lod);
+  let size = vec2f(textureDimensions(tLand, lvl));
+  let st = uv * size - 0.5;
+  let i = floor(st);
+  let f = st - i;
+  let f2 = f * f;
+  let f3 = f2 * f;
+  let w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+  let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+  let w3 = f3 / 6.0;
+  let g0 = w0 + w1;
+  let g1 = w2 + w3;
+  let p0 = (i - 0.5 + w1 / g0) / size;
+  let p1 = (i + 1.5 + w3 / g1) / size;
+  let l = f32(lvl);
+  let a = textureSampleLevel(tLand, sLand, p0, l).r;
+  let b = textureSampleLevel(tLand, sLand, vec2f(p1.x, p0.y), l).r;
+  let c = textureSampleLevel(tLand, sLand, vec2f(p0.x, p1.y), l).r;
+  let d = textureSampleLevel(tLand, sLand, p1, l).r;
+  return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
+}
 fn earthRegionPoint(p: vec3f, fp: f32) -> vec2f {
   let gp = normalize(p + (vec3f(fbmL(p * 7.0 + 21.0, 3, fp * 7.0), fbmL(p * 7.0 + 47.0, 3, fp * 7.0), fbmL(p * 7.0 + 73.0, 3, fp * 7.0)) - 0.5) * 0.16);
   return vec2f(asin(clamp(gp.z, -1.0, 1.0)), atan2(gp.y, gp.x));
@@ -551,12 +578,17 @@ fn earthA(p: vec3f, vObj: vec3f, sunObj: vec3f, fp: f32, oct: i32) -> Surf {
   // staircase of texels. Two octaves of shoreline noise, faded in only when the
   // footprint drops to a few texels, break it into a fractal edge on the spot.
   let coastZoom = 1.0 - smoothstep(0.4, 2.6, landMip);
-  let maxCD = 0.0275 + 0.17 * coastZoom;
+  let maxCD = 0.0275 + 0.30 * coastZoom;
   var land = select(0.0, 1.0, m.r >= 0.5);
   if (m.r > 0.47 - maxCD && m.r < 0.53 + maxCD) {
+    // Real coasts are fractal down to the metre (Mandelbrot 1967): close up the
+    // fine octaves move the line by about a texel (0.165 in R), in bays and
+    // headlands of 40 km and less, instead of tracing the raster.
+    var coastR = m.r;
+    if (coastZoom > 0.0) { coastR = mix(m.r, landCoastCubic(uv + warp, landMip), coastZoom); }
     let coastDetail = (fbmL(p * 42.0 + 2.3, max(oct - 1, 2), fp * 42.0) - 0.5) * (0.055 + 0.20 * coastZoom)
-      + (fbmL(p * 150.0 + 7.1, 2, fp * 150.0) - 0.5) * 0.14 * coastZoom;
-    land = smoothstep(0.47, 0.53, m.r + coastDetail);
+      + (fbmL(p * 150.0 + 7.1, 4, fp * 150.0) - 0.5) * 0.40 * coastZoom;
+    land = smoothstep(0.47, 0.53, coastR + coastDetail);
   }
   let relief = m.g;
   let shelfDist = m.b;
